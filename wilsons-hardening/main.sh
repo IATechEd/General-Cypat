@@ -1,0 +1,547 @@
+#!/bin/bash
+# You'll notice commands used here that don't exist;
+# Check ./dealias.sh for custom commands
+#
+# Notes for refactoring:
+# ------------------------------------------------------------------------------
+# --- 0. Header for each major category should 3 lines tall like this ----------
+# ------------------------------------------------------------------------------
+# Un-numbered comments have 1 # like this
+#
+## Comments prepended with major.minor should have 2 # symbols like this
+#
+### Comments prepended with major.minor.step should have 3 # symbols like this
+#
+# 5 newlines between each major category
+#
+# 1 Empty comment between each minor category/step
+
+
+
+
+# ------------------------------------------------------------------------------
+# --- 1. Environment Setup & Logging -------------------------------------------
+# ------------------------------------------------------------------------------
+## 1.1 Source alias-masking functions for security & convenience
+'source' ./dealias.sh
+#
+## 1.2 Source important environment variables
+source ./vars.sh
+#
+## 1.3 Start logging the terminal session without control characters (TERM=dumb)
+#sessionlog
+#
+## 1.4 Permission Check
+if [[ "$EUID" -ne 0 ]]; then
+	echo '
+❌: This script must be run with root privileges.
+ℹ️: Use
+sudo ./main.sh
+OR
+sudo -s
+./main.sh
+OR
+sudo bash -c "./bash.sh"
+	'
+	read "Press [ENTER] to exit"
+else
+	echo '
+ℹ️: Script is running as root.
+ℹ️: Using wrapped functions to prevent possible malicious aliases.
+ℹ️: Answer questions with "y" or "n".
+	'
+fi
+
+
+
+
+
+# ------------------------------------------------------------------------------
+# --- 2. Pre-Remediation Preparation & Initial Cleanup -------------------------
+# ------------------------------------------------------------------------------
+## 2.1. Temporarily ensure file accessibility (by removing immutable/append-only flags)
+if confirm "Ensure all files are properly writable by root (by removing immutable and append-only attributes)"; then
+	echo "ℹ️: Finding and removing restrictions from files... (This may take a moment)"
+	#
+	# Finds and removes immutable (i) attribute, logging affected files
+	find / -xdev -type f -exec lsattr -d {} + 2>/dev/null |\
+	awk '$1 ~ /i/ { print $2 }' |\
+	xargs -r chattr -i 2>/dev/null |\
+	tee "$logDir/immutable-files.txt"
+	#	
+	# Finds and removes append-only (a) attribute, logging affected files
+	find / -xdev -type f -exec lsattr -d {} + 2>/dev/null |\
+	awk '$1 ~ /a/ { print $2 }' |\
+	xargs -r chattr -a 2>/dev/null |\
+	tee "$logDir/append-only-files.txt"
+	echo "\
+✅: Lifted restrictions from restricted files
+(Logged to a log file for later restoration)\
+	"
+fi
+#
+# 2.2. Clear potentially compromised autoruns from shell startup
+if confirm "\
+Move "~/.bashrc" to "~/.bashrc~"
+and move "/etc/bash.bashrc" to "/etc/bash.bashrc~"\
+"; then
+	mv ~/.bashrc ~/.bashrc~ 2>/dev/null
+	mv /etc/bash.bashrc /etc/bash.bashrc~ 2>/dev/null
+	echo "✅: Moved bash configuration files."
+fi
+
+
+
+
+
+# ------------------------------------------------------------------------------
+# --- 4. Forensics & System Auditing -------------------------------------------
+# ------------------------------------------------------------------------------
+# Provide a small note and pause for user to read
+echo "\
+ℹ️: Starting collection of forensics data...
+ℹ️: Review these reports thoroughly for signs of compromise.\
+"
+pause
+#
+## 4.1. Scan for Malicious PAM Hooks
+echo "Next up: PAM Hook Scan" && pause
+echo '🚧: Scanning for possible PAM hooks (pam_exec.so usage)...'
+grep -r "pam_exec.so" /etc/pam.d/ | tee "$logDir/possible-pam-hooks.txt"
+#
+## 4.2. Scan for Unexpected Media Files
+echo "Next up: Media File Discovery" && pause
+echo "🚧: Scanning for media files in home directories..."
+find /home -xdev -type f -exec file --mime-type {} + | grep -iE 'audio/|video/' | tee "$logDir/media-files.txt"
+#
+## 4.4. Scans files for keywords indicative of exfiltration or malicious intent
+echo "Next up: Shell Script Scan" && pause
+echo "\
+🚧: Discovering and analyzing plaintext files for suspicious keywords...
+🛑: Scripts to review:\
+"
+find / -xdev -type f 2>/dev/null -print0 | while IFS= read -rd "" filepath; do
+    # Check if the file is ASCII text
+    if file -b "$filepath" | grep -q "ASCII"; then
+        echo "$filepath" >> "$logDir/ASCII-files.txt"
+        #
+        # Check for suspicious keywords in the path OR the file content
+        if [[ "$filepath" =~ $redFlagRegex ]] || grep -qE "$redFlagRegex" "$filepath" 2>/dev/null; then
+            echo "$filepath" >> "$logDir/suspect-scripts.txt"
+            echo "$filepath"
+        fi
+    fi
+done
+#
+## 4.5. Lynis System Audit
+echo "Next up: Lynis Audit" && pause
+echo "🚧: Running general system security audit with Lynis..."
+lynis audit system | tee "$logDir/lynis-audit.txt"
+#
+## 4.6. ClamAV Malware Scan
+echo "Next up: ClamAV Audit" && pause
+echo "🚧: Auditing the system via ClamAV/Clamscan..."
+freshclam
+clamscan / -ior | tee "$logDir/clamscan-audit.txt"
+#
+## 4.7. Chkrootkit Rootkit Scan
+echo "Next up: Chkrootkit Audit" && pause
+echo '🚧: Auditing the system for rootkits via chkrootkit...'
+chkrootkit / | tee "$logDir/chkrootkit-audit.txt"
+
+
+
+
+
+# ------------------------------------------------------------------------------
+# --- 5. Package Reapir & Cleanup -----------------------------------------
+# ------------------------------------------------------------------------------
+#
+echo "Next up: Package Repair & Cleanup"
+pause
+echo "ℹ️: Note: Services like Wi-Fi, SSH, and logging may restart during this package management step."
+#
+## 5.1. Update and Force Reinstall Critical Packages
+if confirm "Reinstall/install $pkgs, update all native binaries, flatpaks and snaps"; then
+	# Remove old/potentially malicious configurations for critical services
+	rm /etc/ssh/* /etc/ufw/* /etc/rsyslog.d/* /etc/rsyslog.conf
+	#
+	# Update packages
+	apt-get update
+	apt-get full-upgrade --no-install-recommends
+	#
+	# Force a reinstall of critical services and binaries, prioritizing new configs
+	# Try with --force-confnew first, fallback to standard reinstall
+	apt-get --no-install-recommends install -f --reinstall -o Dpkg::Options::="--force-confnew" $pkgs ||\
+	apt-get --no-install-recommends install -f --reinstall $pkgs
+	#
+	systemctl restart auditd
+	#
+	# Regenerate SSH keys
+	ssh-keygen -A &&\
+	ssh-keygen -f '/root/.ssh/known_hosts' -R 'localhost'
+	#
+	# Create empty/default configuration files for binaries
+	touch /etc/ufw/before.rules /etc/ufw/before6.rules /etc/ufw/after.rules /etc/ufw/after6.rules /etc/ufw/user.rules /etc/ufw/user6.rules /etc/ssh/sshd_config /etc/rsyslog.conf /etc/rsyslog.d/*.conf /etc/systemd/journald.conf /etc/audit/auditd.conf /etc/audit/rules.d/audit.rules /etc/sudoers /etc/pam.d/common-password /etc/sudoers.d/* &&\
+	echo '✅: Package and configurations refreshed!'
+	#
+	# Update flatpaks and snaps
+	flatpak update -y && echo '✅: Updated flatpaks'
+	snap refresh -y && echo '✅: Updated snaps'
+fi
+#
+## 5.2. Disable/Mask Insecure Services (Non-UFW)
+echo "🚧: Disabling insecure services ($insecSvcs)"
+for service in $insecSvcs; do
+	# NOTE: These services are masked/disabled without UFW rules here, as per original logic.
+	systemctl disable --now "$service" 2>/dev/null
+	systemctl mask "$service" 2>/dev/null
+done
+echo '✅: Disabled and masked insecure services'
+#
+## 5.3. Package Removals
+### 5.3.1. Uninstall insecure packages
+if confirm "Remove insecure/legacy packages (e.g., telnetd, snmp, finger)" && echo "ℹ️: Review dependencies before proceeding. The following packages will be uninstalled:"; then 
+	apt purge $insecPkgs
+	apt autopurge
+fi
+#
+### 5.3.2 Uninstall hacking packages
+if confirm "Remove \"hacker tools\" from the system (i.e. johntheripper, aircrack-ng, etc.)"; then 
+	dpkg --purge --force-depends $crackerPkgs
+	apt autopurge
+fi
+#
+### 5.3.3 Remove netcat and nc binaries manually
+if confirm "Manually delete the netcat and nc binaries (to avoid breaking dependencies)"; then 
+	rm /usr/bin/nc /usr/bin/netcat
+fi
+
+
+
+
+
+# ------------------------------------------------------------------------------
+# --- 3. Kernel Hardening ------------------------------------------------------
+# ------------------------------------------------------------------------------
+if confirm "Apply hardened kernel configurations"; then
+	## 3.1. Define the configuration file path
+	if [ -s ./logs/sysctlConf.path ]; then
+		sysctlConf=$(cat ./logs/sysctlConf.path)
+	else
+		# Use mktemp to create a safe temporary file in a sysctl-specific directory
+		sysctlConf=$(mktemp --tmpdir=/etc/sysctl.d 99-XXXXXXXXXXXXXXXXX.conf)
+		echo "$sysctlConf" > ./logs/sysctlConf.path
+	fi
+	#
+	## 3.2. Stage Configurations
+	echo "🚧: Staging settings to $sysctlConf"
+	cp "./drop-in/99-security-hardening.conf" "$sysctlConf" && echo "✅: Staged settings to $sysctlConf"
+	#
+	## 3.3. Apply Configurations
+	echo "🚧: Applying kernel parameters..."
+	sysctl -p "$sysctlConf" && echo "✅: System kernel parameters updated successfully."
+fi
+
+
+
+
+
+# ------------------------------------------------------------------------------
+# --- 6. User and Authentication Management ------------------------------------
+# ------------------------------------------------------------------------------
+## 6.1. User Auditing
+# Find users who are not 'root' and have UID >= 1000 OR a non-nologin/non-false shell
+echo "ℹ️: Iterating through non-system users for auditing (delete, lock, group, password, shell)."
+for user in $(getent passwd | awk -F: '(($7 !~ /nologin/) && ($7 !~ /false/) || ($3 >= 1000)) && ($1 != "root") {print $1}'); do
+	# Clear Terminal and announce which user is being audited
+	clear
+	echo "--- Auditing User: $user ---"
+	#
+	# User Deletion Check
+	if confirm "Delete ($user)"; then 
+		userdel -r "$user" && echo "✅: Deleted ($user)."
+		continue
+	fi
+	#
+	# User Lock Check
+	if confirm "Lock ($user)"; then 
+		usermod -L "$user" && echo "✅: Locked ($user)."
+	fi
+	#
+	# User Groups Check
+	groups "$user"
+	if ! confirm "Are ($user)'s groups correct"; then
+		echo 'ℹ️: Comma-separated only, no spaces (i.e. sudo,adm,docker).'
+		read "Enter ALL groups ($user) should have: " user_groups
+		#
+		# If no groups provided, exit group modification
+		if [[ -z "$user_groups" ]]; then 
+			continue
+		fi
+		#
+		# Create groups if they already exist
+		for group in ${user_groups//,/ }; do 
+			groupadd "$group" 2>/dev/null
+		done
+		#
+		# Apply changes to user
+		usermod -G "$user_groups" "$user" &&\
+		echo "✅: Successfully changed groups of ($user)."
+	fi
+	#
+	# User Password Check
+	if confirm "Change password for ($user) as an affirmation of security"; then 
+		passwd "$user" && echo "✅: Changed password for ($user)."
+	fi
+	#
+	# Restricted Bash (aka rbash/restricted shell) Check
+	current_shell=$(getent passwd "$user" | cut -d: -f7)
+	if [[ "$current_shell" != '/usr/bin/rbash' ]]; then
+		echo "🛑: Do *NOT* change the root user, or any legitimate administrator user's shell to rBash."
+		if confirm "Do you want to restrict ($user) using rBash (Restricted Bash)?"; then 
+			usermod -s '/usr/bin/rbash' "$user" && echo "✅: Changed the shell of ($user) to rbash."
+		fi
+	fi
+done
+#
+## 6.2. Purge Crontabs
+if confirm 'Delete crontabs for all users (to remove persistent malicious tasks)'; then 
+	for user in $(getent passwd | awk -F: '{ print $1 }'); do 
+		crontab -u "$user" -r 2>/dev/null
+	done; 
+	echo '✅: Removed all user crontabs.'
+fi
+#
+## 6.3. Audit UID 0 Users
+echo 'ℹ️: Checking for non-root users with UID 0.'
+for root in $(getent passwd | awk -F: '($3 == 0 && $1 != "root" && $1 != "nobody") { print $1 }'); do
+	if ! confirm "Should ($root) have UID 0 (aka root privileges)?"; then
+		usermod -u "$tempUID" "$root" && (( tempUID-- ))
+		echo "✅: Demoted user ($root) to UID $(($tempUID + 1))."
+	fi
+done
+#
+## 6.4. Root Lock Check
+echo '\
+🛑: You should *NOT* lock the root account unless you have another user with full administrative access!
+Displaying prompt in 3 seconds...\
+'
+sleep 3
+if confirm 'Lock root'; then
+	sleep 1
+	if confirm 'Are you sure'; then
+		sleep 1
+		if confirm 'Are you REALLY sure'; then
+			usermod -L 'root' && echo '✅: Locked (root).'
+		fi
+	fi
+fi
+#
+## 6.5. Enforce Password Quality Rules (PAM)
+if confirm 'Would you like to enforce strong password quality rules?'; then
+	### 6.5.1. Remove existing quality rules before applying new ones
+	sed -i.~ "/pam_pwquality.so/d" "/etc/pam.d/common-password"
+	#
+	### 6.5.2. Apply minimum length (8) and history (3) rules
+	echo "" | tee -a /etc/pam.d/common-password
+	echo "✅: Activated password history and length rules."
+	#
+	### 6.5.3. Stage password complexity requirements in pwquality.conf
+	cp ./echo-in/pwquality.conf /etc/security/pwquality.conf
+	echo "🚧: Staged password complexity rules."
+	#
+	### 6.5.4. Activate complexity rules in PAM config by inserting pwquality before pam_unix.so
+	sed -i.bak 's/^password\s+required\s+pam_unix.so/password	requisite	pam_pwquality.so	retry=3/' /etc/pam.d/common-password &&\
+	echo "✅: Activated password complexity rules."
+fi
+#
+## 6.6. Enforce Password Age Policies
+if confirm "Enforce password age requirements (Min: 7 days, Max: 31 days)"; then
+	### 6.6.1. Apply to non-system users (UID >= 1000)
+	for user in $(getent passwd | awk -F: '$3 >= 1000 {print $1}'); do 
+		chage -m 7 -M 31 "$user"
+	done
+	#
+	### 6.6.2. Apply global defaults via login.defs
+	cat ./echo-in/login.defs >> /etc/login.defs
+	echo '✅: Enforced password aging policies for all users'
+fi
+
+
+
+
+
+# ------------------------------------------------------------------------------
+# --- 7. Firewall & Service Configuration (UFW) --------------------------------
+# ------------------------------------------------------------------------------
+## 7.1. Default Rules
+echo "ℹ️: Configuring UFW (Uncomplicated Firewall)..."
+ufw enable
+ufw default deny incoming
+ufw default allow outgoing
+echo '
+✅: UFW enabled
+Defaults:
+	Incoming: Deny
+	Outgoing: Allow'
+#
+## 7.2. Service-specific UFW Rules and Service Control
+### 7.2.1. SSH
+if confirm 'Does this machine use SSH? (Port 22)'; then
+	ufw allow in ssh
+else
+	decommission ssh both
+	decommission sshd both
+fi
+#
+### 7.2.2. Web Server (HTTP/HTTPS)
+if confirm 'Is this machine a web server or host an API of any sort? (Ports 80, 443, 8080)'; then
+	ufw allow in http
+	ufw allow in https
+	ufw allow in 8080/tcp
+else
+	decommission apache2
+	decommission nginx
+fi
+#
+### 7.2.3. FTP (VSFTPD)
+if confirm 'Does this machine use VSFTPD (FTP)? (Ports 21, 20)'; then
+	ufw allow 21/tcp
+	ufw allow 20/tcp
+else
+	decommission vsftpd 21/tcp both
+	decommission vsftpd 20/tcp both
+fi
+#
+### 7.2.4. Samba/SMB/NMB
+if confirm 'Does this machine use Samba/SMB/NMB?'; then
+	ufw allow in samba
+else
+	decommission smbd samba both
+	decommission nmbd samba both
+fi
+#
+## 7.2.5. Network Filesystem (NFS/RPCBIND)
+if confirm 'Does this machine use Network Filesystem/nfs-server/rpcbind?'; then
+	ufw allow in nfs
+else
+	decommission nfs-server nfs both
+	decommission rpcbind nfs both
+fi
+#
+### 7.2.6. Email Server (Postfix/Sendmail)
+if confirm "Does this server send and host emails? (postfix/sendmail) (Ports 25, 587)"; then
+	ufw allow in 25/tcp
+	ufw allow in 587/tcp
+else
+	decommission postfix 25/tcp both
+	decommission postfix 587/tcp both
+	decommission sendmail 25/tcp both
+	decommission sendmail 587/tcp both
+fi
+#
+### 7.2.7. Rsync
+if confirm 'Does this server legitimently use rsync to sync files to and from the network? (Port 873)'; then
+	ufw allow in 873/tcp
+else
+	decommission rsyncd 873/tcp both
+fi
+#
+### 7.2.8. Database (MySQL/MariaDB/PostgreSQL)
+if confirm 'Does this server need MySQL/MariaDB/PostgreSQL?'; then
+	if confirm 'Should the database be open to other servers/machines?'; then
+		ufw allow in 3306/tcp
+		ufw allow in 5432/tcp
+	fi
+else
+	decommission mysql 3306/tcp both
+	decommission mariadb 3306/tcp both
+	decommission postgresql 5432/tcp both
+fi
+#
+### 7.2.9. Printing (Avahi/CUPS)
+if confirm 'Will you be printing anything (avahi-daemon/cups) (Ports 631, 5353)'; then
+	ufw allow in 631/tcp
+	ufw allow in 5353/udp
+else
+	decommission cups 631/tcp both
+	decommission avahi-daemon 5353/udp both
+fi
+#
+### 7.2.10. Show & Print Final Ruleset
+ufw list verbose | tee "$logDir/firewall-ruleset.txt"
+
+
+
+
+
+# ------------------------------------------------------------------------------
+# --- 8. SystemD Overrides -----------------------------------------------------
+# ------------------------------------------------------------------------------
+## 8.1. Alert the user the incoming changes, and give them time to read
+echo "Next up: SystemD unit file overrides" && pause
+echo "ℹ️: Applying security-focused SystemD unit file overrides..."
+#
+## 8.2 Patches the SystemD service files with drop-in overrides
+sysdpatch "apache2"
+sysdpatch "cron"
+sysdpatch "mysql"
+sysdpatch "mariadb"
+sysdpatch "postgresql"
+sysdpatch "mosquitto"
+sysdpatch "systemd-udevd"
+#
+## 8.3 Reload SystemD to activate changes
+systemctl daemon-reload
+systemctl restart apache2 cron mysql mariadb postgresql mosquitto systemd-udevd
+echo "✅: Drop-in sandboxing configurations for Apache2, Cron, MySQL/MariaDB, mosquitto and systemd-udevd have been applied and parsed."
+
+
+
+
+
+# ------------------------------------------------------------------------------
+# --- 9. Final Cleanup & Exit --------------------------------------------------
+# ------------------------------------------------------------------------------
+# Restore File Restrictions (if they were removed)
+if confirm 'Restore the original immutable and append-only file restrictions'; then
+	if [[ -s './logs/immutable-files.txt' ]]; then
+		for file in $(cat "./logs/immutable-files.txt"); do chattr +i "$file"; done
+		echo '✅: Restored immutable attributes.'
+	fi
+	if [[ -s './logs/append-only-files.txt' ]]; then
+		for file in $(cat "./logs/append-only-files.txt"); do chattr +a "$file"; done
+		echo '✅: Restored append-only attributes.'
+	fi
+fi
+#
+# Exit Logging
+exit 0
+#
+# Removes more control characters from the main log
+cat "$logDir/screenlog.txt" | col -b > "$logDir/screenlog_readable.txt"
+#
+# Final Notes
+clear
+echo "\
+################################################################################
+## 🏁 Script Finished Gracefully!
+##
+## A screenlog of your terminal session during the script's runtime was placed at the location below:
+## $logDir/screenlog_readable.txt
+##
+## Please review all generated audit reports for any remaining issues:
+## $logDir/immutable-files.txt
+## $logDir/append-only-files.txt
+## $logDir/possible-pam-hooks.txt
+## $logDir/media-files.txt
+## $logDir/ASCII-files.txt
+## $logDir/suspect-scripts.txt
+## $logDir/lynis-audit.txt
+## $logDir/clamscan-audit.txt
+## $logDir/chkrootkit-audit.txt
+## $logDir/firewall-ruleset.txt
+################################################################################\
+"
+exit 0

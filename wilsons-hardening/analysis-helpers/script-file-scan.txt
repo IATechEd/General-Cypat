@@ -1,0 +1,9 @@
+Briefing over my script scan
+
+Runs a scan over the entire filesystem for ASCII text files, which may take a while.
+After that initial scan is done, if the file has a suspicious file name OR the contents of the file contain some choice keywords-
+...it's marked as a "suspicious script", and logged in a log file for your review.
+
+This scan, of course, only scans. It acts as an alarm for the user, not a remediation tool.
+
+Press [q] to start scan.
