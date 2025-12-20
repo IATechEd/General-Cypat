@@ -373,10 +373,11 @@ fi
 
 
 # ------------------------------------------------------------------------------
-# --- 7. Firewall & Service Configuration (UFW) --------------------------------
+# --- 7. Firewall (UFW) & Service Configuration --------------------------------
 # ------------------------------------------------------------------------------
 ## 7.1. Default Rules
-echo "ℹ️: Configuring UFW (Uncomplicated Firewall)..."
+echo "Next up: Firewall & Service Configuration with secure defaults"
+echo "ℹ️: Configuring UFW and Services..."
 ufw enable
 ufw default deny incoming
 ufw default allow outgoing
@@ -400,6 +401,7 @@ if confirm 'Is this machine a web server or host an API of any sort? (Ports 80, 
 	ufw allow in http
 	ufw allow in https
 	ufw allow in 8080/tcp
+	sysdpatch "apache2"
 else
 	decommission apache2
 	decommission nginx
@@ -450,6 +452,9 @@ fi
 #
 ### 7.2.8. Database (MySQL/MariaDB/PostgreSQL)
 if confirm 'Does this server need MySQL/MariaDB/PostgreSQL?'; then
+	sysdpatch "mysql"
+	sysdpatch "mariadb"
+	sysdpatch "postgresql"
 	if confirm 'Should the database be open to other servers/machines?'; then
 		ufw allow in 3306/tcp
 		ufw allow in 5432/tcp
@@ -469,33 +474,18 @@ else
 	decommission avahi-daemon 5353/udp both
 fi
 #
-### 7.2.10. Show & Print Final Ruleset
-ufw list verbose | tee "$logDir/firewall-ruleset.txt"
-
-
-
-
-
-# ------------------------------------------------------------------------------
-# --- 8. SystemD Overrides -----------------------------------------------------
-# ------------------------------------------------------------------------------
-## 8.1. Alert the user the incoming changes, and give them time to read
-echo "Next up: SystemD unit file overrides" && pause
-echo "ℹ️: Applying security-focused SystemD unit file overrides..."
-#
-## 8.2 Patches the SystemD service files with drop-in overrides
-sysdpatch "apache2"
+### 7.2.10. Apply SystemD drop-ins for uncovered services
 sysdpatch "cron"
-sysdpatch "mysql"
-sysdpatch "mariadb"
-sysdpatch "postgresql"
 sysdpatch "mosquitto"
 sysdpatch "systemd-udevd"
 #
-## 8.3 Reload SystemD to activate changes
+### 7.2.11. Restart SystemD daemon to apply new drop-in configurations
 systemctl daemon-reload
 systemctl restart apache2 cron mysql mariadb postgresql mosquitto systemd-udevd
-echo "✅: Drop-in sandboxing configurations for Apache2, Cron, MySQL/MariaDB, mosquitto and systemd-udevd have been applied and parsed."
+#
+### 7.2.12. Show & Print Final Ruleset
+ufw list verbose | tee "$logDir/firewall-ruleset.txt"
+
 
 
 
