@@ -1,5 +1,5 @@
 # Define some wrapper functions to avoid malicious $PATHs, but also to avoid excessive full path executions for better readability and file size
-'unset' read command alias unalias shopt source export exit return local unset cd
+'unset' read command alias unalias shopt source export exit return local unset cd type if then elif function while do done
 function ssh-keygen() { /usr/sbin/ssh-keygen "$@"; }
 function clear() { /usr/bin/clear "$@"; }
 function tee() { /usr/bin/tee "$@"; }
@@ -37,6 +37,9 @@ function sysctl() { /usr/sbin/sysctl "$@"; }
 function ufw() { /usr/sbin/ufw "$@"; }
 function lynis() { /usr/sbin/lynis "$@"; }
 #
+# Special Echo wrapper to automatically interpret backslash escapes and echo with no leading intendations
+echo() { command printf "%b\n" "$*" | sed "s/^[[:space:]]*//"; }
+#
 # APT wrappers to find the correct binary path
 function apt-get() {
     if command -v /usr/bin/apt-get &>/dev/null; then /usr/bin/apt-get "$@";
@@ -72,6 +75,7 @@ function crontab() {
 }
 #
 # Questionaire Prompt Function
+echo "ℹ️: Answer questions with \"y\" or \"n\"."
 function confirm() {
     while true; do
         echo "$1? [Y/N]: "
@@ -143,7 +147,10 @@ function sessionlog() {
 
 # Disable alias expansion
 shopt -u expand_aliases || unalias -a && echo 'ℹ️: Disabled alias expansion.'
-
-
+echo "ℹ️: Using wrapped functions to prevent possible malicious aliases."
+#
 # Disable case-sensitivity for script user input
 shopt -s nocasematch && echo 'ℹ️: Disabled case-sensitivity for responses.'
+#
+# Makes echo automatically interpret backslash escapes like \n for newlines
+shopt -s xpg_echo

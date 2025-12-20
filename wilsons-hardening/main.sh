@@ -1,20 +1,6 @@
 #!/bin/bash
 # You'll notice commands used here that don't exist;
 # Check ./dealias.sh for custom commands
-#
-# Notes for refactoring:
-# ------------------------------------------------------------------------------
-# --- 0. Header for each major category should 3 lines tall like this ----------
-# ------------------------------------------------------------------------------
-# Un-numbered comments have 1 # like this
-#
-## Comments prepended with major.minor should have 2 # symbols like this
-#
-### Comments prepended with major.minor.step should have 3 # symbols like this
-#
-# 5 newlines between each major category
-#
-# 1 Empty comment between each minor category/step
 
 
 
@@ -22,34 +8,33 @@
 # ------------------------------------------------------------------------------
 # --- 1. Environment Setup & Logging -------------------------------------------
 # ------------------------------------------------------------------------------
-## 1.1 Source alias-masking functions for security & convenience
+## 1.1. Source alias-masking functions for security & convenience
 'source' ./dealias.sh
 #
-## 1.2 Source important environment variables
+## 1.2. Source important environment variables
 source ./vars.sh
 #
-## 1.3 Start logging the terminal session without control characters (TERM=dumb)
+## 1.3. Start logging the terminal session without control characters (TERM=dumb)
 #sessionlog
 #
-## 1.4 Permission Check
+## 1.4. Permission Check
 if [[ "$EUID" -ne 0 ]]; then
-	echo '
-❌: This script must be run with root privileges.
-ℹ️: Use
-sudo ./main.sh
-OR
-sudo -s
-./main.sh
-OR
-sudo bash -c "./bash.sh"
-	'
-	read "Press [ENTER] to exit"
+	echo "
+		❌: This script must be run with root and in Bash.
+		ℹ️: Use /usr/bin/sudo /usr/bin/bash ./main.sh
+	"
+	pause
+	exit 1
 else
-	echo '
-ℹ️: Script is running as root.
-ℹ️: Using wrapped functions to prevent possible malicious aliases.
-ℹ️: Answer questions with "y" or "n".
-	'
+	echo "ℹ️: Script is running as root."
+fi
+#
+## 1.5. Shell Type Verification
+if [ -z "$BASH_VERSION" ]; then
+    echo "❌: This script must be ran in Bash."
+    exit 4
+else
+    echo "✅: Shell Confirmed as Bash."
 fi
 
 
@@ -74,17 +59,14 @@ if confirm "Ensure all files are properly writable by root (by removing immutabl
 	awk '$1 ~ /a/ { print $2 }' |\
 	xargs -r chattr -a 2>/dev/null |\
 	tee "$logDir/append-only-files.txt"
-	echo "\
-✅: Lifted restrictions from restricted files
-(Logged to a log file for later restoration)\
+	echo "
+		✅: Lifted restrictions from restricted files
+		(Logged to a log file for later restoration)
 	"
 fi
 #
 # 2.2. Clear potentially compromised autoruns from shell startup
-if confirm "\
-Move "~/.bashrc" to "~/.bashrc~"
-and move "/etc/bash.bashrc" to "/etc/bash.bashrc~"\
-"; then
+if confirm "Move \"~/.bashrc\" and \"/etc/bash.bashrc\" to their *.bashrc~ counterparts"; then
 	mv ~/.bashrc ~/.bashrc~ 2>/dev/null
 	mv /etc/bash.bashrc /etc/bash.bashrc~ 2>/dev/null
 	echo "✅: Moved bash configuration files."
@@ -98,9 +80,9 @@ fi
 # --- 4. Forensics & System Auditing -------------------------------------------
 # ------------------------------------------------------------------------------
 # Provide a small note and pause for user to read
-echo "\
-ℹ️: Starting collection of forensics data...
-ℹ️: Review these reports thoroughly for signs of compromise.\
+echo "
+	ℹ️: Starting collection of forensics data...
+	ℹ️: Review these reports thoroughly for signs of compromise.
 "
 pause
 #
@@ -191,12 +173,8 @@ if confirm "Reinstall/install $pkgs, update all native binaries, flatpaks and sn
 fi
 #
 ## 5.2. Disable/Mask Insecure Services (Non-UFW)
-echo "🚧: Disabling insecure services ($insecSvcs)"
-for service in $insecSvcs; do
-	# NOTE: These services are masked/disabled without UFW rules here, as per original logic.
-	systemctl disable --now "$service" 2>/dev/null
-	systemctl mask "$service" 2>/dev/null
-done
+echo "🚧: Disabling insecure services ($insecureServices)"
+for service in $insecureServices; do decommission $service; done
 echo '✅: Disabled and masked insecure services'
 #
 ## 5.3. Package Removals
@@ -253,6 +231,7 @@ fi
 ## 6.1. User Auditing
 # Find users who are not 'root' and have UID >= 1000 OR a non-nologin/non-false shell
 echo "ℹ️: Iterating through non-system users for auditing (delete, lock, group, password, shell)."
+echo "🛑: Do *NOT* change the root user, or any legitimate administrator user's shell to rBash."
 for user in $(getent passwd | awk -F: '(($7 !~ /nologin/) && ($7 !~ /false/) || ($3 >= 1000)) && ($1 != "root") {print $1}'); do
 	# Clear Terminal and announce which user is being audited
 	clear
@@ -298,7 +277,6 @@ for user in $(getent passwd | awk -F: '(($7 !~ /nologin/) && ($7 !~ /false/) || 
 	# Restricted Bash (aka rbash/restricted shell) Check
 	current_shell=$(getent passwd "$user" | cut -d: -f7)
 	if [[ "$current_shell" != '/usr/bin/rbash' ]]; then
-		echo "🛑: Do *NOT* change the root user, or any legitimate administrator user's shell to rBash."
 		if confirm "Do you want to restrict ($user) using rBash (Restricted Bash)?"; then 
 			usermod -s '/usr/bin/rbash' "$user" && echo "✅: Changed the shell of ($user) to rbash."
 		fi
@@ -323,10 +301,10 @@ for root in $(getent passwd | awk -F: '($3 == 0 && $1 != "root" && $1 != "nobody
 done
 #
 ## 6.4. Root Lock Check
-echo '\
-🛑: You should *NOT* lock the root account unless you have another user with full administrative access!
-Displaying prompt in 3 seconds...\
-'
+echo "
+	🛑: You should *NOT* lock the root account unless you have another user with full administrative access!
+	Displaying prompt in 3 seconds...
+"
 sleep 3
 if confirm 'Lock root'; then
 	sleep 1
@@ -344,7 +322,7 @@ if confirm 'Would you like to enforce strong password quality rules?'; then
 	sed -i.~ "/pam_pwquality.so/d" "/etc/pam.d/common-password"
 	#
 	### 6.5.2. Apply minimum length (8) and history (3) rules
-	echo "" | tee -a /etc/pam.d/common-password
+	cat ./echo-in/common-password | tee -a /etc/pam.d/common-password
 	echo "✅: Activated password history and length rules."
 	#
 	### 6.5.3. Stage password complexity requirements in pwquality.conf
@@ -402,6 +380,8 @@ if confirm 'Is this machine a web server or host an API of any sort? (Ports 80, 
 	ufw allow in https
 	ufw allow in 8080/tcp
 	sysdpatch "apache2"
+	mkdir /etc/apache2/conf-enabled
+	cp ./echo-in/apache2.conf /etc/apache2/conf-enabled/99-security.conf
 else
 	decommission apache2
 	decommission nginx
@@ -474,16 +454,44 @@ else
 	decommission avahi-daemon 5353/udp both
 fi
 #
-### 7.2.10. Apply SystemD drop-ins for uncovered services
+### 7.2.10. Databases (NoSQL/Cache)
+if confirm 'Does this server use NoSQL or Caching (Redis/MongoDB/Memcached)?'; then
+    ufw allow in 6379/tcp # Redis
+    ufw allow in 27017/tcp # MongoDB
+else
+    decommission redis-server 6379/tcp both
+    decommission mongodb 27017/tcp both
+    decommission memcached 11211 both
+fi
+#
+### 7.2.11. Remote Desktop/GUI Management
+if confirm 'Does this machine require Remote Desktop (VNC/RDP/Cockpit)?'; then
+    ufw allow in 9090/tcp # Cockpit
+    ufw allow in 3389/tcp # RDP
+else
+    decommission vncserver 5900/tcp both
+    decommission cockpit 9090/tcp both
+    decommission xrdp 3389/tcp both
+fi
+#
+### 7.2.12. Time Sync (NTP)
+if confirm 'Does this machine act as an NTP Server for others? (Port 123)'; then
+    ufw allow in 123/udp
+else
+    # We keep the client, but aren't a server so stop requests from third-parties
+    ufw deny in 123/udp
+fi
+#
+### 7.2.13. Apply SystemD drop-ins for uncovered services
 sysdpatch "cron"
 sysdpatch "mosquitto"
 sysdpatch "systemd-udevd"
 #
-### 7.2.11. Restart SystemD daemon to apply new drop-in configurations
+### 7.2.14. Restart SystemD daemon to apply new drop-in configurations
 systemctl daemon-reload
 systemctl restart apache2 cron mysql mariadb postgresql mosquitto systemd-udevd
 #
-### 7.2.12. Show & Print Final Ruleset
+### 7.2.15. Show & Print Final Ruleset
 ufw list verbose | tee "$logDir/firewall-ruleset.txt"
 
 
@@ -514,24 +522,5 @@ cat "$logDir/screenlog.txt" | col -b > "$logDir/screenlog_readable.txt"
 #
 # Final Notes
 clear
-echo "\
-################################################################################
-## 🏁 Script Finished Gracefully!
-##
-## A screenlog of your terminal session during the script's runtime was placed at the location below:
-## $logDir/screenlog_readable.txt
-##
-## Please review all generated audit reports for any remaining issues:
-## $logDir/immutable-files.txt
-## $logDir/append-only-files.txt
-## $logDir/possible-pam-hooks.txt
-## $logDir/media-files.txt
-## $logDir/ASCII-files.txt
-## $logDir/suspect-scripts.txt
-## $logDir/lynis-audit.txt
-## $logDir/clamscan-audit.txt
-## $logDir/chkrootkit-audit.txt
-## $logDir/firewall-ruleset.txt
-################################################################################\
-"
+echo "$exitSummary"
 exit 0
