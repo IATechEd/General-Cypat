@@ -69,8 +69,7 @@ function crontab() {
     if command -v /usr/bin/crontab &>/dev/null; then /usr/bin/crontab "$@";
     elif command -v /usr/sbin/crontab &>/dev/null; then /usr/sbin/crontab "$@";
     else
-        echo "❌: CRITICAL - crontab not found."
-        exit
+        echo "❌: crontab not found."
     fi
 }
 #

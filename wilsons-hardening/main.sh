@@ -77,6 +77,69 @@ fi
 
 
 # ------------------------------------------------------------------------------
+# --- 3. Package Reapir & Cleanup -----------------------------------------
+# ------------------------------------------------------------------------------
+#
+echo "Next up: Package Repair & Cleanup"
+pause
+echo "ℹ️: Note: Services like Wi-Fi, SSH, and logging may restart during this package management step."
+#
+## 3.1. Update and Force Reinstall Critical Packages
+if confirm "Reinstall/install $pkgs, update all native binaries, flatpaks and snaps"; then
+	# Remove old/potentially malicious configurations for critical services
+	rm /etc/ssh/* /etc/ufw/* /etc/rsyslog.d/* /etc/rsyslog.conf
+	#
+	# Update packages
+	apt-get update
+	apt-get full-upgrade --no-install-recommends
+	#
+	# Force a reinstall of critical services and binaries, prioritizing new configs
+	# Try with --force-confnew first, fallback to standard reinstall
+	apt-get --no-install-recommends install -f --reinstall -o Dpkg::Options::="--force-confnew" $pkgs ||\
+	apt-get --no-install-recommends install -f --reinstall $pkgs
+	#
+	systemctl restart auditd
+	#
+	# Regenerate SSH keys
+	ssh-keygen -A && ssh-keygen -f '/root/.ssh/known_hosts' -R 'localhost'
+	#
+	# Create empty/default configuration files for binaries
+	touch /etc/ufw/before.rules /etc/ufw/before6.rules /etc/ufw/after.rules /etc/ufw/after6.rules /etc/ufw/user.rules /etc/ufw/user6.rules /etc/ssh/sshd_config /etc/rsyslog.conf /etc/rsyslog.d/*.conf /etc/systemd/journald.conf /etc/audit/auditd.conf /etc/audit/rules.d/audit.rules /etc/sudoers /etc/pam.d/common-password /etc/sudoers.d/* &&\
+	echo '✅: Package and configurations refreshed!'
+	#
+	# Update flatpaks and snaps
+	flatpak update -y && echo "✅: Updated flatpaks"
+	snap refresh -y && echo "✅: Updated snaps"
+fi
+#
+## 3.2. Disable/Mask Insecure Services (Non-UFW)
+echo "🚧: Disabling insecure services ($insecureServices)"
+for service in $insecureServices; do decommission $service; done
+echo '✅: Disabled and masked insecure services'
+#
+## 3.3. Package Removals
+### 3.3.1. Uninstall insecure packages
+if confirm "Remove insecure/legacy packages (e.g., telnetd, snmp, finger)" && echo "ℹ️: Review dependencies before proceeding. The following packages will be uninstalled:"; then 
+	apt purge $insecPkgs
+	apt autopurge
+fi
+#
+### 3.3.2 Uninstall hacking packages
+if confirm "Remove \"hacker tools\" from the system (i.e. johntheripper, aircrack-ng, etc.)"; then 
+	dpkg --purge --force-depends $crackerPkgs
+	apt autopurge
+fi
+#
+### 3.3.3 Remove netcat and nc binaries manually
+if confirm "Manually delete the netcat and nc binaries (to avoid breaking dependencies)"; then 
+	rm /usr/bin/nc /usr/bin/netcat
+fi
+
+
+
+
+
+# ------------------------------------------------------------------------------
 # --- 4. Forensics & System Auditing -------------------------------------------
 # ------------------------------------------------------------------------------
 # Provide a small note and pause for user to read
@@ -136,74 +199,10 @@ chkrootkit / | tee "$logDir/chkrootkit-audit.txt"
 
 
 # ------------------------------------------------------------------------------
-# --- 5. Package Reapir & Cleanup -----------------------------------------
-# ------------------------------------------------------------------------------
-#
-echo "Next up: Package Repair & Cleanup"
-pause
-echo "ℹ️: Note: Services like Wi-Fi, SSH, and logging may restart during this package management step."
-#
-## 5.1. Update and Force Reinstall Critical Packages
-if confirm "Reinstall/install $pkgs, update all native binaries, flatpaks and snaps"; then
-	# Remove old/potentially malicious configurations for critical services
-	rm /etc/ssh/* /etc/ufw/* /etc/rsyslog.d/* /etc/rsyslog.conf
-	#
-	# Update packages
-	apt-get update
-	apt-get full-upgrade --no-install-recommends
-	#
-	# Force a reinstall of critical services and binaries, prioritizing new configs
-	# Try with --force-confnew first, fallback to standard reinstall
-	apt-get --no-install-recommends install -f --reinstall -o Dpkg::Options::="--force-confnew" $pkgs ||\
-	apt-get --no-install-recommends install -f --reinstall $pkgs
-	#
-	systemctl restart auditd
-	#
-	# Regenerate SSH keys
-	ssh-keygen -A &&\
-	ssh-keygen -f '/root/.ssh/known_hosts' -R 'localhost'
-	#
-	# Create empty/default configuration files for binaries
-	touch /etc/ufw/before.rules /etc/ufw/before6.rules /etc/ufw/after.rules /etc/ufw/after6.rules /etc/ufw/user.rules /etc/ufw/user6.rules /etc/ssh/sshd_config /etc/rsyslog.conf /etc/rsyslog.d/*.conf /etc/systemd/journald.conf /etc/audit/auditd.conf /etc/audit/rules.d/audit.rules /etc/sudoers /etc/pam.d/common-password /etc/sudoers.d/* &&\
-	echo '✅: Package and configurations refreshed!'
-	#
-	# Update flatpaks and snaps
-	flatpak update -y && echo '✅: Updated flatpaks'
-	snap refresh -y && echo '✅: Updated snaps'
-fi
-#
-## 5.2. Disable/Mask Insecure Services (Non-UFW)
-echo "🚧: Disabling insecure services ($insecureServices)"
-for service in $insecureServices; do decommission $service; done
-echo '✅: Disabled and masked insecure services'
-#
-## 5.3. Package Removals
-### 5.3.1. Uninstall insecure packages
-if confirm "Remove insecure/legacy packages (e.g., telnetd, snmp, finger)" && echo "ℹ️: Review dependencies before proceeding. The following packages will be uninstalled:"; then 
-	apt purge $insecPkgs
-	apt autopurge
-fi
-#
-### 5.3.2 Uninstall hacking packages
-if confirm "Remove \"hacker tools\" from the system (i.e. johntheripper, aircrack-ng, etc.)"; then 
-	dpkg --purge --force-depends $crackerPkgs
-	apt autopurge
-fi
-#
-### 5.3.3 Remove netcat and nc binaries manually
-if confirm "Manually delete the netcat and nc binaries (to avoid breaking dependencies)"; then 
-	rm /usr/bin/nc /usr/bin/netcat
-fi
-
-
-
-
-
-# ------------------------------------------------------------------------------
-# --- 3. Kernel Hardening ------------------------------------------------------
+# --- 5. Kernel Hardening ------------------------------------------------------
 # ------------------------------------------------------------------------------
 if confirm "Apply hardened kernel configurations"; then
-	## 3.1. Define the configuration file path
+	## 5.1. Define the configuration file path
 	if [ -s ./logs/sysctlConf.path ]; then
 		sysctlConf=$(cat ./logs/sysctlConf.path)
 	else
@@ -212,11 +211,11 @@ if confirm "Apply hardened kernel configurations"; then
 		echo "$sysctlConf" > ./logs/sysctlConf.path
 	fi
 	#
-	## 3.2. Stage Configurations
+	## 5.2. Stage Configurations
 	echo "🚧: Staging settings to $sysctlConf"
 	cp "./drop-in/99-security-hardening.conf" "$sysctlConf" && echo "✅: Staged settings to $sysctlConf"
 	#
-	## 3.3. Apply Configurations
+	## 5.3. Apply Configurations
 	echo "🚧: Applying kernel parameters..."
 	sysctl -p "$sysctlConf" && echo "✅: System kernel parameters updated successfully."
 fi
@@ -252,7 +251,7 @@ for user in $(getent passwd | awk -F: '(($7 !~ /nologin/) && ($7 !~ /false/) || 
 	groups "$user"
 	if ! confirm "Are ($user)'s groups correct"; then
 		echo 'ℹ️: Comma-separated only, no spaces (i.e. sudo,adm,docker).'
-		read "Enter ALL groups ($user) should have: " user_groups
+		read -rp "Enter ALL groups ($user) should have: " user_groups
 		#
 		# If no groups provided, exit group modification
 		if [[ -z "$user_groups" ]]; then 
