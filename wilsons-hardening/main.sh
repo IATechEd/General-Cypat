@@ -77,9 +77,8 @@ fi
 
 
 # ------------------------------------------------------------------------------
-# --- 3. Package Reapir & Cleanup -----------------------------------------
+# --- 3. Package Repair & Cleanup ----------------------------------------------
 # ------------------------------------------------------------------------------
-#
 echo "Next up: Package Repair & Cleanup"
 pause
 echo "ℹ️: Note: Services like Wi-Fi, SSH, and logging may restart during this package management step."
@@ -193,6 +192,25 @@ clamscan / -ior | tee "$logDir/clamscan-audit.txt"
 echo "Next up: Chkrootkit Audit" && pause
 echo '🚧: Auditing the system for rootkits via chkrootkit...'
 chkrootkit / | tee "$logDir/chkrootkit-audit.txt"
+## 4.8. Wordpress Scanning
+if confirm "Does the webserver use Wordpress"; then
+	### 4.8.1 Install Ruby and dev tools
+	apt install ruby-full build-essential libcurl4-openssl-dev -y
+	#
+	### 4.8.2 Install WPScan as a system tool
+	gem install wpscan
+	#
+	### 4.8.3 Remove building deps
+	apt purge build-essential libcurl4-openssl-dev -y
+	apt autoremove
+	#
+	### 4.8.4 Run the scan
+	read -rp "What port is the server on? (defaults to 80 if none provided): " port && port=":$port"
+	if [[ "$port" == ":" ]]; then
+		port=":80"
+		wpscan --url "http://127.0.0.1$port" --enumerate p | tee "$logdir/wordpress-vulns.txt"
+	fi
+fi
 
 
 
@@ -497,11 +515,34 @@ ufw list verbose | tee "$logDir/firewall-ruleset.txt"
 
 
 
+# ------------------------------------------------------------------------------
+# --- 9. Filesystem Permission Fix ---------------------------------------------
+# ------------------------------------------------------------------------------
+## 9.1. Add Sticky Bit to world-writable directories
+find / -xdev -type d -perm -0002 ! -perm -1000 -exec chmod +t {} + 2>/dev/null
+#
+## 9.2. Deorphan files (for files with an invalid owner user, change owner to root)
+find / -xdev \( -nouser -o -nogroup \) -exec chown -h root:root {} +
+#
+## 9.3. Remove broken symlinks
+find / -xtype l -exec rm {} +
+#
+## 9.4. Log world-writable files
+find / -xdev -type f -perm -o+w -not -path "/tmp/*" 2>/dev/null > $logDir/world-writable-files.txt
+#
+## 9.4. Log world-readable files
+find / -xdev -type f -perm -o+r -not -path "/tmp/*" 2>/dev/null > $logDir/world-readable-files.txt
+
+
+
+
+
+
 
 # ------------------------------------------------------------------------------
-# --- 9. Final Cleanup & Exit --------------------------------------------------
+# --- 10. Final Cleanup & Exit -------------------------------------------------
 # ------------------------------------------------------------------------------
-# Restore File Restrictions (if they were removed)
+## 10.1. Restore File Restrictions (if they were removed)
 if confirm 'Restore the original immutable and append-only file restrictions'; then
 	if [[ -s './logs/immutable-files.txt' ]]; then
 		for file in $(cat "./logs/immutable-files.txt"); do chattr +i "$file"; done
@@ -513,13 +554,13 @@ if confirm 'Restore the original immutable and append-only file restrictions'; t
 	fi
 fi
 #
-# Exit Logging
+## 10.2. Exit Logging
 exit 0
 #
-# Removes more control characters from the main log
+## 10.3. Cleanup Screen Log
 cat "$logDir/screenlog.txt" | col -b > "$logDir/screenlog_readable.txt"
 #
-# Final Notes
+## 10.4. Print Final Notes
 clear
 echo "$exitSummary"
 exit 0

@@ -36,6 +36,8 @@ function mktemp() { /usr/bin/mktemp "$@"; }
 function sysctl() { /usr/sbin/sysctl "$@"; }
 function ufw() { /usr/sbin/ufw "$@"; }
 function lynis() { /usr/sbin/lynis "$@"; }
+function gem() { /usr/bin/gem "$@"; }
+function wpscan() { /usr/local/bin/wpscan "$@"; }
 #
 # Special Echo wrapper to automatically interpret backslash escapes and echo with no leading intendations
 echo() { command printf "%b\n" "$*" | sed "s/^[[:space:]]*//"; }
