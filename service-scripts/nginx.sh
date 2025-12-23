@@ -1,6 +1,6 @@
 #!/bin/bash
-# BE SURE to stop the service before running the script because this will configure then validate it and ensure it starts
-# ALSO be sure to read the README so nothing conflicts with the script and brick the service
+# ENSURE to stop the service before running the script because this will configure then validate it and ensure it starts
+# READ the README so nothing conflicts with the script and brick the service
 
 # Script variables
 NGINX_CONF="/etc/nginx/nginx.conf"
@@ -132,14 +132,17 @@ else
   exit 1
 fi
 
+
 echo "🚧: Adding UFW exception for Nginx HTTP"
+# Verify defaults and force-enable UFW
 ufw default deny incoming
 ufw default allow outgoing
-ufw allow 80/tcp
-
-if ! ufw status | grep -q "Status: active"; then
-  ufw --force enable
+if ! ufw status |grep -q "Status: active"; then
+    ufw --force enable
 fi
+
+# Whitelist the Globally Agreed Upon Web Server Port
+ufw allow 80/tcp
 
 
 # Wrap up the script

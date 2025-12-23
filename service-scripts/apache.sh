@@ -1,7 +1,12 @@
 #!/bin/bash
+# ENSURE to stop the service before running the script because this will configure then validate it and ensure it starts
+# READ the README so nothing conflicts with the script and brick the service
 
-set -e
+# End script on error, error if called missing variable, error if part of pipeline errors.
+set -euo pipefail
 
+
+# Script Variables
 APACHE_CONF="/etc/apache2/apache2.conf"
 SEC_CONF="/etc/apache2/conf-available/security.conf"
 

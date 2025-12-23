@@ -411,6 +411,7 @@ fi
 if confirm 'Does this machine use VSFTPD (FTP)? (Ports 21, 20)'; then
 	ufw allow 21/tcp
 	ufw allow 20/tcp
+	ufw allow 40000:40100/tcp
 else
 	decommission vsftpd 21/tcp both
 	decommission vsftpd 20/tcp both
