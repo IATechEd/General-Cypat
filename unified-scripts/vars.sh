@@ -3,12 +3,13 @@
 #
 # Set environment variables
 export logDir="$(pwd)/logs/$(date +%Y.%m.%d-%H.%M.%S)"
-export pkgs="sudo ssh ufw rsyslog systemd needrestart lynis libpam-pwquality sed nano clamav chkrootkit rkhunter nikto auditd bash coreutils ca-certificates file"
+export pkgs="unattended-upgrades sudo ufw rsyslog systemd needrestart lynis libpam-pwquality sed nano clamav chkrootkit rkhunter nikto auditd bash coreutils ca-certificates file"
 export crackerPkgs="arp-scan wireshark wireshark-qt tcpdump ettercap gvm bettercap macchanger openvas burpsuite sqlmap nikto ffuf dirb dirbuster feroxbuster netdiscover masscan johntheripper john hashcat hydra cewl crunch metasploit-framework armitage beef-xss beef-xss-framework searchsploit powersploit powershell-empire aircrack-ng kismet reaver"
 export insecPkgs="telnetd-ssl inetutils-telnetd rlogind rsh-server rsh-client rexecd rbootd rstatd rusersd rwalld rexd finger netcat-openbsd tftpd tftpd-hpa snmp routed pppd identd sendmail inn ypbind ypserv"
 export insecureServices="telnet rlogind rshd rcmd rexecd rbootd rquotad rstatd rusersd rwalld rexd fingerd tftpd snmp netcat nc"
 export tempUID=50000
 export redFlagRegex="(\bcurl\b|\bwget\b|\bbase64\b|\bchpasswd\b|\bnetcat\b|\bln\b|\bnc\b|(\b|/)bash\b|(\b|/)sh\b)"
+export sysctlConf="/etc/sysctl.d/99-security.conf"
 export exitSummary="
 ################################################################################
 ## 🏁 Script Finished Gracefully!

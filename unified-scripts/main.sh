@@ -92,6 +92,9 @@ if confirm "Reinstall/install $pkgs, update all native binaries, flatpaks and sn
 	apt-get update
 	apt-get full-upgrade --no-install-recommends
 	#
+	# Enable unattended upgrades
+	dpkg-reconfigure --priority=low unattended-upgrades
+	#
 	# Force a reinstall of critical services and binaries, prioritizing new configs
 	# Try with --force-confnew first, fallback to standard reinstall
 	apt-get --no-install-recommends install -f --reinstall -o Dpkg::Options::="--force-confnew" $pkgs ||\
@@ -223,22 +226,13 @@ fi
 # --- 5. Kernel Hardening ------------------------------------------------------
 # ------------------------------------------------------------------------------
 if confirm "Apply hardened kernel configurations"; then
-	## 5.1. Define the configuration file path
-	if [ -s ./logs/sysctlConf.path ]; then
-		sysctlConf=$(cat ./logs/sysctlConf.path)
-	else
-		# Use mktemp to create a safe temporary file in a sysctl-specific directory
-		sysctlConf=$(mktemp --tmpdir=/etc/sysctl.d 99-XXXXXXXXXXXXXXXXX.conf)
-		echo "$sysctlConf" > ./logs/sysctlConf.path
-	fi
+	## 5.1. Stage Configurations
+	echo "🚧: Staging configurations to $sysctlConf"
+	cp "./drop-in/kernel.conf" "$sysctlConf" && echo "✅: Staged settings to $sysctlConf"
 	#
-	## 5.2. Stage Configurations
-	echo "🚧: Staging settings to $sysctlConf"
-	cp "./drop-in/99-security-hardening.conf" "$sysctlConf" && echo "✅: Staged settings to $sysctlConf"
-	#
-	## 5.3. Apply Configurations
+	## 5.2. Apply Configurations
 	echo "🚧: Applying kernel parameters..."
-	sysctl -p "$sysctlConf" && echo "✅: System kernel parameters updated successfully."
+	sysctl -p && echo "✅: System kernel parameters updated successfully."
 fi
 
 
@@ -253,9 +247,8 @@ fi
 echo "ℹ️: Iterating through non-system users for auditing (delete, lock, group, password, shell)."
 echo "🛑: Do *NOT* change the root user, or any legitimate administrator user's shell to rBash."
 for user in $(getent passwd | awk -F: '(($7 !~ /nologin/) && ($7 !~ /false/) || ($3 >= 1000)) && ($1 != "root") {print $1}'); do
-	# Clear Terminal and announce which user is being audited
+	# Clear Terminal
 	clear
-	echo "--- Auditing User: $user ---"
 	#
 	# User Deletion Check
 	if confirm "Delete ($user)"; then 
@@ -352,6 +345,18 @@ if confirm 'Would you like to enforce strong password quality rules?'; then
 	### 6.5.4. Activate complexity rules in PAM config by inserting pwquality before pam_unix.so
 	sed -i.bak 's/^password\s+required\s+pam_unix.so/password	requisite	pam_pwquality.so	retry=3/' /etc/pam.d/common-password &&\
 	echo "✅: Activated password complexity rules."
+	#
+	### 6.5.5. If password is empty for user, reject signin.
+	sudo sed -i 's/nullok//g' /etc/pam.d/common-auth
+	#
+	### 6.5.6. Enforce strong password hashing
+	if grep -Eq '^[[:space:]]*#?[[:space:]]*ENCRYPT_METHOD' "/etc/login.defs"; then
+		# Replace
+		sudo sed -i 's/^[[:space:]]*#\?[[:space:]]*ENCRYPT_METHOD.*/ENCRYPT_METHOD SHA512/' "/etc/login.defs"
+	else
+		# Otherwise, append.
+		echo "ENCRYPT_METHOD SHA512" | sudo tee -a "/etc/login.defs"
+	fi
 fi
 #
 ## 6.6. Enforce Password Age Policies
@@ -534,8 +539,33 @@ find / -xtype l -exec rm {} +
 ## 9.4. Log world-writable files
 find / -xdev -type f -perm -o+w -not -path "/tmp/*" 2>/dev/null > $logDir/world-writable-files.txt
 #
-## 9.4. Log world-readable files
+## 9.5. Log world-readable files
 find / -xdev -type f -perm -o+r -not -path "/tmp/*" 2>/dev/null > $logDir/world-readable-files.txt
+#
+## 9.6. Password file permission remediation
+sudo chmod 644 /etc/passwd
+sudo chmod 600 /etc/shadow
+sudo chown root:root /etc/passwd /etc/shadow
+
+
+
+
+
+# ------------------------------------------------------------------------------
+# --- 10. Lockout policies ---------------------------------------------
+# ------------------------------------------------------------------------------
+## 10.1. Lock out an account temporarily with 3 consecutive bad passwords
+if confirm "Enable account lockout policies"; then
+	cp ./drop-in/faillock /usr/share/pam-configs/faillock
+	cp ./drop-in/faillock_reset /usr/share/pam-configs/faillock_reset
+	cp ./drop-in/faillock_notify tee /usr/share/pam-configs/faillock_notify
+	pam-auth-update --package
+fi
+## 10.2. Disable guest log on with lightdm
+sudo sed -i 's/^#\?allow-guest.*/allow-guest=false/' /etc/lightdm/lightdm.conf 2>/dev/null
+#
+## 10.3. Disable automatic log on with lightdm
+sudo sed -i 's/^#\?AutomaticLogin.*/AutomaticLogin=false/' /etc/lightdm/lightdm.conf 2>/dev/null
 
 
 
@@ -544,9 +574,9 @@ find / -xdev -type f -perm -o+r -not -path "/tmp/*" 2>/dev/null > $logDir/world-
 
 
 # ------------------------------------------------------------------------------
-# --- 10. Final Cleanup & Exit -------------------------------------------------
+# --- 11. Final Cleanup & Exit -------------------------------------------------
 # ------------------------------------------------------------------------------
-## 10.1. Restore File Restrictions (if they were removed)
+## 11.1. Restore File Restrictions (if they were removed)
 if confirm 'Restore the original immutable and append-only file restrictions'; then
 	if [[ -s './logs/immutable-files.txt' ]]; then
 		for file in $(cat "./logs/immutable-files.txt"); do chattr +i "$file"; done
@@ -558,13 +588,13 @@ if confirm 'Restore the original immutable and append-only file restrictions'; t
 	fi
 fi
 #
-## 10.2. Exit Logging
+## 11.2. Exit Logging
 exit 0
 #
-## 10.3. Cleanup Screen Log
+## 11.3. Cleanup Screen Log
 cat "$logDir/screenlog.txt" | col -b > "$logDir/screenlog_readable.txt"
 #
-## 10.4. Print Final Notes
+## 11.4. Print Final Notes
 clear
 echo "$exitSummary"
 exit 0
