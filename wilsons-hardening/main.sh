@@ -164,18 +164,21 @@ echo "\
 🚧: Discovering and analyzing plaintext files for suspicious keywords...
 🛑: Scripts to review:\
 "
-find / -xdev -type f 2>/dev/null -print0 | while IFS= read -rd "" filepath; do
-    # Check if the file is ASCII text
-    if file -b "$filepath" | grep -q "ASCII"; then
-        echo "$filepath" >> "$logDir/ASCII-files.txt"
-        #
-        # Check for suspicious keywords in the path OR the file content
-        if [[ "$filepath" =~ $redFlagRegex ]] || grep -qE "$redFlagRegex" "$filepath" 2>/dev/null; then
-            echo "$filepath" >> "$logDir/suspect-scripts.txt"
-            echo "$filepath"
-        fi
-    fi
-done
+if confirm "Use a quick scan? (Reduced false flags and accuracy, significantly increased speed)"; then
+	find / -xdev -type f 2>/dev/null | xargs file | grep "\bscript\b" | tee "$logDir/suspect-scripts.txt"
+else
+	find / -xdev -type f 2>/dev/null -print0 | while IFS= read -rd "" filepath; do
+		# Check if the file is ASCII text
+		if file -b "$filepath" | grep -q "ASCII"; then
+			echo "$filepath" | tee "$logDir/ASCII-files.txt"
+			#
+			# Check for suspicious keywords in the path OR the file content
+			if [[ "$filepath" =~ $redFlagRegex ]] || grep -qE "$redFlagRegex" "$filepath" 2>/dev/null; then
+				echo "$filepath" | tee "$logDir/suspect-scripts.txt"
+			fi
+		fi
+	done
+fi
 #
 ## 4.5. Lynis System Audit
 echo "Next up: Lynis Audit" && pause
