@@ -3,6 +3,7 @@ Upgrade packages
 sudo apt update && sudo apt full-upgrade
 
 Update anything else
+apply updates to those services using: systemctl restart <sercive> --now
 
 Ensure /etc/bash.bashrc and ~/.bashrc are normal and not infected with malicious aliases and functions
 
@@ -31,7 +32,7 @@ Ensure:
     Outgoing: allow
     Incoming: deny
 ^ Outgoing: deny is also more secure but is absolutely prone to breakage. 
-^ With incoming: deny, you'll need to manually whitelist the programs/ports being used with sudo ufw allow in (program/port)
+^ With incoming: deny, you'll need to manually whitelist the programs/ports being used with sudo ufw allow in (program/port) 
 
 Check /etc/ssh/sshd_config for secure configurations
 ^ Disable root login
