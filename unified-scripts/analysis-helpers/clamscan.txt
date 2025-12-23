@@ -1,0 +1,12 @@
+Briefing over "ClamAV" (aka Clam Antivirus)
+
+ClamAV is a suite of opensource antivirus software.
+To avoid users having to redownload and update the entire suite every time-
+...there's a minor change to the database it compares against for malicious files,
+It has its own database update utility, "freshclam". It's good practice to run "sudo freshclam"-
+once before running a clamscan.
+
+ClamAV is said to be able to scan many complex files, such as HTML, JS, PHPs, PDFs, ZIPs, etc, etc.
+This makes it quite a staple for Linux virus prevention.
+
+Press [q] to start scan.

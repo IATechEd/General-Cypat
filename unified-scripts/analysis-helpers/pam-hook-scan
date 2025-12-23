@@ -1,0 +1,9 @@
+Briefing over my PAM hook scanner
+
+I check any PAM configurations for lines which utilize the pam_exec.so module,
+which can be very, very easily be used to hook into PAM and parse login attempts and the credentials of said logins-
+and log them to a file. Say if that log file were world-readable, that would be quite the issue.
+
+This scan, of course, only scans. It acts as an alarm for the user, not a remediation tool.
+
+Press [q] to start scan.
