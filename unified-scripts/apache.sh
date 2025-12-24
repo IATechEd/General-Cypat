@@ -29,6 +29,13 @@ a2dismod -f -q autoindex status info
 sed -i 's/^ServerTokens.*/ServerTokens Prod/' "$SECURITY_CONF"
 sed -i 's/^ServerSignature.*/ServerSignature Off/' "$SECURITY_CONF"
 
+#Standardizes the /var/www/ block to 'Options None' and 'AllowOverride None'
+echo "[*] Hardening Directory blocks..."
+sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/Options.*/\tOptions None/' "$APACHE_CONF"
+sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/AllowOverride.*/\tAllowOverride None/' "$APACHE_CONF"
+sed -i '/<Directory \/>/,/<\/Directory>/ s/Options.*/\tOptions None/' "$APACHE_CONF"
+sed -i '/<Directory \/>/,/<\/Directory>/ s/AllowOverride.*/\tAllowOverride None/' "$APACHE_CONF"
+
 #Header configuration
 echo "[*] Adding Security Headers..."
 safe_add "<IfModule mod_headers.c>" "$SECURITY_CONF"
@@ -44,11 +51,11 @@ ufw allow "Apache Full" || true #this will enable port 80 and 443 so disable eit
 
 #Safety Check
 echo "[*] Verifying configuration syntax..."
-sudo a2enmod headers
+a2enmod headers
 if apache2ctl -t; then
-    echo "[+] Syntax OK. Restarting Apache..."
+    echo "[✅] Syntax OK. Restarting Apache..."
     systemctl restart apache2
 else
-    echo "[!] ERROR: Syntax check failed. Run 'apache2ctl -t' to see why."
+    echo "[❌] ERROR: Syntax check failed. Run 'apache2ctl -t' to see why."
     exit 1
 fi
