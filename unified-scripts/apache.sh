@@ -1,7 +1,7 @@
 #!/bin/bash
 
 APACHE_CONF="/etc/apache2/apache2.conf"
-SECURITY_CONF="/etc/apache2/conf-enabled/security.conf"
+SECURITY_CONF="/etc/apache2/conf-enabled/99-security.conf"
 
 # Append line if it doesn't already exist
 safeAdd() {
@@ -14,7 +14,7 @@ echo "[*] Hardening Apache (Module Conflict Fixes)..."
 
 # Comment out Indexing commands in ALL config files 
 # This prevents the "Invalid command IndexIgnore" error
-echo "[*] Cleaning up orphaned Indexing commands..."
+echo "[*] Cleaning up orphaned indexing commands..."
 find /etc/apache2 -type f -name "*.conf" -exec sed -i 's/^\s*IndexIgnore/# IndexIgnore/g' {} +
 find /etc/apache2 -type f -name "*.conf" -exec sed -i 's/^\s*IndexOptions/# IndexOptions/g' {} +
 
@@ -22,8 +22,8 @@ find /etc/apache2 -type f -name "*.conf" -exec sed -i 's/^\s*IndexOptions/# Inde
 sed -i 's/^.*Options.*Indexes.*$/\tOptions None/g' "$APACHE_CONF"
 
 # Disable risky modules (added -f to skip the "Yes, do as I say" prompt)
-echo "[*] Disabling modules..."
-a2dismod -f -q autoindex status info
+echo "[*] Disabling risky modules..."
+a2dismod -fq autoindex status info
 
 # Hide Version Info
 sed -i 's/^ServerTokens.*/ServerTokens Prod/' "$SECURITY_CONF"
