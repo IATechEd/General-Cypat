@@ -203,9 +203,9 @@ echo "ℹ️: Comma-seperated entries only (i.e. \"john,jane,chris,lord_farquaad
 read -rp "Who is allowed on the system? (Include admins): " allowedUsers
 read -rp "Who are the admins?: " admins
 read -rp "What are the groups exclusive to admins?: " adminGroups
-IFS="," read -rA authoriedUsers <<< "$allowedUsers"
-IFS="," read -rA admins <<< "$admins"
-IFS="," read -rA adminGroups <<< "$adminGroups"
+IFS=, read -rA authoriedUsers <<< "$allowedUsers"
+IFS=, read -rA admins <<< "$admins"
+IFS=, read -rA adminGroups <<< "$adminGroups"
 clear
 for user in $realUsers; do
 	found=false
@@ -278,15 +278,15 @@ if confirm "Would you like to enforce strong password quality rules?"; then
 	echo "✅: Activated password complexity rules."
 	#
 	# If password is empty for user, reject signin.
-	sudo sed -i 's/nullok//g' /etc/pam.d/common-auth
+	sed -i 's/nullok//g' /etc/pam.d/common-auth
 	#
 	# Enforce strong password hashing
 	if grep -Eq '^[[:space:]]*# [[:space:]]*ENCRYPT_METHOD' "/etc/login.defs"; then
 		# Replace any currently defined hashing method with SHA512
-		sudo sed -i 's/^[[:space:]]*# [[:space:]]*ENCRYPT_METHOD.*/ENCRYPT_METHOD SHA512/' "/etc/login.defs"
+		sed -i 's/^[[:space:]]*# [[:space:]]*ENCRYPT_METHOD.*/ENCRYPT_METHOD SHA512/' "/etc/login.defs"
 	else
 		# Otherwise, append.
-		echo "ENCRYPT_METHOD SHA512" | sudo tee -a "/etc/login.defs"
+		echo "ENCRYPT_METHOD SHA512" | tee -a "/etc/login.defs"
 	fi
 fi
 #
@@ -468,7 +468,7 @@ ufw list verbose | tee "$logDir/firewall-ruleset.txt"
 # Filesystem Permission Fix
 #
 # Add Sticky Bit to world-writable directories
-find / -xdev -type d -perm -0002 ! -perm -1000 -exec chmod +t {} + 2>/dev/null
+find / -xdev -type d -perm -0002 ! -perm -1000 -exec chmod +t {} +
 #
 # Deorphan files (for files with an invalid owner user, change owner to root)
 find / -xdev \( -nouser -o -nogroup \) -exec chown -h root:root {} +
@@ -489,9 +489,9 @@ find / -xdev -type f -perm -4000 -ls 2>/dev/null | tee "$logDir/suid-binaries.tx
 ss -tulpn | grep -v "127.0.0.1" | tee "$logDir/open-ports.txt"
 #
 # Password file permission remediation
-sudo chmod 644 /etc/passwd
-sudo chmod 600 /etc/shadow
-sudo chown root:root /etc/passwd /etc/shadow
+chmod 644 /etc/passwd
+chmod 600 /etc/shadow
+chown root:root /etc/passwd /etc/shadow
 
 
 
@@ -508,10 +508,10 @@ if confirm "Enable account lockout policies"; then
 	pam-auth-update --package
 fi
 # Disable guest log on with lightdm
-sudo sed -i 's/^# allow-guest.*/allow-guest=false/' /etc/lightdm/lightdm.conf 2>/dev/null
+sed -i 's/^# allow-guest.*/allow-guest=false/' /etc/lightdm/lightdm.conf 2>/dev/null
 #
 # Disable automatic log on with lightdm
-sudo sed -i 's/^# AutomaticLogin.*/AutomaticLogin=false/' /etc/lightdm/lightdm.conf 2>/dev/null
+sed -i 's/^# AutomaticLogin.*/AutomaticLogin=false/' /etc/lightdm/lightdm.conf 2>/dev/null
 
 
 
