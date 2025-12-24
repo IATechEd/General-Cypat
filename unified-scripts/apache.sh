@@ -3,8 +3,8 @@
 APACHE_CONF="/etc/apache2/apache2.conf"
 SECURITY_CONF="/etc/apache2/conf-enabled/security.conf"
 
-#Function to safely add lines
-safe_add() {
+# Append line if it doesn't already exist
+safeAdd() {
     local line="$1"
     local file="$2"
     grep -qF -- "$line" "$file" || echo "$line" >> "$file"
@@ -12,37 +12,39 @@ safe_add() {
 
 echo "[*] Hardening Apache (Module Conflict Fixes)..."
 
-#Comment out Indexing commands in ALL config files 
-#This prevents the "Invalid command IndexIgnore" error
+# Comment out Indexing commands in ALL config files 
+# This prevents the "Invalid command IndexIgnore" error
 echo "[*] Cleaning up orphaned Indexing commands..."
 find /etc/apache2 -type f -name "*.conf" -exec sed -i 's/^\s*IndexIgnore/# IndexIgnore/g' {} +
 find /etc/apache2 -type f -name "*.conf" -exec sed -i 's/^\s*IndexOptions/# IndexOptions/g' {} +
 
-#Fix the "Options" error in main config
+# Fix the "Options" error in main config
 sed -i 's/^.*Options.*Indexes.*$/\tOptions None/g' "$APACHE_CONF"
 
-#Disable risky modules (added -f to skip the "Yes, do as I say" prompt)
+# Disable risky modules (added -f to skip the "Yes, do as I say" prompt)
 echo "[*] Disabling modules..."
 a2dismod -f -q autoindex status info
 
-#Hide Version Info
+# Hide Version Info
 sed -i 's/^ServerTokens.*/ServerTokens Prod/' "$SECURITY_CONF"
 sed -i 's/^ServerSignature.*/ServerSignature Off/' "$SECURITY_CONF"
 
-#Header configuration
+# Header configuration
 echo "[*] Adding Security Headers..."
-safe_add "<IfModule mod_headers.c>" "$SECURITY_CONF"
-safe_add "  Header set X-Frame-Options: \"SAMEORIGIN\"" "$SECURITY_CONF"
-safe_add "  Header set X-Content-Type-Options: \"nosniff\"" "$SECURITY_CONF"
-safe_add "  Header set X-XSS-Protection: \"1; mode=block\"" "$SECURITY_CONF"
-safe_add "  Header set Content-Security-Policy: \"default-src 'self';\"" "$SECURITY_CONF"
-safe_add "</IfModule>" "$SECURITY_CONF"
+safeAdd "<IfModule mod_headers.c>" "$SECURITY_CONF"
+safeAdd "   Header set X-Frame-Options: \"SAMEORIGIN\"" "$SECURITY_CONF"
+safeAdd "   Header set X-Content-Type-Options: \"nosniff\"" "$SECURITY_CONF"
+safeAdd "   Header set X-XSS-Protection: \"1; mode=block\"" "$SECURITY_CONF"
+safeAdd "   Header set Content-Security-Policy: \"default-src 'self';\"" "$SECURITY_CONF"
+safeAdd "</IfModule>" "$SECURITY_CONF"
 
-#Firewall configuration
+# Firewall configuration
 echo "[*] Enabling firewall rules (UFW)"
-ufw allow "Apache Full" || true #this will enable port 80 and 443 so disable either one if not required. use Apache Secure if we dont want 443
 
-#Safety Check
+# Enables port 80 and 443 so disable either one if not required. Use Apache Secure if we don't need 443
+ufw allow "Apache Full" || true
+
+# Safety Check
 echo "[*] Verifying configuration syntax..."
 sudo a2enmod headers
 if apache2ctl -t; then
