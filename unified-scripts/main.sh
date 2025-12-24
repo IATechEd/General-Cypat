@@ -351,7 +351,7 @@ if confirm 'Would you like to enforce strong password quality rules?'; then
 	#
 	### 6.5.6. Enforce strong password hashing
 	if grep -Eq '^[[:space:]]*#?[[:space:]]*ENCRYPT_METHOD' "/etc/login.defs"; then
-		# Replace
+		# Replace any currently defined hashing method with SHA512
 		sudo sed -i 's/^[[:space:]]*#\?[[:space:]]*ENCRYPT_METHOD.*/ENCRYPT_METHOD SHA512/' "/etc/login.defs"
 	else
 		# Otherwise, append.
