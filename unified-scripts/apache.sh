@@ -1,7 +1,7 @@
 #!/bin/bash
 
-APACHE_CONF="/etc/apache2/apache2.conf"
-SECURITY_CONF="/etc/apache2/conf-enabled/99-security.conf"
+apacheConf="/etc/apache2/apache2.conf"
+securityConf="/etc/apache2/conf-enabled/99-security.conf"
 
 # Append line if it doesn't already exist
 safeAdd() {
@@ -19,24 +19,24 @@ find /etc/apache2 -type f -name "*.conf" -exec sed -i 's/^\s*IndexIgnore/# Index
 find /etc/apache2 -type f -name "*.conf" -exec sed -i 's/^\s*IndexOptions/# IndexOptions/g' {} +
 
 # Fix the "Options" error in main config
-sed -i 's/^.*Options.*Indexes.*$/\tOptions None/g' "$APACHE_CONF"
+sed -i 's/^.*Options.*Indexes.*$/\tOptions None/g' "$apacheConf"
 
 # Disable risky modules (added -f to skip the "Yes, do as I say" prompt)
 echo "[*] Disabling risky modules..."
 a2dismod -fq autoindex status info
 
 # Hide Version Info
-sed -i 's/^ServerTokens.*/ServerTokens Prod/' "$SECURITY_CONF"
-sed -i 's/^ServerSignature.*/ServerSignature Off/' "$SECURITY_CONF"
+sed -i 's/^ServerTokens.*/ServerTokens Prod/' "$securityConf"
+sed -i 's/^ServerSignature.*/ServerSignature Off/' "$securityConf"
 
 # Header configuration
 echo "[*] Adding Security Headers..."
-safeAdd "<IfModule mod_headers.c>" "$SECURITY_CONF"
-safeAdd "   Header set X-Frame-Options: \"SAMEORIGIN\"" "$SECURITY_CONF"
-safeAdd "   Header set X-Content-Type-Options: \"nosniff\"" "$SECURITY_CONF"
-safeAdd "   Header set X-XSS-Protection: \"1; mode=block\"" "$SECURITY_CONF"
-safeAdd "   Header set Content-Security-Policy: \"default-src 'self';\"" "$SECURITY_CONF"
-safeAdd "</IfModule>" "$SECURITY_CONF"
+safeAdd "<IfModule mod_headers.c>" "$securityConf"
+safeAdd "   Header set X-Frame-Options: \"SAMEORIGIN\"" "$securityConf"
+safeAdd "   Header set X-Content-Type-Options: \"nosniff\"" "$securityConf"
+safeAdd "   Header set X-XSS-Protection: \"1; mode=block\"" "$securityConf"
+safeAdd "   Header set Content-Security-Policy: \"default-src 'self';\"" "$securityConf"
+safeAdd "</IfModule>" "$securityConf"
 
 # Firewall configuration
 echo "[*] Enabling firewall rules (UFW)"
