@@ -1,0 +1,86 @@
+
+# Find users who are not "root" and have UID >= 1000 OR a non-nologin/non-false shell
+echo "ℹ️: Iterating through non-system users for auditing"
+echo "🛑: Do *NOT* change any legitimate administrator's shell to rBash."
+for user in $(getent passwd | awk -F: '(($7 !~ /nologin/) && ($7 !~ /false/) || ($3 >= 1000)) && ($1 != "root") {print $1}'); do
+	clear
+	#
+	# User Lock Check
+	if confirm "Lock ($user)"; then 
+		usermod -L "$user" && echo "✅: Locked ($user)."
+	fi
+	#
+	# User Deletion Check
+	if confirm "Delete ($user)"; then 
+		userdel -r "$user" && echo "✅: Deleted ($user)."
+		continue
+	fi
+	#
+	# User Groups Check
+	groups "$user"
+	if ! confirm "Are ($user)'s groups correct"; then
+		echo 'ℹ️: Comma-separated only, no spaces (i.e. sudo,adm,docker).'
+		read -rp "Enter ALL groups ($user) should have: " user_groups
+		#
+		# If no groups provided, exit group modification
+		if [[ -z "$user_groups" ]]; then 
+			continue
+		fi
+		#
+		# Create groups if they already exist
+		for group in ${user_groups//,/ }; do 
+			groupadd "$group" 2>/dev/null
+		done
+		#
+		# Apply changes to user
+		usermod -G "$user_groups" "$user" &&\
+		echo "✅: Successfully changed groups of ($user)."
+	fi
+	#
+	# User Password Check
+	if confirm "Change password for ($user) as an affirmation of security"; then 
+		passwd "$user" && echo "✅: Changed password for ($user)."
+	fi
+	#
+	# Restricted Bash (aka rbash/restricted shell) Check
+	current_shell=$(getent passwd "$user" | cut -d: -f7)
+	if [[ "$current_shell" != '/usr/bin/rbash' ]]; then
+		if confirm "Do you want to restrict ($user) using rBash (Restricted Bash)?"; then 
+			usermod -s /usr/bin/rbash "$user" && echo "✅: Changed the shell of ($user) to rbash."
+		fi
+	fi
+done
+#
+# Purge Crontabs
+if confirm "Delete crontabs for all users (to remove persistent malicious tasks)"; then 
+	for user in $(getent passwd | awk -F: '{ print $1 }'); do 
+		crontab -u "$user" -r 2>/dev/null
+	done; 
+	echo '✅: Removed all user crontabs.'
+fi
+#
+# Audit UID 0 Users
+echo "ℹ️: Checking for non-root users with UID 0."
+for root in $(getent passwd | awk -F: '($3 == 0 && $1 != "root" && $1 != "nobody") { print $1 }'); do
+	if ! confirm "Should ($root) have UID 0 (aka root privileges)?"; then
+		usermod -u "$tempUID" "$root" && (( tempUID-- ))
+		echo "✅: Demoted user ($root) to UID $(($tempUID + 1))."
+	fi
+done
+#
+# Root Lock Check
+clear
+echo "
+	🛑: You should *NOT* lock the root account unless you have another user with full administrative access!
+	Displaying prompt in 3 seconds...
+"
+sleep 3
+if confirm "Lock root"; then
+	sleep 1
+	if confirm "Are you sure"; then
+		sleep 1
+		if confirm "Are you REALLY sure"; then
+			usermod -L 'root' && echo '✅: Locked (root).'
+		fi
+	fi
+fi

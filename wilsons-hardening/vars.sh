@@ -8,7 +8,7 @@ export crackerPkgs="arp-scan wireshark wireshark-qt tcpdump ettercap gvm betterc
 export insecPkgs="telnetd-ssl inetutils-telnetd rlogind rsh-server rsh-client rexecd rbootd rstatd rusersd rwalld rexd finger netcat-openbsd tftpd tftpd-hpa snmp routed pppd identd sendmail inn ypbind ypserv"
 export insecureServices="telnet rlogind rshd rcmd rexecd rbootd rquotad rstatd rusersd rwalld rexd fingerd tftpd snmp netcat nc"
 export tempUID=50000
-export redFlagRegex="(\bcurl\b|\bwget\b|\bbase64\b|\bchpasswd\b|\bnetcat\b|\bln\b|\bnc\b|(\b|/)bash\b|(\b|/)sh\b)"
+export flaggedRegex="(\bcurl\b|\bwget\b|\bbase64\b|\bchpasswd\b|\bnetcat\b|\bln\b|\bnc\b|(\b|/)bash\b|(\b|/)sh\b)"
 export exitSummary="
 ################################################################################
 ## 🏁 Script Finished Gracefully!

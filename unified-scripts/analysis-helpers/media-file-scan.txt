@@ -1,8 +1,0 @@
-Briefing over my media file scan
-
-A very elementary-level scan over the filesystem for MP3/MP4 files; not even WAV or PNGs or anything.
-Kind of a work-in-progress, and only here for basic forensics for stuff like Cyberpatriot.
-
-This scan, of course, only scans. It acts as an alarm for the user, not a remediation tool.
-
-Press [q] to start scan.

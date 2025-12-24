@@ -1,7 +1,7 @@
 #!/bin/bash
 
-apacheConf="/etc/apache2/apache2.conf"
-securityConf="/etc/apache2/conf-enabled/99-security.conf"
+apacheMainConf="/etc/apache2/apache2.conf"
+apacheHardeningConf="/etc/apache2/conf-enabled/99-security.conf"
 
 # Append line if it doesn't already exist
 safeAdd() {
@@ -19,39 +19,40 @@ find /etc/apache2 -type f -name "*.conf" -exec sed -i 's/^\s*IndexIgnore/# Index
 find /etc/apache2 -type f -name "*.conf" -exec sed -i 's/^\s*IndexOptions/# IndexOptions/g' {} +
 
 # Fix the "Options" error in main config
-sed -i 's/^.*Options.*Indexes.*$/\tOptions None/g' "$apacheConf"
+sed -i 's/^.*Options.*Indexes.*$/\tOptions None/g' "$apacheMainConf"
 
-# Disable risky modules (added -f to skip the "Yes, do as I say" prompt)
+# Disable risky modules (no confirmation)
 echo "[*] Disabling risky modules..."
 a2dismod -fq autoindex status info
 
 # Hide Version Info
-sed -i 's/^ServerTokens.*/ServerTokens Prod/' "$securityConf"
-sed -i 's/^ServerSignature.*/ServerSignature Off/' "$securityConf"
+sed -i 's/^ServerTokens.*/ServerTokens Prod/' "$apacheHardeningConf"
+sed -i 's/^ServerSignature.*/ServerSignature Off/' "$apacheHardeningConf"
 
-#Standardizes the /var/www/ block to 'Options None' and 'AllowOverride None'
+# Standardizes the /var/www/ block to "Options None" and "AllowOverride None"
 echo "[*] Hardening Directory blocks..."
-sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/Options.*/\tOptions None/' "$APACHE_CONF"
-sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/AllowOverride.*/\tAllowOverride None/' "$APACHE_CONF"
-sed -i '/<Directory \/>/,/<\/Directory>/ s/Options.*/\tOptions None/' "$APACHE_CONF"
-sed -i '/<Directory \/>/,/<\/Directory>/ s/AllowOverride.*/\tAllowOverride None/' "$APACHE_CONF"
+sed -i '/<Directory \(\/var\/www\/\|\/\)>/,/<\/Directory>/ { s/Options.*/\tOptions None/; s/AllowOverride.*/\tAllowOverride None/ }' "$APACHE_CONF"
+# sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/Options.*/\tOptions None/' "$APACHE_CONF"
+# sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/AllowOverride.*/\tAllowOverride None/' "$APACHE_CONF"
+# sed -i '/<Directory \/>/,/<\/Directory>/ s/Options.*/\tOptions None/' "$APACHE_CONF"
+# sed -i '/<Directory \/>/,/<\/Directory>/ s/AllowOverride.*/\tAllowOverride None/' "$APACHE_CONF"
 
-#Header configuration
+# Header Configuration
 echo "[*] Adding Security Headers..."
-safeAdd "<IfModule mod_headers.c>" "$securityConf"
-safeAdd "   Header set X-Frame-Options: \"SAMEORIGIN\"" "$securityConf"
-safeAdd "   Header set X-Content-Type-Options: \"nosniff\"" "$securityConf"
-safeAdd "   Header set X-XSS-Protection: \"1; mode=block\"" "$securityConf"
-safeAdd "   Header set Content-Security-Policy: \"default-src 'self';\"" "$securityConf"
-safeAdd "</IfModule>" "$securityConf"
+safeAdd "<IfModule mod_headers.c>" "$apacheHardeningConf"
+safeAdd "   Header set X-Frame-Options: \"SAMEORIGIN\"" "$apacheHardeningConf"
+safeAdd "   Header set X-Content-Type-Options: \"nosniff\"" "$apacheHardeningConf"
+safeAdd "   Header set X-XSS-Protection: \"1; mode=block\"" "$apacheHardeningConf"
+safeAdd "   Header set Content-Security-Policy: \"default-src 'self';\"" "$apacheHardeningConf"
+safeAdd "</IfModule>" "$apacheHardeningConf"
 
-# Firewall configuration
+# Firewall Configuration
 echo "[*] Enabling firewall rules (UFW)"
 
 # Enables port 80 and 443 so disable either one if not required. Use Apache Secure if we don't need 443
-ufw allow "Apache Full" || true
+ufw allow "Apache Full" || ufw allow "WWW Full" || true
 
-# Safety Check
+# Configuration Validation
 echo "[*] Verifying configuration syntax..."
 a2enmod headers
 if apache2ctl -t; then

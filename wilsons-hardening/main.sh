@@ -173,7 +173,7 @@ else
 			echo "$filepath" | tee "$logDir/ASCII-files.txt"
 			#
 			# Check for suspicious keywords in the path OR the file content
-			if [[ "$filepath" =~ $redFlagRegex ]] || grep -qE "$redFlagRegex" "$filepath" 2>/dev/null; then
+			if [[ "$filepath" =~ $flaggedRegex ]] || grep -qE "$flaggedRegex" "$filepath" 2>/dev/null; then
 				echo "$filepath" | tee "$logDir/suspect-scripts.txt"
 			fi
 		fi

@@ -1,6 +1,7 @@
 # Define some wrapper functions to avoid malicious $PATHs, but also to avoid excessive full path executions for better readability and file size
-'unset' read command alias unalias shopt source export exit return local unset cd type if then elif function while do done
+'unset' read command alias unalias shopt source export exit return local unset cd type if fi then elif function while do done
 function ssh-keygen() { /usr/sbin/ssh-keygen "$@"; }
+function dpkg-reconfigure() { /usr/sbin/dpkg-reconfigure "$@"; }
 function clear() { /usr/bin/clear "$@"; }
 function tee() { /usr/bin/tee "$@"; }
 function sleep() { /usr/bin/sleep "$@"; }
@@ -127,6 +128,7 @@ function decommission {
     fi
     echo "✅: $service_name disabled and masked."
 }
+#
 # Helper function to apply SystemD overrides
 function sysdpatch() {
     local service_name="$1"
@@ -140,18 +142,44 @@ function sysdpatch() {
         echo "✅: $service_name overrides applied."
     fi
 }
-# Function to start logging your terminal session
-function sessionlog() {
-    TERM=dumb script "$logDir/screenlog.txt"
+#
+# Permission check function
+permissionCheck() {
+    if [[ "$EUID" -ne 0 ]]; then
+        echo "
+            ❌: Must run as root. Use the command below:
+            sudo bash $0"
+        exit 1
+    fi
+    if [ -z "$BASH_VERSION" ]; then
+        echo "❌: Shell must be Bash."
+        exit 4
+    fi
+    echo "✅: Environment verified (Root/Bash)."
 }
+#
+# Shell type check function
+shellCheck() {
+    if [ -z "$BASH_VERSION" ]; then
+        echo "❌: This script must be ran in Bash."
+        exit 4
+    else
+        echo "✅: Shell Confirmed as Bash."
+    fi
+}
+#
+# Helper function to force reinstall something if it already is installed with new configurations or to newly install; both without installing recommended packages
+secInstall() { apt-get --no-install-recommends install -f --reinstall -o Dpkg::Options::="--force-confnew" $@; }
 
 
 # Disable alias expansion
-shopt -u expand_aliases || unalias -a && echo 'ℹ️: Disabled alias expansion.'
-echo "ℹ️: Using wrapped functions to prevent possible malicious aliases."
+shopt -u expand_aliases || unalias -a && echo "
+    ℹ️: Disabled alias expansion.
+    ℹ️: Using wrapped functions to prevent possible malicious aliases.
+"
 #
 # Disable case-sensitivity for script user input
-shopt -s nocasematch && echo 'ℹ️: Disabled case-sensitivity for responses.'
+shopt -s nocasematch && echo "ℹ️: Disabled case-sensitivity for responses."
 #
 # Makes echo automatically interpret backslash escapes like \n for newlines
 shopt -s xpg_echo
