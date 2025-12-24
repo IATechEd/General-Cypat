@@ -21,7 +21,7 @@ fi
 
 
 # Script variables
-SSHD_CONFIG="/etc/ssh/sshd_config"
+sshdConfig="/etc/ssh/sshd_config"
 BACKUP="/etc/ssh/sshd_config.bak"
 
 echo "🚧: Upgrading and/or (re)installing SSH..."
@@ -34,7 +34,7 @@ systemctl enable --now ssh
 
 
 # Create configuration backups
-cp -p "$SSHD_CONFIG" "$BACKUP"
+cp -p "$sshdConfig" "$BACKUP"
 echo "ℹ️: Backup created at $BACKUP"
 
 #function to safely set ssh configs
@@ -42,10 +42,10 @@ setConfig() {
     local key="$1"
     local value="$2"
 
-    if grep -qE "^#?\s*${key}\s+" "$SSHD_CONFIG"; then
-        sed -i "s|^\s*#\?\s*${key}\s\+.*|${key} ${value}|" "$SSHD_CONFIG"
+    if grep -qE "^#?\s*${key}\s+" "$sshdConfig"; then
+        sed -i "s|^\s*#\?\s*${key}\s\+.*|${key} ${value}|" "$sshdConfig"
     else
-        echo "${key} ${value}" >> "$SSHD_CONFIG"
+        echo "${key} ${value}" >> "$sshdConfig"
     fi
 }
 
@@ -77,7 +77,7 @@ if sshd -t ; then
     echo -e "✅: SSH configuration validated successfully \n✅: SSH service restarted successfully"
 else   
     echo "❌: Configuration validation failed. Reverting to backups..."
-    cp -p "$BACKUP" "$SSHD_CONFIG"
+    cp -p "$BACKUP" "$sshdConfig"
     systemctl restart ssh
     exit 1
 fi

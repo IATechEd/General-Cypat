@@ -21,8 +21,8 @@ fi
 
 
 # Script Variables
-VSFTPD_CONFIG="/etc/vsftpd.conf"
-BACKUP="/etc/vsftpd.conf.bak"
+vsftpdConfig="/etc/vsftpd.conf"
+Backup="/etc/vsftpd.conf.bak"
 CERT_DIR=/etc/ssl/private
 CERT_FILE="$CERT_DIR/vsftpd.pem"
 
@@ -36,8 +36,8 @@ systemctl enable vsftpd
 
 
 # Backing up VSFTPD configurations
-cp -p "$VSFTPD_CONFIG" "$BACKUP"
-echo "✅: Backed up VSFTPD confugrations to $BACKUP"
+cp -p "$vsftpdConfig" "$Backup"
+echo "✅: Backed up VSFTPD confugrations to $Backup"
 
 if [[ ! -f "$CERT_FILE" ]]; then
     echo "====== Generating TLS certificate"
@@ -55,10 +55,10 @@ setConfig() {
     local key="$1"
     local value="$2"
 
-    if grep -qE "^#?\s*${key}=" "$VSFTPD_CONFIG"; then
-        sed -i "s|^\s*#\?\s*${key}=.*|${key}=${value}|" "$VSFTPD_CONFIG"
+    if grep -qE "^#?\s*${key}=" "$vsftpdConfig"; then
+        sed -i "s|^\s*#\?\s*${key}=.*|${key}=${value}|" "$vsftpdConfig"
     else
-        echo "${key}=${value}" >> "$VSFTPD_CONFIG"
+        echo "${key}=${value}" >> "$vsftpdConfig"
     fi
 }
 
@@ -134,12 +134,12 @@ setConfig "require_ssl_reuse" "NO"
 
 
 echo "🚧: Validating VSFTPD configuration..."
-if vsftpd "$VSFTPD_CONFIG" &>/dev/null; then
+if vsftpd "$vsftpdConfig" &>/dev/null; then
     systemctl restart vsftpd
     echo "✅: VSFTPD started securely"
 else
     echo "❌: Configuration validation error; reverting to backup(s)..."
-    cp -p "$BACKUP" "$VSFTPD_CONFIG"
+    cp -p "$Backup" "$vsftpdConfig"
     systemctl restart vsftpd
     exit 1
 fi
