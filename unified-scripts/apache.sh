@@ -1,73 +1,54 @@
 #!/bin/bash
-# ENSURE to stop the service before running the script because this will configure then validate it and ensure it starts
-# READ the README so nothing conflicts with the script and brick the service
 
-# End script on error, error if called missing variable, error if part of pipeline errors.
-set -euo pipefail
-
-
-# Script Variables
 APACHE_CONF="/etc/apache2/apache2.conf"
-SEC_CONF="/etc/apache2/conf-available/security.conf"
+SECURITY_CONF="/etc/apache2/conf-enabled/security.conf"
 
-echo "[+] Backing up configs"
-cp "$APACHE_CONF" "$APACHE_CONF.bak"
-cp "$SEC_CONF" "$SEC_CONF.bak"
+#Function to safely add lines
+safe_add() {
+    local line="$1"
+    local file="$2"
+    grep -qF -- "$line" "$file" || echo "$line" >> "$file"
+}
 
-echo "[+] Enabling required Apache modules"
-a2enmod headers
+echo "[*] Hardening Apache (Module Conflict Fixes)..."
 
-echo "[+] Disabling risky Apache modules"
-for mod in status autoindex proxy proxy_http proxy_fcgi dav dav_fs cgi; do
-a2dismod "$mod" 2>/dev/null || true
-done
+#Comment out Indexing commands in ALL config files 
+#This prevents the "Invalid command IndexIgnore" error
+echo "[*] Cleaning up orphaned Indexing commands..."
+find /etc/apache2 -type f -name "*.conf" -exec sed -i 's/^\s*IndexIgnore/# IndexIgnore/g' {} +
+find /etc/apache2 -type f -name "*.conf" -exec sed -i 's/^\s*IndexOptions/# IndexOptions/g' {} +
 
-echo "[+] Hardening security.conf"
-sed -i 's/^ServerTokens.*/ServerTokens Prod/' "$SEC_CONF"
-sed -i 's/^ServerSignature.*/ServerSignature Off/' "$SEC_CONF"
+#Fix the "Options" error in main config
+sed -i 's/^.*Options.*Indexes.*$/\tOptions None/g' "$APACHE_CONF"
 
-# Add missing directives safely
-grep -q "^ServerTokens" "$SEC_CONF" || echo "ServerTokens Prod" >> "$SEC_CONF"
-grep -q "^ServerSignature" "$SEC_CONF" || echo "ServerSignature Off" >> "$SEC_CONF"
+#Disable risky modules (added -f to skip the "Yes, do as I say" prompt)
+echo "[*] Disabling modules..."
+a2dismod -f -q autoindex status info
 
-echo "[+] Enabling common security headers"
-HEADER_BLOCK=$(cat <<'EOF'
-<IfModule mod_headers.c>
-Header always set X-Content-Type-Options "nosniff"
-Header always set X-Frame-Options "DENY"
-Header always set X-XSS-Protection "1; mode=block"
-</IfModule>
-EOF
-)
+#Hide Version Info
+sed -i 's/^ServerTokens.*/ServerTokens Prod/' "$SECURITY_CONF"
+sed -i 's/^ServerSignature.*/ServerSignature Off/' "$SECURITY_CONF"
 
-grep -q "X-Content-Type-Options" "$APACHE_CONF" || echo "$HEADER_BLOCK" >> "$APACHE_CONF"
+#Header configuration
+echo "[*] Adding Security Headers..."
+safe_add "<IfModule mod_headers.c>" "$SECURITY_CONF"
+safe_add "  Header set X-Frame-Options: \"SAMEORIGIN\"" "$SECURITY_CONF"
+safe_add "  Header set X-Content-Type-Options: \"nosniff\"" "$SECURITY_CONF"
+safe_add "  Header set X-XSS-Protection: \"1; mode=block\"" "$SECURITY_CONF"
+safe_add "  Header set Content-Security-Policy: \"default-src 'self';\"" "$SECURITY_CONF"
+safe_add "</IfModule>" "$SECURITY_CONF"
 
-echo "[+] Locking down directory permissions"
-cat <<'EOF' >> "$APACHE_CONF"
+#Firewall configuration
+echo "[*] Enabling firewall rules (UFW)"
+ufw allow "Apache Full" || true #this will enable port 80 and 443 so disable either one if not required. use Apache Secure if we dont want 443
 
-<Directory />
-AllowOverride None
-Require all denied
-</Directory>
-
-<Directory /var/www/>
-AllowOverride None
-Require all granted
-</Directory>
-EOF
-
-echo "[+] Disabling directory listings"
-sed -i 's/Options Indexes FollowSymLinks/Options FollowSymLinks/' "$APACHE_CONF"
-
-echo "[+] Ensuring Apache runs with least privilege"
-sed -i 's/^User .*/User www-data/' "$APACHE_CONF"
-sed -i 's/^Group .*/Group www-data/' "$APACHE_CONF"
-
-echo "[+] Enabling firewall rules (UFW)"
-ufw allow "Apache Full" || true #this will enable port 80 and 443 so disable either one if not required
-
-echo "[+] Restarting Apache"
-systemctl restart apache2
-systemctl enable apache2
-
-echo "[+] Apache hardening complete"
+#Safety Check
+echo "[*] Verifying configuration syntax..."
+sudo a2enmod headers
+if apache2ctl -t; then
+    echo "[+] Syntax OK. Restarting Apache..."
+    systemctl restart apache2
+else
+    echo "[!] ERROR: Syntax check failed. Run 'apache2ctl -t' to see why."
+    exit 1
+fi
