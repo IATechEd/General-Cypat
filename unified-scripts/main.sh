@@ -210,9 +210,9 @@ clear
 for user in $realUsers; do
 	found=false
 	#
-	# Check if user is authorized
+	# Check if user is authorized, an admin or the current running user; if not, delete user.
 	for allowedUser in "${allowedUsers[@]}"; do
-		[[ "$user" == "$allowedUser" ]] && found=true && break
+		[[ "$user" == "$allowedUser" || "$user" == "$(logname)" ]] && found=true && break
 	done
 	if [ "$found" = false ]; then
 		for admin in "${admins[@]}"; do
@@ -220,7 +220,6 @@ for user in $realUsers; do
 		done
 	fi
 	#
-	# If user is not found in either list, delete them
 	if [ "$found" = false ]; then
 		echo "🚧: Deleting unauthorized user ($user)"
 		userdel -r "$user" && echo "✅: Deleted unauthorized user ($user)"
@@ -229,12 +228,13 @@ for user in $realUsers; do
 	# Reset
 	found=false
 	#
-	# Check if user is admin; if not, remove admin groups from user.
+	# Check if user is admin or the current running user; if not, remove admin groups from user.
 	for admin in "${admins[@]}"; do
-		[[ "$user" == "$admin" ]] && found=true && break
+		[[ "$user" == "$admin" || "$user" == "$(logname)" ]] && found=true && break
 	done
 	if [ "$found" = false ]; then
 		echo "🚧: Removing administrator groups from ($user)"
+		echo "$adminGroups" | xargs -rn1 gpasswd -d "$user"
 		usermod -G "$user" -rG "$adminGroups" && echo "✅: Removed administrator groups from non-admin user ($user)"
 	fi
 done

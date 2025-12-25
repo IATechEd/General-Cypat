@@ -14,7 +14,7 @@ function sed() { /usr/bin/sed "$@"; }
 function grep() { /usr/bin/grep "$@"; }
 function find() { /usr/bin/find "$@"; }
 function mv() { /usr/bin/mv "$@"; }
-function script() { /usr/bin/script "$@"; }
+function logname() { /usr/bin/logname "$@"; }
 function col() { /usr/bin/col "$@"; }
 function rm() { /usr/bin/rm -rf "$@"; }
 function mkdir() { /usr/bin/mkdir -p "$@"; }
