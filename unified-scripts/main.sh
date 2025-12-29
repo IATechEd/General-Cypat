@@ -234,8 +234,7 @@ for user in $realUsers; do
 	done
 	if [ "$found" = false ]; then
 		echo "🚧: Removing administrator groups from ($user)"
-		echo "$adminGroups" | xargs -rn1 gpasswd -d "$user"
-		usermod -G "$user" -rG "$adminGroups" && echo "✅: Removed administrator groups from non-admin user ($user)"
+		echo "$adminGroups" | xargs -rn1 gpasswd -d "$user" && echo "✅: Removed administrator groups from non-admin user ($user)"
 	fi
 done
 if confirm "Is it okay to set non-admin users' shells to rBash"; then
