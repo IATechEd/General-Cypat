@@ -80,7 +80,7 @@ function crontab() {
 echo "ℹ️: Answer questions with \"y\" or \"n\"."
 function confirm() {
     while true; do
-        echo "$1? [Y/N]: "
+        echo "🟦 $1? [Y/N]: "
         read -rp "" answer
 
         case "$answer" in
