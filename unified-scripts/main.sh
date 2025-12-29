@@ -125,21 +125,29 @@ fi
 echo "
 	ℹ️: Starting collection of forensics data...
 	ℹ️: Review these reports thoroughly for signs of compromise.
-"
-pause
+" && pause
+#
+# Log open ports
+ss -tulpn | grep -v "127.0.0.1" | tee "$logDir/open-ports.txt"
+#
+# Log world-writable files
+find / -xdev -type f -perm -o+w -not -path "/tmp/*" 2>/dev/null > "$logDir/world-writable-files.txt"
+#
+# Log world-readable files
+find / -xdev -type f -perm -o+r -not -path "/tmp/*" 2>/dev/null > "$logDir/world-readable-files.txt"
+#
+# Log SUID binaries
+find / -xdev -type f -perm -4000 -ls 2>/dev/null | tee "$logDir/suid-binaries.txt"
 #
 # Scan for Malicious PAM Hooks
-echo "Next up: PAM Hook Scan" && pause
 echo '🚧: Scanning for possible PAM hooks (pam_exec.so usage)...'
 grep -r "pam_exec.so" /etc/pam.d/ | tee "$logDir/possible-pam-hooks.txt"
 #
 # Scan for Unexpected Media Files
-echo "Next up: Media File Discovery" && pause
 echo "🚧: Scanning for media files in home directories..."
 find /home -xdev -type f -exec file --mime-type {} + | grep -iE 'audio/|video/' | tee "$logDir/media-files.txt"
 #
 # Scans files for keywords indicative of exfiltration or malicious intent
-echo "Next up: Shell Script Scan" && pause
 echo "
 	🚧: Discovering and analyzing plaintext files for suspicious keywords...
 	🛑: Scripts to review:
@@ -158,20 +166,16 @@ else
 fi
 #
 # Lynis System Audit
-echo "Next up: Lynis Audit" && pause
 lynis audit system | tee "$logDir/lynis-audit.txt"
 #
 # ClamAV Malware Scan
-echo "Next up: ClamAV Audit" && pause
 freshclam
 clamscan / -ior | tee "$logDir/clamscan-audit.txt"
 #
 # Chkrootkit Rootkit Scan
-echo "Next up: Chkrootkit Audit" && pause
 chkrootkit / | tee "$logDir/chkrootkit-audit.txt"
 #
 # DebSums Integrity Scan
-echo "Next up: DebSums Integrity Audit" && pause
 debsums -s 2>&1 | tee "$logDir/integrity-fails.txt"
 
 
@@ -265,26 +269,23 @@ if confirm "Would you like to enforce strong password quality rules?"; then
 	sed -i "/pam_pwquality.so/d" "/etc/pam.d/common-password"
 	#
 	# Apply minimum length (8) and history (3) rules
-	cat ./echo-in/common-password | tee -a /etc/pam.d/common-password
-	echo "✅: Activated password history and length rules."
+	cat ./echo-in/common-password | tee -a /etc/pam.d/common-password && echo "✅: Activated password history and length rules."
 	#
 	# Stage password complexity requirements in pwquality.conf
-	cp ./echo-in/pwquality.conf /etc/security/pwquality.conf
-	echo "🚧: Staged password complexity rules."
+	cp ./echo-in/pwquality.conf /etc/security/pwquality.conf && echo "🚧: Staged password complexity rules & pending activation."
 	#
 	# Activate complexity rules in PAM config by inserting pwquality before pam_unix.so
-	sed -i 's/^password\s+required\s+pam_unix.so/password	requisite	pam_pwquality.so	retry=3/' /etc/pam.d/common-password &&\
-	echo "✅: Activated password complexity rules."
+	sed -i 's/^password\s+required\s+pam_unix.so/password	requisite	pam_pwquality.so	retry=3/' /etc/pam.d/common-password && echo "✅: Activated password complexity rules."
 	#
-	# If password is empty for user, reject signin.
+	# Reject sign-ins for users with no password
 	sed -i 's/nullok//g' /etc/pam.d/common-auth
 	#
-	# Enforce strong password hashing
+	# Enforce standard strong password hashing algorithm
 	if grep -Eq '^[[:space:]]*# [[:space:]]*ENCRYPT_METHOD' "/etc/login.defs"; then
 		# Replace any currently defined hashing method with SHA512
 		sed -i 's/^[[:space:]]*# [[:space:]]*ENCRYPT_METHOD.*/ENCRYPT_METHOD SHA512/' "/etc/login.defs"
 	else
-		# Otherwise, append.
+		# ...otherwise, append.
 		echo "ENCRYPT_METHOD SHA512" | tee -a "/etc/login.defs"
 	fi
 fi
@@ -297,8 +298,7 @@ if confirm "Enforce password age requirements (Min: 7 days, Max: 31 days)"; then
 	done
 	#
 	# Apply global defaults via login.defs
-	cat ./echo-in/login.defs >> /etc/login.defs
-	echo '✅: Enforced password aging policies for all users'
+	cat ./echo-in/login.defs >> /etc/login.defs && echo "✅: Enforced password aging policies for all users"
 fi
 
 
@@ -474,18 +474,6 @@ find / -xdev \( -nouser -o -nogroup \) -exec chown -h root:root {} +
 #
 # Remove broken symlinks
 find / -xtype l -exec rm {} +
-#
-# Log world-writable files
-find / -xdev -type f -perm -o+w -not -path "/tmp/*" 2>/dev/null > "$logDir/world-writable-files.txt"
-#
-# Log world-readable files
-find / -xdev -type f -perm -o+r -not -path "/tmp/*" 2>/dev/null > "$logDir/world-readable-files.txt"
-#
-# Log SUID binaries
-find / -xdev -type f -perm -4000 -ls 2>/dev/null | tee "$logDir/suid-binaries.txt"
-#
-# Log open ports
-ss -tulpn | grep -v "127.0.0.1" | tee "$logDir/open-ports.txt"
 #
 # Password file permission remediation
 chmod 644 /etc/passwd
