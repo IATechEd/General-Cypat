@@ -493,6 +493,9 @@ chmod 644 /etc/passwd
 chmod 600 /etc/shadow
 chown root:root /etc/passwd /etc/shadow
 
+echo "==== Verifying critical file permissions"
+
+stat /etc/passwd /etc/group /etc/shadow /etc/gshadow /etc/sudoers
 
 
 
