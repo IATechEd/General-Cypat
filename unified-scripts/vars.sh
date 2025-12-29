@@ -34,7 +34,7 @@ export exitSummary="
     ## Check for backdoors and general vulnerabilities
     ## $logDir/possible-pam-hooks.txt
     ## $logDir/lynis-audit.txt
-    ## $logdir/wordpress-vulns.txt
+    ## $logDir/wordpress-vulns.txt
     ## $logDir/open-ports.txt
     ##
     ## Verify your firewall rules using:
