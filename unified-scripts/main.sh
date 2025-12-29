@@ -200,10 +200,10 @@ fi
 #
 # User & Group Auditing
 echo "ℹ️: Comma-seperated entries only (i.e. \"john,jane,chris,lord_farquaad,hi123\")"
-read -rp "Who is allowed on the system? (Include admins): " allowedUsers
+read -rp "Who is allowed on the system? (Include admins): " authorizedUsers
 read -rp "Who are the admins?: " admins
 read -rp "What are the groups exclusive to admins?: " adminGroups
-IFS=, read -rA authoriedUsers <<< "$allowedUsers"
+IFS=, read -rA authorizedUsers <<< "$authorizedUsers"
 IFS=, read -rA admins <<< "$admins"
 IFS=, read -rA adminGroups <<< "$adminGroups"
 clear
@@ -211,8 +211,8 @@ for user in $realUsers; do
 	found=false
 	#
 	# Check if user is authorized, an admin or the current running user; if not, delete user.
-	for allowedUser in "${allowedUsers[@]}"; do
-		[[ "$user" == "$allowedUser" || "$user" == "$(logname)" ]] && found=true && break
+	for authorizedUser in "${authorizedUsers[@]}"; do
+		[[ "$user" == "$authorizedUser" && "$user" != "$(logname)" ]] && found=true && break
 	done
 	if [ "$found" = false ]; then
 		for admin in "${admins[@]}"; do
@@ -230,7 +230,7 @@ for user in $realUsers; do
 	#
 	# Check if user is admin or the current running user; if not, remove admin groups from user.
 	for admin in "${admins[@]}"; do
-		[[ "$user" == "$admin" || "$user" == "$(logname)" ]] && found=true && break
+		[[ "$user" == "$admin" && "$user" != "$(logname)" ]] && found=true && break
 	done
 	if [ "$found" = false ]; then
 		echo "🚧: Removing administrator groups from ($user)"
