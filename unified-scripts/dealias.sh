@@ -96,50 +96,50 @@ function pause() { read -rp "Press [ENTER] to continue."; }
 # 
 # Service Decommissioning Function
 function decommission {
-    local service_name="$1"
-    local ufw_port="$2"
-    local ufw_action="$3"
+    local serviceName="$1"
+    local portNum="$2"
+    local actionType="$3"
 
-    echo "ℹ️: Disabling and masking ($service_name)..."
+    echo "ℹ️: Disabling and masking ($serviceName)..."
     # Disable and stop the service immediately
-    systemctl disable --now "$service_name" 2>/dev/null
+    systemctl disable --now "$serviceName" 2>/dev/null
     # Mask the service to prevent manual or dependency-based restarts
-    systemctl mask "$service_name" 2>/dev/null
+    systemctl mask "$serviceName" 2>/dev/null
 
-    if [[ -n "$ufw_port" ]]; then
-        case "$ufw_action" in
+    if [[ -n "$portNum" ]]; then
+        case "$actionType" in
             in)
-                ufw deny in "$ufw_port"
-                echo "✅: UFW denied IN $ufw_port for $service_name."
+                ufw deny in "$portNum"
+                echo "✅: UFW denied IN $portNum for $serviceName."
                 ;;
             out)
-                ufw deny out "$ufw_port"
-                echo "✅: UFW denied OUT $ufw_port for $service_name."
+                ufw deny out "$portNum"
+                echo "✅: UFW denied OUT $portNum for $serviceName."
                 ;;
             both)
-                ufw deny in "$ufw_port"
-                ufw deny out "$ufw_port"
-                echo "✅: UFW denied IN/OUT $ufw_port for $service_name."
+                ufw deny in "$portNum"
+                ufw deny out "$portNum"
+                echo "✅: UFW denied IN/OUT $portNum for $serviceName."
                 ;;
             *)
                 # No action needed
                 ;;
         esac
     fi
-    echo "✅: $service_name disabled and masked."
+    echo "✅: $serviceName disabled and masked."
 }
 #
 # Helper function to apply SystemD overrides
 function sysdpatch() {
-    local service_name="$1"
-    local config_file="./drop-in/$service_name.conf"
-    local target_dir="/etc/systemd/system/$service_name.service.d"
+    local serviceName="$1"
+    local config_file="./drop-in/$serviceName.conf"
+    local targetDir="/etc/systemd/system/$serviceName.service.d"
     
-    if confirm "Apply $service_name SystemD overrides (review $config_file)"; then
+    if confirm "Apply $serviceName SystemD overrides (review $config_file)"; then
         nano "$config_file"
-        mkdir "$target_dir"
-        cp "$config_file" "$target_dir/override.conf"
-        echo "✅: $service_name overrides applied."
+        mkdir "$targetDir"
+        cp "$config_file" "$targetDir/override.conf"
+        echo "✅: $serviceName overrides applied."
     fi
 }
 #
