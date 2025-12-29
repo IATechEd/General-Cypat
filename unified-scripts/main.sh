@@ -346,7 +346,7 @@ if confirm "Is this machine a web server or host an API of any sort? (Ports 80, 
 		#
 		# Run the scan
 		read -rp "What port is the webserver with Wordpress on?: " port
-		wpscan --url "http://127.0.0.1:$port" --enumerate p | tee "$logdir/wordpress-vulns.txt"
+		wpscan --url "http://127.0.0.1:$port" --enumerate p | tee "$logDir/wordpress-vulns.txt"
 	fi
 else
 	decommission apache2
@@ -504,7 +504,7 @@ chown root:root /etc/passwd /etc/shadow
 if confirm "Enable account lockout policies"; then
 	cp ./drop-in/faillock /usr/share/pam-configs/faillock
 	cp ./drop-in/faillock_reset /usr/share/pam-configs/faillock_reset
-	cp ./drop-in/faillock_notify tee /usr/share/pam-configs/faillock_notify
+	cp ./drop-in/faillock_notify /usr/share/pam-configs/faillock_notify
 	pam-auth-update --package
 fi
 # Disable guest log on with lightdm
