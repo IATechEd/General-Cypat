@@ -476,16 +476,13 @@ find / -xdev \( -nouser -o -nogroup \) -exec chown -h root:root {} +
 find / -xtype l -exec rm {} +
 #
 # Password file permission remediation
-chown root:root /etc/passwd /etc/group
-chmod 644 /etc/passwd /etc/group
-
+echo "🚧: Verifying critical file permissions"
+chown root:root /etc/passwd /etc/sudoers
 chown root:shadow /etc/shadow /etc/gshadow
 chmod 640 /etc/shadow /etc/gshadow
-
-chown root:root /etc/sudoers
+chmod 644 /etc/passwd /etc/group
+chmod 640 /etc/shadow
 chmod 440 /etc/sudoers
-echo "==== Verifying critical file permissions"
-
 stat /etc/passwd /etc/group /etc/shadow /etc/gshadow /etc/sudoers
 
 
