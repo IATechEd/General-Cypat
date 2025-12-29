@@ -455,9 +455,6 @@ sysdpatch systemd-udevd
 # Restart SystemD daemon to apply new drop-in configurations
 systemctl daemon-reload
 systemctl restart apache2 cron mysql mariadb postgresql mosquitto systemd-udevd
-#
-# Show & Print Final Ruleset
-ufw list verbose | tee "$logDir/firewall-ruleset.txt"
 
 
 
@@ -483,6 +480,7 @@ chmod 640 /etc/shadow /etc/gshadow
 chmod 644 /etc/passwd /etc/group
 chmod 440 /etc/sudoers
 stat /etc/passwd /etc/group /etc/shadow /etc/gshadow /etc/sudoers
+
 
 
 
@@ -514,13 +512,17 @@ sed -i 's/^# AutomaticLogin.*/AutomaticLogin=false/' /etc/lightdm/lightdm.conf 2
 #
 # Restore File Restrictions (if they were removed)
 if confirm "Restore the original immutable and append-only file restrictions"; then
-	if [[ -s './logs/immutable-files.txt' ]]; then
-		for file in $(cat "./logs/immutable-files.txt"); do chattr +i "$file"; done
-		echo '✅: Restored immutable attributes.'
+	if [[ -s ./logs/immutable-files.txt ]]; then
+		for file in $(cat "./logs/immutable-files.txt"); do
+			chattr +i "$file"
+		done
+		echo "✅: Restored immutable attributes."
 	fi
-	if [[ -s './logs/append-only-files.txt' ]]; then
-		for file in $(cat "./logs/append-only-files.txt"); do chattr +a "$file"; done
-		echo '✅: Restored append-only attributes.'
+	if [[ -s ./logs/append-only-files.txt ]]; then
+		for file in $(cat "./logs/append-only-files.txt"); do
+			chattr +a "$file"
+		done
+		echo "✅: Restored append-only attributes."
 	fi
 fi
 #
