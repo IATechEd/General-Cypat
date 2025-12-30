@@ -203,7 +203,7 @@ fi
 # User and Authentication Management
 #
 # User & Group Auditing
-echo "ℹ️: Comma-seperated entries only (i.e. \"john,jane,chris,lord_farquaad,hi123\")"
+echo ":information_source:: Comma-seperated entries only (i.e. \"john,jane,chris,lord_farquaad,hi123\")"
 read -rp "Who is allowed on the system? (Include admins): " authorizedUsers
 read -rp "Who are the admins?: " admins
 read -rp "What are the groups exclusive to admins?: " adminGroups
@@ -212,38 +212,42 @@ IFS=, read -rA admins <<< "$admins"
 IFS=, read -rA adminGroups <<< "$adminGroups"
 clear
 for user in $realUsers; do
-	found=false
-	#
-	# Check if user is authorized, an admin or the current running user; if not, delete user.
-	for authorizedUser in "${authorizedUsers[@]}"; do
-		[[ "$user" == "$authorizedUser" && "$user" != "$(logname)" ]] && found=true && break
-	done
-	if [ "$found" = false ]; then
-		for admin in "${admins[@]}"; do
-			[[ "$user" == "$admin" ]] && found=true && break
-		done
-	fi
-	#
-	if [ "$found" = false ]; then
-		echo "🚧: Deleting unauthorized user ($user)"
-		userdel -r "$user" && echo "✅: Deleted unauthorized user ($user)"
-	fi
-	#
-	# Reset
-	found=false
-	#
-	# Check if user is admin or the current running user; if not, remove admin groups from user.
-	for admin in "${admins[@]}"; do
-		[[ "$user" == "$admin" && "$user" != "$(logname)" ]] && found=true && break
-	done
-	if [ "$found" = false ]; then
-		echo "🚧: Removing administrator groups from ($user)"
-		echo "$adminGroups" | xargs -rn1 gpasswd -d "$user" && echo "✅: Removed administrator groups from non-admin user ($user)"
-	fi
+    found=false
+    # Never touch the currently logged-in user
+    if [[ "$user" == "$(logname)" ]]; then
+      continue
+    fi
+
+    #
+    # Check if user is authorized, an admin or the current running user; if not, delete user.
+    for authorizedUser in "${authorizedUsers[@]}"; do
+        [[ "$user" == "$authorizedUser" ]] && found=true && break
+    done
+    if [ "$found" = false ]; then
+        for admin in "${admins[@]}"; do
+            [[ "$user" == "$admin" ]] && found=true && break
+        done
+    fi
+    #
+    if [ "$found" = false ]; then
+        echo ":construction:: Deleting unauthorized user ($user)"
+        userdel -r "$user" && echo ":white_check_mark:: Deleted unauthorized user ($user)"
+    fi
+    #
+    # Reset
+    found=false
+    #
+    # Check if user is admin or the current running user; if not, remove admin groups from user.
+    for admin in "${admins[@]}"; do
+        [[ "$user" == "$admin" ]] && found=true && break
+    done
+    if [ "$found" = false ]; then
+      echo ":construction:: Removing administrator groups from ($user)"
+      printf '%s\n' "${adminGroups[@]}" | xargs -r -n1 gpasswd -d "$user"
+      echo ":white_check_mark:: Removed administrator groups from non-admin user ($user)"
+    fi
+
 done
-if confirm "Is it okay to set non-admin users' shells to rBash"; then
-	usermod -s /usr/bin/rbash $realUsers && echo "✅: Changed the shell of ($user) to rBash"
-fi
 #
 # Purge Crontabs
 clear
