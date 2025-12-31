@@ -174,8 +174,8 @@ fi
 lynis audit system | tee "$logDir/lynis-audit.txt"
 #
 # ClamAV Malware Scan
-freshclam
-clamscan / -ior | tee "$logDir/clamscan-audit.txt"
+#freshclam
+#clamscan / -ior | tee "$logDir/clamscan-audit.txt"
 #
 # Chkrootkit Rootkit Scan
 chkrootkit / | tee "$logDir/chkrootkit-audit.txt"
@@ -197,7 +197,9 @@ if confirm "Apply hardened kernel configurations"; then
 	#
 	# Apply Configurations
 	echo "🚧: Applying kernel parameters..."
-	sysctl -p && echo "✅: System kernel parameters updated successfully."
+	sysctl -p "$sysctlConf"
+	sysctl --system
+	echo "✅: System kernel parameters updated successfully."
 fi
 
 
@@ -274,40 +276,53 @@ done
 # Enforce Password Quality Rules (PAM)
 clear
 if confirm "Would you like to enforce strong password quality rules?"; then
-	# Ensure pwquality config is installed
-	cp ./echo-in/pwquality.conf /etc/security/pwquality.conf
+	# Install pwquality policy
+	install -m 0644 ./echo-in/pwquality.conf /etc/security/pwquality.conf
 	echo "✅: Installed pwquality.conf"
-	# Make sure pam_pwquality exists exactly once and is placed BEFORE pam_unix.so
-	sed -i '/pam_pwquality\.so/d' /etc/pam.d/common-password
-	# Insert pwquality line right before the first pam_unix.so password line
-	sed -i '/^password\s\+.*pam_unix\.so/i password\trequisite\tpam_pwquality.so\tretry=3' /etc/pam.d/common-password
-	#
-	# Append your extra common-password rules (ONLY if you intend those exact lines)
-	cat ./echo-in/common-password >> /etc/pam.d/common-password
+	# Backup and replace common-password with our hardened version
+	cp -p /etc/pam.d/common-password "/etc/pam.d/common-password.bak.$(date +%F_%s)"
+	install -m 0644 ./echo-in/common-password /etc/pam.d/common-password
 	echo "✅: Enforced password quality rules in PAM"
 	#
 	# Reject sign-ins for users with no password
-	sed -i 's/nullok//g' /etc/pam.d/common-auth
+	sed -i 's/\bnullok\b//g' /etc/pam.d/common-auth
 	#
 	# Enforce standard strong password hashing algorithm
-	if grep -Eq '^[[:space:]]*# [[:space:]]*ENCRYPT_METHOD' "/etc/login.defs"; then
+	if grep -Eq '^[[:space:]]*#?[[:space:]]*ENCRYPT_METHOD' /etc/login.defs; then
 		# Replace any currently defined hashing method with SHA512
-		sed -i 's/^[[:space:]]*# [[:space:]]*ENCRYPT_METHOD.*/ENCRYPT_METHOD SHA512/' "/etc/login.defs"
+		sed -i 's/^[[:space:]]*#\?[[:space:]]*ENCRYPT_METHOD.*/ENCRYPT_METHOD SHA512/' /etc/login.defs
 	else
 		# ...otherwise, append.
-		echo "ENCRYPT_METHOD SHA512" | tee -a "/etc/login.defs"
+		echo "ENCRYPT_METHOD SHA512" >> /etc/login.defs
 	fi
 fi
 #
 # Enforce Password Age Policies
-if confirm "Enforce password age requirements (Min: 7 days, Max: 31 days)"; then
+if confirm "Enforce password age requirements (Min: 7 days, Max: 90 days)"; then
 	# Apply to non-system users (UID >= 1000)
 	for user in $(getent passwd | awk -F: '$3 >= 1000 {print $1}'); do 
-		chage -m 7 -M 31 "$user"
+		chage -m 7 -M 90 -W 14 "$user"
 	done
 	#
 	# Apply global defaults via login.defs
-	cat ./echo-in/login.defs >> /etc/login.defs && echo "✅: Enforced password aging policies for all users"
+	# Idempotently set login.defs defaults
+	if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_MAX_DAYS' /etc/login.defs; then
+		sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_MAX_DAYS.*/PASS_MAX_DAYS   90/' /etc/login.defs
+	else
+		echo "PASS_MAX_DAYS   90" >> /etc/login.defs
+	fi
+	if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_MIN_DAYS' /etc/login.defs; then
+		sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_MIN_DAYS.*/PASS_MIN_DAYS   7/' /etc/login.defs
+	else
+		echo "PASS_MIN_DAYS   7" >> /etc/login.defs
+	fi
+	if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_WARN_AGE' /etc/login.defs; then
+		sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_WARN_AGE.*/PASS_WARN_AGE   14/' /etc/login.defs
+	else
+	echo "PASS_WARN_AGE   14" >> /etc/login.defs
+	fi
+
+  echo "✅: Enforced password aging policies (users + login.defs defaults)"
 fi
 
 
