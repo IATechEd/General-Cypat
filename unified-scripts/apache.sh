@@ -2,6 +2,7 @@
 
 apacheMainConf="/etc/apache2/apache2.conf"
 apacheHardeningConf="/etc/apache2/conf-enabled/99-security.conf"
+touch "$apacheHardeningConf" #ensures it exists before sed/safeAdd
 
 # Append line if it doesn't already exist
 safeAdd() {
@@ -31,19 +32,19 @@ sed -i 's/^ServerSignature.*/ServerSignature Off/' "$apacheHardeningConf"
 
 # Standardizes the /var/www/ block to "Options None" and "AllowOverride None"
 echo "[*] Hardening Directory blocks..."
-sed -i '/<Directory \(\/var\/www\/\|\/\)>/,/<\/Directory>/ { s/Options.*/\tOptions None/; s/AllowOverride.*/\tAllowOverride None/ }' "$APACHE_CONF"
-# sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/Options.*/\tOptions None/' "$APACHE_CONF"
-# sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/AllowOverride.*/\tAllowOverride None/' "$APACHE_CONF"
-# sed -i '/<Directory \/>/,/<\/Directory>/ s/Options.*/\tOptions None/' "$APACHE_CONF"
-# sed -i '/<Directory \/>/,/<\/Directory>/ s/AllowOverride.*/\tAllowOverride None/' "$APACHE_CONF"
+sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/^\s*Options.*/\tOptions None/; /<Directory \/var\/www\/>/,/<\/Directory>/ s/^\s*AllowOverride.*/\tAllowOverride None/' "$apacheMainConf"
+# sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/Options.*/\tOptions None/' "$apacheMainConf"
+# sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/AllowOverride.*/\tAllowOverride None/' "$apacheMainConf"
+# sed -i '/<Directory \/>/,/<\/Directory>/ s/Options.*/\tOptions None/' "$apacheMainConf"
+# sed -i '/<Directory \/>/,/<\/Directory>/ s/AllowOverride.*/\tAllowOverride None/' "$apacheMainConf"
 
 # Header Configuration
 echo "[*] Adding Security Headers..."
 safeAdd "<IfModule mod_headers.c>" "$apacheHardeningConf"
-safeAdd "   Header set X-Frame-Options: \"SAMEORIGIN\"" "$apacheHardeningConf"
-safeAdd "   Header set X-Content-Type-Options: \"nosniff\"" "$apacheHardeningConf"
-safeAdd "   Header set X-XSS-Protection: \"1; mode=block\"" "$apacheHardeningConf"
-safeAdd "   Header set Content-Security-Policy: \"default-src 'self';\"" "$apacheHardeningConf"
+safeAdd '   Header always set X-Frame-Options "SAMEORIGIN"' "$apacheHardeningConf"
+safeAdd '   Header always set X-Content-Type-Options "nosniff"' "$apacheHardeningConf"
+safeAdd '   Header always set X-XSS-Protection "1; mode=block"' "$apacheHardeningConf"
+safeAdd '   Header always set Content-Security-Policy "default-src '\''self'\'';"' "$apacheHardeningConf"
 safeAdd "</IfModule>" "$apacheHardeningConf"
 
 # Firewall Configuration

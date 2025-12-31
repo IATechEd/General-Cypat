@@ -64,9 +64,14 @@ echo "ℹ️: Note: Services like Wi-Fi, SSH, and logging may restart during thi
 #
 # Update and Force Reinstall Critical Packages
 if confirm "Reinstall/install $pkgs and update all native binaries, flatpaks and snaps"; then
-	# Remove old/potentially malicious configurations for critical services
-	rm /etc/ssh/* /etc/ufw/* /etc/rsyslog.d/* /etc/rsyslog.conf
-	#
+	# Backup critical configs instead of deleting them (deletes here can lock you out / break logging)
+	TS="$(date +%F_%H%M%S)"
+	mkdir -p "$logDir/backup-$TS"
+	cp -a /etc/ssh "$logDir/backup-$TS/ssh" 2>/dev/null || true
+	cp -a /etc/ufw "$logDir/backup-$TS/ufw" 2>/dev/null || true
+	cp -a /etc/rsyslog.conf "$logDir/backup-$TS/rsyslog.conf" 2>/dev/null || true
+	cp -a /etc/rsyslog.d "$logDir/backup-$TS/rsyslog.d" 2>/dev/null || true
+	echo "✅: Backed up ssh/ufw/rsyslog configs to $logDir/backup-$TS"
 	# Update packages
 	apt-get update
 	apt-get full-upgrade --no-install-recommends
@@ -269,17 +274,17 @@ done
 # Enforce Password Quality Rules (PAM)
 clear
 if confirm "Would you like to enforce strong password quality rules?"; then
-	# Remove existing quality rules before applying new ones
-	sed -i "/pam_pwquality.so/d" "/etc/pam.d/common-password"
+	# Ensure pwquality config is installed
+	cp ./echo-in/pwquality.conf /etc/security/pwquality.conf
+	echo "✅: Installed pwquality.conf"
+	# Make sure pam_pwquality exists exactly once and is placed BEFORE pam_unix.so
+	sed -i '/pam_pwquality\.so/d' /etc/pam.d/common-password
+	# Insert pwquality line right before the first pam_unix.so password line
+	sed -i '/^password\s\+.*pam_unix\.so/i password\trequisite\tpam_pwquality.so\tretry=3' /etc/pam.d/common-password
 	#
-	# Apply minimum length (8) and history (3) rules
-	cat ./echo-in/common-password | tee -a /etc/pam.d/common-password && echo "✅: Activated password history and length rules."
-	#
-	# Stage password complexity requirements in pwquality.conf
-	cp ./echo-in/pwquality.conf /etc/security/pwquality.conf && echo "🚧: Staged password complexity rules & pending activation."
-	#
-	# Activate complexity rules in PAM config by inserting pwquality before pam_unix.so
-	sed -i 's/^password\s+required\s+pam_unix.so/password	requisite	pam_pwquality.so	retry=3/' /etc/pam.d/common-password && echo "✅: Activated password complexity rules."
+	# Append your extra common-password rules (ONLY if you intend those exact lines)
+	cat ./echo-in/common-password >> /etc/pam.d/common-password
+	echo "✅: Enforced password quality rules in PAM"
 	#
 	# Reject sign-ins for users with no password
 	sed -i 's/nullok//g' /etc/pam.d/common-auth
@@ -458,7 +463,9 @@ sysdpatch systemd-udevd
 #
 # Restart SystemD daemon to apply new drop-in configurations
 systemctl daemon-reload
-systemctl restart apache2 cron mysql mariadb postgresql mosquitto systemd-udevd
+for s in apache2 cron mysql mariadb postgresql mosquitto systemd-udevd; do
+	systemctl try-restart "$s" 2>/dev/null || true
+done
 
 
 

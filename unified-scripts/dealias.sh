@@ -16,7 +16,7 @@ function find() { /usr/bin/find "$@"; }
 function mv() { /usr/bin/mv "$@"; }
 function logname() { /usr/bin/logname "$@"; }
 function col() { /usr/bin/col "$@"; }
-function rm() { /usr/bin/rm -rf "$@"; }
+function rm() { /usr/bin/rm -I -- "$@"; }
 function mkdir() { /usr/bin/mkdir -p "$@"; }
 function getent() { /usr/bin/getent "$@"; }
 function systemctl() { /usr/bin/systemctl "$@"; }
@@ -137,9 +137,11 @@ function sysdpatch() {
     
     if confirm "Apply $serviceName SystemD overrides (review $config_file)"; then
         nano "$config_file"
-        mkdir "$targetDir"
+        mkdir -p "$targetDir"
         cp "$config_file" "$targetDir/override.conf"
-        echo "✅: $serviceName overrides applied."
+        systemctl daemon-reload
+        systemctl try-restart "$serviceName" 2>/dev/null || true
+        echo "✅: $serviceName overrides applied (daemon-reload + try-restart)."
     fi
 }
 #
