@@ -319,7 +319,7 @@ if confirm "Enforce password age requirements (Min: 7 days, Max: 90 days)"; then
 	if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_WARN_AGE' /etc/login.defs; then
 		sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_WARN_AGE.*/PASS_WARN_AGE   14/' /etc/login.defs
 	else
-	echo "PASS_WARN_AGE   14" >> /etc/login.defs
+		echo "PASS_WARN_AGE   14" >> /etc/login.defs
 	fi
 
   echo "✅: Enforced password aging policies (users + login.defs defaults)"

@@ -27,12 +27,15 @@ echo "[*] Disabling risky modules..."
 a2dismod -fq autoindex status info
 
 # Hide Version Info
-sed -i 's/^ServerTokens.*/ServerTokens Prod/' "$apacheHardeningConf"
-sed -i 's/^ServerSignature.*/ServerSignature Off/' "$apacheHardeningConf"
+safeAdd "ServerTokens Prod" "$apacheHardeningConf"
+safeAdd "ServerSignature Off" "$apacheHardeningConf"
 
 # Standardizes the /var/www/ block to "Options None" and "AllowOverride None"
 echo "[*] Hardening Directory blocks..."
-sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/^\s*Options.*/\tOptions None/; /<Directory \/var\/www\/>/,/<\/Directory>/ s/^\s*AllowOverride.*/\tAllowOverride None/' "$apacheMainConf"
+sed -i '/<Directory[[:space:]]\+\/var\/www\/>/,/<\/Directory>/{
+    s/^[[:space:]]*Options.*/\tOptions None/
+    s/^[[:space:]]*AllowOverride.*/\tAllowOverride None/
+}' "$apacheMainConf"
 # sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/Options.*/\tOptions None/' "$apacheMainConf"
 # sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/AllowOverride.*/\tAllowOverride None/' "$apacheMainConf"
 # sed -i '/<Directory \/>/,/<\/Directory>/ s/Options.*/\tOptions None/' "$apacheMainConf"
