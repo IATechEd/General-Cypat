@@ -37,8 +37,8 @@ export exitSummary="
     ## $logDir/wordpress-vulns.txt
     ## $logDir/open-ports.txt
     ##
-    ## Verify your firewall rules using:
-    ## ufw list verbose
+    ## Verify your firewall rules with:
+    ## sudo ufw list verbose
     ################################################################################
 "
 #

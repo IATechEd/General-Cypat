@@ -2,7 +2,7 @@
 'unset' read command alias unalias shopt source export exit return local unset cd type if fi then elif function while do done
 function ssh-keygen() { /usr/sbin/ssh-keygen "$@"; }
 function dpkg-reconfigure() { /usr/sbin/dpkg-reconfigure "$@"; }
-function clear() { /usr/bin/clear "$@"; }
+function clear() { echo -e "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"; }
 function tee() { /usr/bin/tee "$@"; }
 function sleep() { /usr/bin/sleep "$@"; }
 function less() { /usr/bin/less "$@"; }
@@ -84,8 +84,8 @@ function confirm() {
         read -rp "" answer
 
         case "$answer" in
-            [Yy]*) return 0;;
-            [Nn]*) return 1;;
+            [Yy]) return 0;;
+            [Nn]) return 1;;
             *) echo "Your options are \"y\" or \"n\"";;
         esac
     done
@@ -97,51 +97,28 @@ function pause() { read -rp "Press [ENTER] to continue."; }
 # Service Decommissioning Function
 function decommission {
     local serviceName="$1"
-    local portNum="$2"
-    local actionType="$3"
-
     echo "ℹ️: Disabling and masking ($serviceName)..."
+    #
     # Disable and stop the service immediately
-    systemctl disable --now "$serviceName" 2>/dev/null
+    systemctl disable --now "$serviceName"
+    #
     # Mask the service to prevent manual or dependency-based restarts
-    systemctl mask "$serviceName" 2>/dev/null
-
-    if [[ -n "$portNum" ]]; then
-        case "$actionType" in
-            in)
-                ufw deny in "$portNum"
-                echo "✅: UFW denied IN $portNum for $serviceName."
-                ;;
-            out)
-                ufw deny out "$portNum"
-                echo "✅: UFW denied OUT $portNum for $serviceName."
-                ;;
-            both)
-                ufw deny in "$portNum"
-                ufw deny out "$portNum"
-                echo "✅: UFW denied IN/OUT $portNum for $serviceName."
-                ;;
-            *)
-                # No action needed
-                ;;
-        esac
-    fi
+    systemctl mask "$serviceName"
     echo "✅: $serviceName disabled and masked."
 }
 #
 # Helper function to apply SystemD overrides
 function sysdpatch() {
     local serviceName="$1"
-    local config_file="./drop-in/$serviceName.conf"
-    local targetDir="/etc/systemd/system/$serviceName.service.d"
+    local confFile="./systemd-overrides/$serviceName.conf"
+    local targetDir="/etc/systemd/system/$serviceName.service.d/override.conf"
     
-    if confirm "Apply $serviceName SystemD overrides (review $config_file)"; then
-        nano "$config_file"
+    if confirm "Apply $serviceName SystemD overrides"; then
         mkdir -p "$targetDir"
-        cp "$config_file" "$targetDir/override.conf"
+        cp "$confFile" "$targetDir"
         systemctl daemon-reload
-        systemctl try-restart "$serviceName" 2>/dev/null || true
-        echo "✅: $serviceName overrides applied (daemon-reload + try-restart)."
+        systemctl restart "$serviceName"
+        echo "✅: $serviceName overrides applied & service restarted"
     fi
 }
 #

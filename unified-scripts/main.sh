@@ -172,8 +172,7 @@ fi
 lynis audit system | tee "$logDir/lynis-audit.txt"
 #
 # ClamAV Malware Scan
-#freshclam
-#clamscan / -ior | tee "$logDir/clamscan-audit.txt"
+clamscan / -ior | tee "$logDir/clamscan-audit.txt"
 #
 # Chkrootkit Rootkit Scan
 chkrootkit | tee "$logDir/chkrootkit-audit.txt"
@@ -190,7 +189,7 @@ debsums -s 2>&1 | tee "$logDir/integrity-fails.txt"
 #
 # Stage Configurations
 echo "🚧: Staging configurations to $sysctlConf"
-cp "./drop-in/kernel.conf" "$sysctlConf" && echo "✅: Staged settings to $sysctlConf"
+cp "./general-confs/kernel.conf" "$sysctlConf" && echo "✅: Staged settings to $sysctlConf"
 #
 # Apply Configurations
 echo "🚧: Applying kernel parameters..."
@@ -330,12 +329,15 @@ echo "🚧: Configuring UFW and Services..."
 ufw enable --force
 ufw default deny incoming
 ufw default allow outgoing
+#
+# Service-specific configuration
+# SSH
 if confirm "Does this machine use SSH?"; then
 	read -rp "What port does SSH listen on?: " port
 	ufw allow in "$port"
 else
-	decommission ssh 22/tcp both
-	decommission sshd 22/tcp both
+	decommission ssh
+	decommission sshd
 fi
 #
 # Web Server (HTTP/HTTPS)
@@ -345,7 +347,7 @@ if confirm "Is this machine a web server or host an API of any sort? (Ports 80, 
 	ufw allow in 8080/tcp
 	sysdpatch "apache2"
 	mkdir /etc/apache2/conf-enabled
-	cp ./echo-in/apache2.conf /etc/apache2/conf-enabled/99-security.conf
+	cp ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
 	#
 	# Wordpress Scanning
 	if confirm "Does the webserver use Wordpress"; then
@@ -371,26 +373,24 @@ fi
 # FTP (VSFTPD)
 if confirm "Does this machine use VSFTPD (FTP)? (Ports 21, 20, 40000-40100)"; then
 	ufw allow in 20:21/tcp
-	ufw allow 40000:40100/tcp
+	ufw allow in 40000:40100/tcp
 else
-	decommission vsftpd 21/tcp both
-	decommission vsftpd 20/tcp both
+	decommission vsftpd
 fi
 #
 # Samba/SMB/NMB
 if confirm "Does this machine use Samba/SMB/NMB?"; then
 	ufw allow in 445/tcp
 else
-	decommission smbd 445/tcp both
-	decommission nmbd 445/tcp both
-fi
+	decommission smbd
+	decommission nmbd
 #
 # Network Filesystem (NFS/RPCBIND)
 if confirm "Does this machine use Network Filesystem/nfs-server/rpcbind?"; then
 	ufw allow in 2049/tcp
 else
-	decommission nfs-server 2049/tcp both
-	decommission rpcbind 2049/tcp both
+	decommission nfs-server
+	decommission rpcbind
 fi
 #
 # Email Server (Postfix/Sendmail)
@@ -398,17 +398,15 @@ if confirm "Does this server send and host emails? (postfix/sendmail) (Ports 25,
 	ufw allow in 25/tcp
 	ufw allow in 587/tcp
 else
-	decommission postfix 25/tcp both
-	decommission postfix 587/tcp both
-	decommission sendmail 25/tcp both
-	decommission sendmail 587/tcp both
+	decommission postfix
+	decommission sendmail
 fi
 #
 # Rsync
 if confirm "Does this server legitimently use rsync to sync files to and from the network? (Port 873)"; then
 	ufw allow in 873/tcp
 else
-	decommission rsyncd 873/tcp both
+	decommission rsyncd
 fi
 #
 # Database (MySQL/MariaDB/PostgreSQL)
@@ -417,22 +415,18 @@ if confirm "Does this server need MySQL/MariaDB/PostgreSQL?"; then
 	sysdpatch mariadb
 	sysdpatch postgresql
 	if confirm "Should the database be open to other servers/machines?"; then
-		ufw allow in 3306/tcp
-		ufw allow in 5432/tcp
+		ufw allow in 3306,5432/tcp
 	fi
 else
-	decommission mysql 3306/tcp both
-	decommission mariadb 3306/tcp both
-	decommission postgresql 5432/tcp both
+	decommission mysql
+	decommission mariadb
+	decommission postgresql
 fi
 #
 # Printing (Avahi/CUPS)
-if confirm "Will you be printing anything (avahi-daemon/cups) (Ports 631, 5353)"; then
-	ufw allow in 631/tcp
-	ufw allow in 5353/udp
-else
-	decommission cups 631/tcp both
-	decommission avahi-daemon 5353/udp both
+if ! confirm "Will you be printing anything (avahi-daemon/cups) (Ports 631, 5353)"; then
+	decommission cups
+	decommission avahi-daemon
 fi
 #
 # Databases (NoSQL/Cache)
@@ -440,9 +434,9 @@ if confirm "Does this server use NoSQL or Caching (Redis/MongoDB/Memcached)?"; t
 	ufw allow in 6379/tcp # Redis
 	ufw allow in 27017/tcp # MongoDB
 else
-	decommission redis-server 6379/tcp both
-	decommission mongodb 27017/tcp both
-	decommission memcached 11211/tcp both
+	decommission redis-server
+	decommission mongodb
+	decommission memcached
 fi
 #
 # Remote Desktop/GUI Management
@@ -450,29 +444,21 @@ if confirm "Does this machine require Remote Desktop (VNC/RDP/Cockpit)?"; then
 	ufw allow in 9090/tcp # Cockpit
 	ufw allow in 3389/tcp # RDP
 else
-	decommission vncserver 5900/tcp both
-	decommission cockpit 9090/tcp both
-	decommission xrdp 3389/tcp both
+	decommission vncserver
+	decommission cockpit
+	decommission xrdp
 fi
 #
 # Time Sync (NTP)
+# Keep the client, but we aren't a server so stop requests from third-parties
 if confirm "Does this machine act as an NTP Server for others? (Port 123)"; then
 	ufw allow in 123/udp
-else
-	# Keep the client, but aren't a server so stop requests from third-parties
-	ufw deny in 123/udp
 fi
 #
-# Apply SystemD drop-ins for uncovered services
+# Apply SystemD drop-ins for misc services
 sysdpatch cron
 sysdpatch mosquitto
 sysdpatch systemd-udevd
-#
-# Restart SystemD daemon to apply new drop-in configurations
-systemctl daemon-reload
-for s in apache2 cron mysql mariadb postgresql mosquitto systemd-udevd; do
-	systemctl try-restart "$s" 2>/dev/null || true
-done
 
 
 
@@ -508,9 +494,9 @@ stat /etc/passwd /etc/group /etc/shadow /etc/gshadow /etc/sudoers
 #
 # Lock out an account temporarily with 3 consecutive bad passwords
 echo "ℹ️: Enabling account lockout policies"
-cp ./drop-in/faillock /usr/share/pam-configs/faillock
-cp ./drop-in/faillock_reset /usr/share/pam-configs/faillock_reset
-cp ./drop-in/faillock_notify /usr/share/pam-configs/faillock_notify
+cp ./general-confs/faillock /usr/share/pam-configs/faillock
+cp ./general-confs/faillock_reset /usr/share/pam-configs/faillock_reset
+cp ./general-confs/faillock_notify /usr/share/pam-configs/faillock_notify
 pam-auth-update --package
 # Disable guest log on with lightdm
 sed -i 's/^# allow-guest.*/allow-guest=false/' /etc/lightdm/lightdm.conf 2>/dev/null
