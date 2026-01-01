@@ -274,7 +274,7 @@ clear
 install -m 0644 ./general-confs/pwquality.conf /etc/security/pwquality.conf
 echo "✅: Installed pwquality.conf"
 # Backup and replace common-password with our hardened version
-cp -p /etc/pam.d/common-password "/etc/pam.d/common-password.bak.$(date +%F_%s)"
+cp -p /etc/pam.d/common-password "/etc/pam.d/common-password~"
 install -m 0644 ./general-confs/common-password /etc/pam.d/common-password
 echo "✅: Enforced password quality rules in PAM"
 #
