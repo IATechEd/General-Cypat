@@ -171,7 +171,7 @@ shellCheck() {
 }
 #
 # Helper function to force reinstall something if it already is installed with new configurations or to newly install; both without installing recommended packages
-secInstall() { apt-get --no-install-recommends install -f --reinstall -o Dpkg::Options::="--force-confnew" $@; }
+secInstall() { apt-get --no-install-recommends install -f -y --reinstall -o Dpkg::Options::="--force-confnew" $@; }
 
 
 # Disable alias expansion

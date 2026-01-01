@@ -102,7 +102,7 @@ echo '✅: Disabled and masked insecure services'
 # Package Removals
 # Uninstall insecure packages
 if confirm "Remove insecure/legacy packages (e.g., telnetd, snmp, finger)" && echo "ℹ️: Review dependencies before proceeding. The following packages will be uninstalled:"; then 
-	apt-get purge $insecPkgs
+	apt-get purge -y $insecPkgs
 	apt-get autoremove
 fi
 #
