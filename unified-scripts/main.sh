@@ -26,25 +26,23 @@ shellCheck
 # Pre-Remediation Preparation & Initial Cleanup
 #
 # Temporarily ensure file accessibility (by removing immutable/append-only flags)
-if confirm "Ensure all files are properly writable by root (by removing immutable and append-only attributes)"; then
-	echo "ℹ️: Finding and removing restrictions from files... (This may take a moment)"
-	#
-	# Finds and removes immutable (i) attribute, logging affected files
-	find / -xdev -type f -exec lsattr -d {} + 2>/dev/null |\
-	awk '$1 ~ /i/ { print $2 }' |\
-	xargs -r chattr -i 2>/dev/null |\
-	tee "$logDir/immutable-files.txt"
-	#
-	# Finds and removes append-only (a) attribute, logging affected files
-	find / -xdev -type f -exec lsattr -d {} + 2>/dev/null |\
-	awk '$1 ~ /a/ { print $2 }' |\
-	xargs -r chattr -a 2>/dev/null |\
-	tee "$logDir/append-only-files.txt"
-	echo "
-		✅: Lifted restrictions from restricted files
-		(Logged to a log file for later restoration)
-	"
-fi
+echo "ℹ️: Finding and removing restrictions from files... (This may take a moment)"
+#
+# Finds and removes immutable (i) attribute, logging affected files
+find / -xdev -type f -exec lsattr -d {} + 2>/dev/null |\
+awk '$1 ~ /i/ { print $2 }' |\
+xargs -r chattr -i 2>/dev/null |\
+tee "$logDir/immutable-files.txt"
+#
+# Finds and removes append-only (a) attribute, logging affected files
+find / -xdev -type f -exec lsattr -d {} + 2>/dev/null |\
+awk '$1 ~ /a/ { print $2 }' |\
+xargs -r chattr -a 2>/dev/null |\
+tee "$logDir/append-only-files.txt"
+echo "
+	✅: Lifted restrictions from restricted files
+	(Logged to a log file for later restoration)
+"
 #
 # Clear potentially compromised autoruns from shell startup
 if confirm "Delete your user-specific & global bashrc files"; then
@@ -59,42 +57,42 @@ fi
 #
 # Package Repair & Cleanup
 #
-echo "Next up: Package Repair & Cleanup" && pause
+echo "Next up: Package Repair & Cleanup"
 echo "ℹ️: Note: Services like Wi-Fi, SSH, and logging may restart during this package management step."
 #
 # Update and Force Reinstall Critical Packages
-if confirm "Reinstall/install $pkgs and update all native binaries, flatpaks and snaps"; then
-	# Backup critical configs instead of deleting them (deletes here can lock you out / break logging)
-	TS="$(date +%F_%H%M%S)"
-	mkdir -p "$logDir/backup-$TS"
-	cp -a /etc/ssh "$logDir/backup-$TS/ssh" 2>/dev/null || true
-	cp -a /etc/ufw "$logDir/backup-$TS/ufw" 2>/dev/null || true
-	cp -a /etc/rsyslog.conf "$logDir/backup-$TS/rsyslog.conf" 2>/dev/null || true
-	cp -a /etc/rsyslog.d "$logDir/backup-$TS/rsyslog.d" 2>/dev/null || true
-	echo "✅: Backed up ssh/ufw/rsyslog configs to $logDir/backup-$TS"
-	# Update packages
-	apt-get update
-	apt-get full-upgrade --no-install-recommends
-	#
-	# Enable unattended upgrades
-	dpkg-reconfigure --priority=low unattended-upgrades
-	#
-	# Force a reinstall of critical services and binaries, prioritizing new configs
-	secInstall $pkgs
-	#
-	systemctl restart auditd
-	#
-	# Regenerate SSH keys
-	ssh-keygen -A && ssh-keygen -f /root/.ssh/known_hosts -R localhost
-	#
-	# Create empty/default configuration files for binaries
-	touch /etc/ufw/before.rules /etc/ufw/before6.rules /etc/ufw/after.rules /etc/ufw/after6.rules /etc/ufw/user.rules /etc/ufw/user6.rules /etc/ssh/sshd_config /etc/rsyslog.conf /etc/rsyslog.d/*.conf /etc/systemd/journald.conf /etc/audit/auditd.conf /etc/audit/rules.d/audit.rules /etc/sudoers /etc/pam.d/common-password /etc/sudoers.d/* &&\
-	echo '✅: Package and configurations refreshed!'
-	#
-	# Update flatpaks and snaps
-	flatpak update -y && echo "✅: Updated flatpaks"
-	snap refresh -y && echo "✅: Updated snaps"
-fi
+#if confirm "Reinstall/install $pkgs and update all native binaries, flatpaks and snaps"; then
+# Backup critical configs instead of deleting them (deletes here can lock you out / break logging)
+TS="$(date +%F_%H%M%S)"
+mkdir -p "$logDir/backup-$TS"
+cp -a /etc/ssh "$logDir/backup-$TS/ssh" 2>/dev/null || true
+cp -a /etc/ufw "$logDir/backup-$TS/ufw" 2>/dev/null || true
+cp -a /etc/rsyslog.conf "$logDir/backup-$TS/rsyslog.conf" 2>/dev/null || true
+cp -a /etc/rsyslog.d "$logDir/backup-$TS/rsyslog.d" 2>/dev/null || true
+echo "✅: Backed up ssh/ufw/rsyslog configs to $logDir/backup-$TS"
+# Update packages
+apt-get update
+apt-get full-upgrade --no-install-recommends -y
+#
+# Enable unattended upgrades
+dpkg-reconfigure --priority=low unattended-upgrades
+#
+# Force a reinstall of critical services and binaries, prioritizing new configs
+secInstall $pkgs
+#
+systemctl restart auditd
+#
+# Regenerate SSH keys
+ssh-keygen -A && ssh-keygen -f /root/.ssh/known_hosts -R localhost
+#
+# Create empty/default configuration files for binaries
+touch /etc/ufw/before.rules /etc/ufw/before6.rules /etc/ufw/after.rules /etc/ufw/after6.rules /etc/ufw/user.rules /etc/ufw/user6.rules /etc/ssh/sshd_config /etc/rsyslog.conf /etc/rsyslog.d/*.conf /etc/systemd/journald.conf /etc/audit/auditd.conf /etc/audit/rules.d/audit.rules /etc/sudoers /etc/pam.d/common-password /etc/sudoers.d/* &&\
+echo '✅: Package and configurations refreshed!'
+#
+# Update flatpaks and snaps
+flatpak update -y && echo "✅: Updated flatpaks"
+snap refresh -y && echo "✅: Updated snaps"
+#fi
 #
 # Disable/Mask Insecure Services (Non-UFW)
 echo "🚧: Disabling insecure services ($insecureServices)"
@@ -190,17 +188,15 @@ debsums -s 2>&1 | tee "$logDir/integrity-fails.txt"
 #
 # Kernel Hardening
 #
-if confirm "Apply hardened kernel configurations"; then
-	# Stage Configurations
-	echo "🚧: Staging configurations to $sysctlConf"
-	cp "./drop-in/kernel.conf" "$sysctlConf" && echo "✅: Staged settings to $sysctlConf"
-	#
-	# Apply Configurations
-	echo "🚧: Applying kernel parameters..."
-	sysctl -p "$sysctlConf"
-	sysctl --system
-	echo "✅: System kernel parameters updated successfully."
-fi
+# Stage Configurations
+echo "🚧: Staging configurations to $sysctlConf"
+cp "./drop-in/kernel.conf" "$sysctlConf" && echo "✅: Staged settings to $sysctlConf"
+#
+# Apply Configurations
+echo "🚧: Applying kernel parameters..."
+sysctl -p "$sysctlConf"
+sysctl --system
+echo "✅: System kernel parameters updated successfully."
 
 
 
@@ -275,55 +271,51 @@ done
 #
 # Enforce Password Quality Rules (PAM)
 clear
-if confirm "Would you like to enforce strong password quality rules?"; then
-	# Install pwquality policy
-	install -m 0644 ./echo-in/pwquality.conf /etc/security/pwquality.conf
-	echo "✅: Installed pwquality.conf"
-	# Backup and replace common-password with our hardened version
-	cp -p /etc/pam.d/common-password "/etc/pam.d/common-password.bak.$(date +%F_%s)"
-	install -m 0644 ./echo-in/common-password /etc/pam.d/common-password
-	echo "✅: Enforced password quality rules in PAM"
-	#
-	# Reject sign-ins for users with no password
-	sed -i 's/\bnullok\b//g' /etc/pam.d/common-auth
-	#
-	# Enforce standard strong password hashing algorithm
-	if grep -Eq '^[[:space:]]*#?[[:space:]]*ENCRYPT_METHOD' /etc/login.defs; then
-		# Replace any currently defined hashing method with SHA512
-		sed -i 's/^[[:space:]]*#\?[[:space:]]*ENCRYPT_METHOD.*/ENCRYPT_METHOD SHA512/' /etc/login.defs
-	else
-		# ...otherwise, append.
-		echo "ENCRYPT_METHOD SHA512" >> /etc/login.defs
-	fi
+# Install pwquality policy
+install -m 0644 ./echo-in/pwquality.conf /etc/security/pwquality.conf
+echo "✅: Installed pwquality.conf"
+# Backup and replace common-password with our hardened version
+cp -p /etc/pam.d/common-password "/etc/pam.d/common-password.bak.$(date +%F_%s)"
+install -m 0644 ./echo-in/common-password /etc/pam.d/common-password
+echo "✅: Enforced password quality rules in PAM"
+#
+# Reject sign-ins for users with no password
+sed -i 's/\bnullok\b//g' /etc/pam.d/common-auth
+#
+# Enforce standard strong password hashing algorithm
+if grep -Eq '^[[:space:]]*#?[[:space:]]*ENCRYPT_METHOD' /etc/login.defs; then
+	# Replace any currently defined hashing method with SHA512
+	sed -i 's/^[[:space:]]*#\?[[:space:]]*ENCRYPT_METHOD.*/ENCRYPT_METHOD SHA512/' /etc/login.defs
+else
+	# ...otherwise, append.
+	echo "ENCRYPT_METHOD SHA512" >> /etc/login.defs
 fi
 #
 # Enforce Password Age Policies
-if confirm "Enforce password age requirements (Min: 7 days, Max: 90 days)"; then
-	# Apply to non-system users (UID >= 1000)
-	for user in $(getent passwd | awk -F: '$3 >= 1000 {print $1}'); do 
-		chage -m 7 -M 90 -W 14 "$user"
-	done
-	#
-	# Apply global defaults via login.defs
-	# Idempotently set login.defs defaults
-	if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_MAX_DAYS' /etc/login.defs; then
-		sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_MAX_DAYS.*/PASS_MAX_DAYS   90/' /etc/login.defs
-	else
-		echo "PASS_MAX_DAYS   90" >> /etc/login.defs
-	fi
-	if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_MIN_DAYS' /etc/login.defs; then
-		sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_MIN_DAYS.*/PASS_MIN_DAYS   7/' /etc/login.defs
-	else
-		echo "PASS_MIN_DAYS   7" >> /etc/login.defs
-	fi
-	if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_WARN_AGE' /etc/login.defs; then
-		sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_WARN_AGE.*/PASS_WARN_AGE   14/' /etc/login.defs
-	else
-		echo "PASS_WARN_AGE   14" >> /etc/login.defs
-	fi
-
-  echo "✅: Enforced password aging policies (users + login.defs defaults)"
+# Apply to non-system users (UID >= 1000)
+for user in $(getent passwd | awk -F: '$3 >= 1000 {print $1}'); do 
+	chage -m 7 -M 90 -W 14 "$user"
+done
+#
+# Apply global defaults via login.defs
+# Idempotently set login.defs defaults
+if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_MAX_DAYS' /etc/login.defs; then
+	sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_MAX_DAYS.*/PASS_MAX_DAYS   90/' /etc/login.defs
+else
+	echo "PASS_MAX_DAYS   90" >> /etc/login.defs
 fi
+if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_MIN_DAYS' /etc/login.defs; then
+	sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_MIN_DAYS.*/PASS_MIN_DAYS   7/' /etc/login.defs
+else
+	echo "PASS_MIN_DAYS   7" >> /etc/login.defs
+fi
+if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_WARN_AGE' /etc/login.defs; then
+	sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_WARN_AGE.*/PASS_WARN_AGE   14/' /etc/login.defs
+else
+	echo "PASS_WARN_AGE   14" >> /etc/login.defs
+fi
+
+echo "✅: Enforced password aging policies (users + login.defs defaults)"
 
 
 
@@ -515,12 +507,11 @@ stat /etc/passwd /etc/group /etc/shadow /etc/gshadow /etc/sudoers
 # Lockout policies
 #
 # Lock out an account temporarily with 3 consecutive bad passwords
-if confirm "Enable account lockout policies"; then
-	cp ./drop-in/faillock /usr/share/pam-configs/faillock
-	cp ./drop-in/faillock_reset /usr/share/pam-configs/faillock_reset
-	cp ./drop-in/faillock_notify /usr/share/pam-configs/faillock_notify
-	pam-auth-update --package
-fi
+echo "ℹ️: Enabling account lockout policies"
+cp ./drop-in/faillock /usr/share/pam-configs/faillock
+cp ./drop-in/faillock_reset /usr/share/pam-configs/faillock_reset
+cp ./drop-in/faillock_notify /usr/share/pam-configs/faillock_notify
+pam-auth-update --package
 # Disable guest log on with lightdm
 sed -i 's/^# allow-guest.*/allow-guest=false/' /etc/lightdm/lightdm.conf 2>/dev/null
 #
