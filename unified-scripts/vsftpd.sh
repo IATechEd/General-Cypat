@@ -22,7 +22,7 @@ fi
 
 # Script Variables
 vsftpdConfig="/etc/vsftpd.conf"
-Backup="/etc/vsftpd.conf.bak"
+backup="/etc/vsftpd.conf.bak"
 CERT_DIR=/etc/ssl/private
 CERT_FILE="$CERT_DIR/vsftpd.pem"
 
@@ -36,8 +36,8 @@ systemctl enable vsftpd
 
 
 # Backing up VSFTPD configurations
-cp -p "$vsftpdConfig" "$Backup"
-echo "✅: Backed up VSFTPD confugrations to $Backup"
+cp -p "$vsftpdConfig" "$backup"
+echo "✅: Backed up VSFTPD confugrations to $backup"
 
 if [[ ! -f "$CERT_FILE" ]]; then
     echo "====== Generating TLS certificate"
@@ -139,7 +139,7 @@ if vsftpd "$vsftpdConfig" &>/dev/null; then
     echo "✅: VSFTPD started securely"
 else
     echo "❌: Configuration validation error; reverting to backup(s)..."
-    cp -p "$Backup" "$vsftpdConfig"
+    cp -p "$backup" "$vsftpdConfig"
     systemctl restart vsftpd
     exit 1
 fi

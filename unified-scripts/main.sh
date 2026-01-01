@@ -271,11 +271,11 @@ done
 # Enforce Password Quality Rules (PAM)
 clear
 # Install pwquality policy
-install -m 0644 ./echo-in/pwquality.conf /etc/security/pwquality.conf
+install -m 0644 ./general-confs/pwquality.conf /etc/security/pwquality.conf
 echo "✅: Installed pwquality.conf"
 # Backup and replace common-password with our hardened version
 cp -p /etc/pam.d/common-password "/etc/pam.d/common-password.bak.$(date +%F_%s)"
-install -m 0644 ./echo-in/common-password /etc/pam.d/common-password
+install -m 0644 ./general-confs/common-password /etc/pam.d/common-password
 echo "✅: Enforced password quality rules in PAM"
 #
 # Reject sign-ins for users with no password
@@ -384,6 +384,7 @@ if confirm "Does this machine use Samba/SMB/NMB?"; then
 else
 	decommission smbd
 	decommission nmbd
+fi
 #
 # Network Filesystem (NFS/RPCBIND)
 if confirm "Does this machine use Network Filesystem/nfs-server/rpcbind?"; then

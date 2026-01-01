@@ -111,11 +111,11 @@ function decommission {
 function sysdpatch() {
     local serviceName="$1"
     local confFile="./systemd-overrides/$serviceName.conf"
-    local targetDir="/etc/systemd/system/$serviceName.service.d/override.conf"
+    local targetDir="/etc/systemd/system/$serviceName.service.d"
     
     if confirm "Apply $serviceName SystemD overrides"; then
         mkdir -p "$targetDir"
-        cp "$confFile" "$targetDir"
+        cp "$confFile" "$targetDir/override.conf"
         systemctl daemon-reload
         systemctl restart "$serviceName"
         echo "✅: $serviceName overrides applied & service restarted"
