@@ -176,7 +176,7 @@ lynis audit system | tee "$logDir/lynis-audit.txt"
 #clamscan / -ior | tee "$logDir/clamscan-audit.txt"
 #
 # Chkrootkit Rootkit Scan
-chkrootkit / | tee "$logDir/chkrootkit-audit.txt"
+chkrootkit | tee "$logDir/chkrootkit-audit.txt"
 #
 # DebSums Integrity Scan
 debsums -s 2>&1 | tee "$logDir/integrity-fails.txt"
