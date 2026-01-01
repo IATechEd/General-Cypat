@@ -43,7 +43,7 @@ Disable verbose output/version info if info is being sent to a client/user
 
 Does the web application have user input? Ensure proper text santization.
 
-Apply drop-in configurations in ./drop-in to SystemD service files using sudo systemctl edit (service)
+Apply drop-in configurations in ./systemd-overrides to SystemD service files / make your own using sudo systemctl edit (service name)
 
 Ensure proper password authenication and password quality checks
 
