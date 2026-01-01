@@ -61,38 +61,32 @@ echo "Next up: Package Repair & Cleanup"
 echo "ℹ️: Note: Services like Wi-Fi, SSH, and logging may restart during this package management step."
 #
 # Update and Force Reinstall Critical Packages
-#if confirm "Reinstall/install $pkgs and update all native binaries, flatpaks and snaps"; then
-# Backup critical configs instead of deleting them (deletes here can lock you out / break logging)
-TS="$(date +%F_%H%M%S)"
-mkdir -p "$logDir/backup-$TS"
-cp -a /etc/ssh "$logDir/backup-$TS/ssh" 2>/dev/null || true
-cp -a /etc/ufw "$logDir/backup-$TS/ufw" 2>/dev/null || true
-cp -a /etc/rsyslog.conf "$logDir/backup-$TS/rsyslog.conf" 2>/dev/null || true
-cp -a /etc/rsyslog.d "$logDir/backup-$TS/rsyslog.d" 2>/dev/null || true
-echo "✅: Backed up ssh/ufw/rsyslog configs to $logDir/backup-$TS"
-# Update packages
-apt-get update
-apt-get full-upgrade --no-install-recommends -y
-#
-# Enable unattended upgrades
-dpkg-reconfigure --priority=low unattended-upgrades
-#
-# Force a reinstall of critical services and binaries, prioritizing new configs
-secInstall $pkgs
-#
-systemctl restart auditd
-#
-# Regenerate SSH keys
-ssh-keygen -A && ssh-keygen -f /root/.ssh/known_hosts -R localhost
-#
-# Create empty/default configuration files for binaries
-touch /etc/ufw/before.rules /etc/ufw/before6.rules /etc/ufw/after.rules /etc/ufw/after6.rules /etc/ufw/user.rules /etc/ufw/user6.rules /etc/ssh/sshd_config /etc/rsyslog.conf /etc/rsyslog.d/*.conf /etc/systemd/journald.conf /etc/audit/auditd.conf /etc/audit/rules.d/audit.rules /etc/sudoers /etc/pam.d/common-password /etc/sudoers.d/* &&\
-echo '✅: Package and configurations refreshed!'
-#
-# Update flatpaks and snaps
-flatpak update -y && echo "✅: Updated flatpaks"
-snap refresh -y && echo "✅: Updated snaps"
-#fi
+if confirm "Reinstall/install $pkgs and update all native binaries, flatpaks and snaps"; then
+	# Remove old configurations
+	rm -rf /etc/ssh /etc/ufw /etc/rsyslog.d /etc/rsyslog.conf
+	# Update packages
+	apt-get update
+	apt-get full-upgrade --no-install-recommends -y
+	#
+	# Enable unattended upgrades
+	dpkg-reconfigure --priority=low unattended-upgrades
+	#
+	# Force a reinstall of critical services and binaries, prioritizing new configs
+	secInstall $pkgs
+	#
+	systemctl restart auditd
+	#
+	# Regenerate SSH keys
+	ssh-keygen -A && ssh-keygen -f /root/.ssh/known_hosts -R localhost
+	#
+	# Create empty/default configuration files for binaries
+	touch /etc/ufw/before.rules /etc/ufw/before6.rules /etc/ufw/after.rules /etc/ufw/after6.rules /etc/ufw/user.rules /etc/ufw/user6.rules /etc/ssh/sshd_config /etc/rsyslog.conf /etc/rsyslog.d/*.conf /etc/systemd/journald.conf /etc/audit/auditd.conf /etc/audit/rules.d/audit.rules /etc/sudoers /etc/pam.d/common-password /etc/sudoers.d/* &&\
+	echo '✅: Package and configurations refreshed!'
+	#
+	# Update flatpaks and snaps
+	flatpak update -y && echo "✅: Updated flatpaks"
+	snap refresh -y && echo "✅: Updated snaps"
+fi
 #
 # Disable/Mask Insecure Services (Non-UFW)
 echo "🚧: Disabling insecure services ($insecureServices)"
