@@ -1,8 +1,14 @@
-# Wilson's Hardening Script
+# The Grand Hardening Script
 
 ## Files of the script
 
 `main.sh` - The main script. Any other files aren't supposed to be ran directly and do NOT run the main script using the `source` command
+
+`file-attr-purge.sh` - Remove file attributes which restrict even the root user from modifications to a file, most notably the immutable attribute and the append-only attribute.
+
+`file-attr-restore.sh` - The inverse of the above.
+
+`forensics.sh` - Collect data which a script cannot safely act on by itself without risk. (i.e. POSSIBLY compromised binaries, or PAM configurations.)
 
 `uh-oh-stinky.sh` - A script for recovery after the script was ran and broke something, although it's empty and not being worked on yet
 
@@ -14,6 +20,8 @@
 
 `logs` - As implied, is a directory for storing logs made by the script, and only exists after a run of the script
 
-`drop-in` - Drop-in/full copy configurations meant to override configurations. This directory is mostly populated with SystemD service override files, with a few exceptions
+`general-confs` - A directory of general configuration files, whether it be for faillock, login.defs, a sysctl drop-in configuration, whatever.
 
-`echo-in` - Paste-at-the-end-of-a-file configurations only because overriding existing configurations for \(xyz\) service is too risky. 
+`systemd-overrides` - Self-explanatory. A directory of systemd drop-in configurations for certain services.
+
+`service-scripts` - Self-explanatory. A directory of scripts for hardening individual services
