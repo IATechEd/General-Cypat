@@ -23,27 +23,16 @@ shellCheck
 
 
 #
-# Environment Sweep
-#
-clear
-echo "
-	ℹ️: Finding and removing restrictions from files...
-	ℹ️: This is required.
-	ℹ️: This may take a moment..."
-#
-# Finds and removes immutable (i) and append-only (a) attributes, logging affected files
-find / -xdev -type f -exec lsattr -d {} + 2>/dev/null | awk '$1 ~ /i/ { print $2 }' | xargs -r chattr -i 2>/dev/null | tee "$logDir/immutable-files.txt"
-find / -xdev -type f -exec lsattr -d {} + 2>/dev/null | awk '$1 ~ /a/ { print $2 }' | xargs -r chattr -a 2>/dev/null | tee "$logDir/append-only-files.txt"
-echo "
-	✅: Lifted restrictions from restricted files
-	(Logged to a log file for later restoration)
-"
+# Shell Sweep
 #
 # Clear potentially compromised autoruns from shell startup
+clear
 if confirm "Disable your user-specific & global bashrc files"; then
 	mv /etc/bash.bashrc{,~}
 	mv ~/.bashrc{,~}
-	echo "✅: "
+	mv /etc/zsh/zshrc{,~}
+	mv ~/.zshrc{,~}
+	echo "✅: Disabled global & user-specific bashrc files"
 fi
 
 
@@ -51,16 +40,16 @@ fi
 
 
 #
-# Package Installations & Re
-#
-clear
-echo "
-	Next up: Package Repair & Cleanup
-	ℹ️: Note: Services like Wi-Fi, SSH, and logging may restart during this package management step.
-" && pause
+# Assistive Binary Installation & 
 #
 # Update and Force Reinstall Critical Packages
+clear
 if confirm "Reinstall/install $pkgs and update all native binaries, flatpaks and snaps"; then
+	echo "
+		Next up: Package Repair & Cleanup
+		ℹ️: Note: services like Wi-Fi, firewalls, logging, etc. may be out-of-order during this
+	"
+	#
 	rm -rf /etc/ssh /etc/ufw /etc/rsyslog.d /etc/rsyslog.conf # Remove old configurations
 	apt-get update && apt-get full-upgrade --no-install-recommends -y # Update packages
 	dpkg-reconfigure --priority=low unattended-upgrades # Enable unattended upgrades
@@ -99,72 +88,8 @@ fi
 #
 # Remove netcat and nc binaries manually
 if confirm "Manually delete the netcat and nc binaries (to avoid breaking dependencies)"; then 
-	rm /usr/bin/nc /usr/bin/netcat
+	rm -f /usr/bin/nc /usr/bin/netcat
 fi
-
-
-
-
-
-#
-# Forensics & System Auditing
-#
-# Provide a small note and pause for user to read
-clear
-echo "
-	ℹ️: Starting collection of forensics data...
-	ℹ️: Review these reports thoroughly for signs of compromise.
-" && pause
-#
-# Log open ports
-ss -tulpn | grep -v "127.0.0.1" | tee "$logDir/open-ports.txt"
-#
-# Log world-writable files
-find / -xdev -type f -perm -o+w -not -path "/tmp/*" 2>/dev/null > "$logDir/world-writable-files.txt"
-#
-# Log world-readable files
-find / -xdev -type f -perm -o+r -not -path "/tmp/*" 2>/dev/null > "$logDir/world-readable-files.txt"
-#
-# Log SUID binaries
-find / -xdev -type f -perm -4000 -ls 2>/dev/null | tee "$logDir/suid-binaries.txt"
-#
-# Scan for Malicious PAM Hooks
-echo '🚧: Scanning for possible PAM hooks (pam_exec.so usage)...'
-grep -r "pam_exec.so" /etc/pam.d/ | tee "$logDir/possible-pam-hooks.txt"
-#
-# Scan for Unexpected Media Files
-echo "🚧: Scanning for media files in home directories..."
-find /home -xdev -type f -exec file --mime-type {} + | grep -iE 'audio/|video/' | tee "$logDir/media-files.txt"
-#
-# Scans files for keywords indicative of exfiltration or malicious intent
-echo "
-	🚧: Discovering and analyzing plaintext files for suspicious keywords...
-	🛑: Scripts to review:
-"
-if confirm "Use a quick scan? (Reduced false flags and accuracy, significantly increased speed)"; then
-	find / -xdev -type f 2>/dev/null | xargs file | grep "\bscript\b" | cut -d: -f1 | xargs grep -lE "$flaggedRegex" | tee "$logDir/suspect-scripts.txt"
-else
-	find / -xdev -type f 2>/dev/null -print0 | while IFS= read -rd "" filepath; do
-		# If the file is ASCII text, check for suspicious keywords in the path OR the file content
-		if file -b "$filepath" | grep -q "ASCII"; then
-			if [[ "$filepath" =~ $flaggedRegex ]] || grep -qE "$flaggedRegex" "$filepath" 2>/dev/null; then
-				echo "$filepath" | tee "$logDir/suspect-scripts.txt"
-			fi
-		fi
-	done
-fi
-#
-# Lynis System Audit
-lynis audit system | tee "$logDir/lynis-audit.txt"
-#
-# ClamAV Malware Scan
-clamscan / -ior | tee "$logDir/clamscan-audit.txt"
-#
-# Chkrootkit Rootkit Scan
-chkrootkit | tee "$logDir/chkrootkit-audit.txt"
-#
-# DebSums Integrity Scan
-debsums -s 2>&1 | tee "$logDir/integrity-fails.txt"
 
 
 
@@ -191,21 +116,25 @@ fi
 
 
 #
-# User and Authentication Management
+# User & Groups Audit
 #
 if confirm "Configure user & authentication management"; then
-	# User & Group Auditing
+	# Get authorized users and administrator users
 	echo ":information_source:: Comma-seperated entries only (i.e. \"john,jane,chris,lord_farquaad,hi123\")"
 	read -rp "Who is allowed on the system? (Include admins): " authorizedUsers
 	read -rp "Who are the admins?: " admins
 	read -rp "What are the groups exclusive to admins?: " adminGroups
+	#
+	# Parse provided user input
 	IFS=, read -rA authorizedUsers <<< "$authorizedUsers"
 	IFS=, read -rA admins <<< "$admins"
 	IFS=, read -rA adminGroups <<< "$adminGroups"
+	#
+	# Audit users & their groups
 	clear
 	for user in $realUsers; do
 		found=false
-		if [[ "$user" == "$(logname)" ]]; then continue; fi # Never touch the currently logged-in user
+		if [[ "$user" == "$(logname)" ]]; then continue; fi # Skip user if user is the user running the script
 		#
 		# Check if user is authorized, an admin or the current running user; if not, delete user.
 		for authorizedUser in "${authorizedUsers[@]}"; do
@@ -239,26 +168,35 @@ if confirm "Configure user & authentication management"; then
 	#
 	# Purge Crontabs
 	clear
-	if confirm "Delete crontabs for all users (to remove persistent backdoors)"; then 
-		for user in $(getent passwd | awk -F: '{ print $1 }'); do 
-			crontab -u "$user" -r 
-		done; 
+	if confirm "Delete crontabs for all users (to remove persistent backdoors)"; then
+		for user in $(getent passwd | awk -F: '{ print $1 }'); do
+			crontab -u "$user" -r
+		done
 	fi
 	#
 	# Audit UID 0 Users
 	clear
-	echo "ℹ️: Checking for non-root users with UID 0."
+	echo "🚧: Checking for non-root users with UID 0..."
 	for root in $(getent passwd | awk -F: '($3 == 0 && $1 != "root" && $1 != "nobody") { print $1 }'); do
 		if ! confirm "Should ($root) have UID 0 (aka root privileges)?"; then
 			usermod -u "$tempUID" "$root" && echo "✅: Demoted user ($root) to UID $(($tempUID + 1))." && (( tempUID-- ))
 		fi
 	done
-	#
+fi
+
+
+
+
+#
+# PAM & Password Quality/Age
+#
+if confirm "Configure PAM and password quality/age policies to secure defaults"; then
 	# Enforce Password Quality Rules (PAM)
-	clear
 	# Install pwquality policy
+	clear
 	install -m 0644 ./general-confs/pwquality.conf /etc/security/pwquality.conf
 	echo "✅: Installed pwquality.conf"
+	#
 	# Backup and replace common-password with our hardened version
 	cp -p /etc/pam.d/common-password "/etc/pam.d/common-password~"
 	install -m 0644 ./general-confs/common-password /etc/pam.d/common-password
@@ -279,8 +217,8 @@ if confirm "Configure user & authentication management"; then
 	# Enforce Password Age Policies
 	# Apply to non-system users (UID >= 1000)
 	for user in $(getent passwd | awk -F: '$3 >= 1000 {print $1}'); do 
-		if [[ "$user" == "$(logname)" ]]; then continue; fi # Never touch the currently logged-in user
-		chage -m 7 -M 90 -W 14 "$user"
+		if [[ "$user" == "$(logname)" ]]; then continue; fi # Skip user if user is the user running the script
+		chage -m 7 -M 90 -W 14 "$user" && echo "✅: Changed age restrictions for password for user $(user)"
 	done
 	#
 	# Apply global defaults via login.defs
@@ -335,23 +273,6 @@ if confirm "Is this machine a web server or host an API of any sort? (Ports 80, 
 	sysdpatch "apache2"
 	mkdir /etc/apache2/conf-enabled
 	cp ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
-	#
-	# Wordpress Scanning
-	if confirm "Does the webserver use Wordpress"; then
-		# Install Ruby and dev tools
-		secInstall wordpress ruby-full build-essential libcurl4-openssl-dev -y
-		#
-		# Install WPScan as a system tool
-		gem install wpscan
-		#
-		# Remove building dependencies
-		apt-get remove build-essential libcurl4-openssl-dev -y
-		apt-get autoremove
-		#
-		# Run the scan
-		read -rp "What port is the webserver with Wordpress on?: " port
-		wpscan --url "http://127.0.0.1:$port" --enumerate p | tee "$logDir/wordpress-vulns.txt"
-	fi
 else
 	decommission apache2
 	decommission nginx
@@ -499,23 +420,7 @@ sed -i 's/^# AutomaticLogin.*/AutomaticLogin=false/' /etc/lightdm/lightdm.conf 2
 
 
 #
-# Final Cleanup & Exit
-#
-# Restore File Restrictions (if they were removed)
-if confirm "Restore the original immutable and append-only file restrictions"; then
-	if [[ -s ./logs/immutable-files.txt ]]; then
-		for file in $(cat "./logs/immutable-files.txt"); do
-			chattr +i "$file"
-		done
-		echo "✅: Restored immutable attributes."
-	fi
-	if [[ -s ./logs/append-only-files.txt ]]; then
-		for file in $(cat "./logs/append-only-files.txt"); do
-			chattr +a "$file"
-		done
-		echo "✅: Restored append-only attributes."
-	fi
-fi
+# Exit
 #
 # Print Final Notes
 clear

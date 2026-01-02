@@ -1,7 +1,7 @@
 export PATH="/usr/local/bin/:/usr/bin/:/usr/sbin/" # Define minimalized $PATH variable
 #
 # Run unset over every command that'll be used and shell keywords
-'unset' clear tee xargs snap flatpak grep sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if fi continue then elif function while do done ssh-keygen dpkg-reconfigure
+'unset' clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if fi continue then elif function while do done ssh-keygen pam-auth-update
 #
 function echo() { command printf "%b\n" "$*" | sed "s/^[[:space:]]*//"; } # Special Echo wrapper to automatically interpret backslash escapes and echo with no leading intendations
 function clear() { echo -e "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"; } # Echo a bunch of newlines instead of clearly the terminal to allow for scrolling if the user so desires
