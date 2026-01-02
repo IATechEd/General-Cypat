@@ -21,8 +21,8 @@ echo "
 	ℹ️: This may take a moment..."
 #
 # Finds and removes immutable (i) and append-only (a) attributes, logging affected files
-find / -xdev -type f -exec lsattr -d {} + 2>/dev/null | awk '$1 ~ /i/ { print $2 }' | xargs -r chattr -i 2>/dev/null >> "$logDir/immutable-files.txt"
-find / -xdev -type f -exec lsattr -d {} + 2>/dev/null | awk '$1 ~ /a/ { print $2 }' | xargs -r chattr -a 2>/dev/null >> "$logDir/append-only-files.txt"
+find / -xdev -type f -exec lsattr -d {} + 2>/dev/null | awk '$1 ~ /i/ { print $2 }' | xargs -r chattr -i 2>/dev/null >> "./logs/immutable-files.txt"
+find / -xdev -type f -exec lsattr -d {} + 2>/dev/null | awk '$1 ~ /a/ { print $2 }' | xargs -r chattr -a 2>/dev/null >> "./logs/append-only-files.txt"
 echo "
 	✅: Lifted restrictions from restricted files
 	(Logged to a log file for later restoration)
