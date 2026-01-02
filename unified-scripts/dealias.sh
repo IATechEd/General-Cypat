@@ -1,82 +1,13 @@
-# Define some wrapper functions to avoid malicious $PATHs, but also to avoid excessive full path executions for better readability and file size
-'unset' read command alias unalias shopt source export exit return local unset cd type if fi then elif function while do done
-function ssh-keygen() { /usr/sbin/ssh-keygen "$@"; }
-function dpkg-reconfigure() { /usr/sbin/dpkg-reconfigure "$@"; }
-function clear() { echo -e "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"; }
-function tee() { /usr/bin/tee "$@"; }
-function sleep() { /usr/bin/sleep "$@"; }
-function less() { /usr/bin/less "$@"; }
-function xargs() { /usr/bin/xargs "$@"; }
-function nano() { /usr/bin/nano "$@"; }
-function flatpak() { /usr/bin/flatpak "$@"; }
-function snap() { /usr/bin/snap "$@"; }
-function sed() { /usr/bin/sed "$@"; }
-function grep() { /usr/bin/grep "$@"; }
-function find() { /usr/bin/find "$@"; }
-function mv() { /usr/bin/mv "$@"; }
-function logname() { /usr/bin/logname "$@"; }
-function col() { /usr/bin/col "$@"; }
-function rm() { /usr/bin/rm -I -- "$@"; }
-function mkdir() { /usr/bin/mkdir -p "$@"; }
-function getent() { /usr/bin/getent "$@"; }
-function systemctl() { /usr/bin/systemctl "$@"; }
-function clamscan() { /usr/bin/clamscan "$@"; }
-function freshclam() { /usr/bin/freshclam "$@"; }
-function chkrootkit() { /usr/bin/chkrootkit "$@"; }
-function groups() { /usr/bin/groups "$@"; }
-function cat() { /usr/bin/cat "$@"; }
-function cp() { /usr/bin/cp "$@"; }
-function usermod() { /usr/sbin/usermod "$@"; }
-function userdel() { /usr/sbin/userdel "$@"; }
-function groupadd() { /usr/sbin/groupadd "$@"; }
-function passwd() { /usr/bin/passwd "$@"; }
-function chage() { /usr/bin/chage "$@"; }
-function lsattr() { /usr/bin/lsattr "$@"; }
-function chattr() { /usr/bin/chattr "$@"; }
-function mktemp() { /usr/bin/mktemp "$@"; }
-function sysctl() { /usr/sbin/sysctl "$@"; }
-function ufw() { /usr/sbin/ufw "$@"; }
-function lynis() { /usr/sbin/lynis "$@"; }
-function gem() { /usr/bin/gem "$@"; }
-function wpscan() { /usr/local/bin/wpscan "$@"; }
+export PATH="/usr/local/bin/:/usr/bin/:/usr/sbin/" # Define minimalized $PATH variable
 #
-# Special Echo wrapper to automatically interpret backslash escapes and echo with no leading intendations
-echo() { command printf "%b\n" "$*" | sed "s/^[[:space:]]*//"; }
+# Run unset over every command that'll be used and shell keywords
+'unset' clear tee xargs snap flatpak grep sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if fi continue then elif function while do done ssh-keygen dpkg-reconfigure
 #
-# APT wrappers to find the correct binary path
-function apt-get() {
-    if command -v /usr/bin/apt-get &>/dev/null; then /usr/bin/apt-get "$@";
-    elif command -v /usr/sbin/apt-get &>/dev/null; then /usr/sbin/apt-get "$@";
-    else
-        echo "❌: CRITICAL - apt-get not found, is this a debian-based distro?"
-        exit
-    fi
-}
-function apt() {
-    if command -v /usr/bin/apt &>/dev/null; then /usr/bin/apt "$@";
-    elif command -v /usr/sbin/apt &>/dev/null; then /usr/sbin/apt "$@";
-    else
-        echo "❌: CRITICAL - apt not found, is this a debian-based distro?"
-        exit
-    fi
-}
-function dpkg() {
-    if command -v /usr/bin/dpkg &>/dev/null; then /usr/bin/dpkg "$@";
-    elif command -v /usr/sbin/dpkg &>/dev/null; then /usr/sbin/dpkg "$@";
-    else
-        echo "❌: CRITICAL - dpkg not found, is this a debian-based distro?"
-        exit
-    fi
-}
-function crontab() {
-    if command -v /usr/bin/crontab &>/dev/null; then /usr/bin/crontab "$@";
-    elif command -v /usr/sbin/crontab &>/dev/null; then /usr/sbin/crontab "$@";
-    else
-        echo "❌: crontab not found."
-    fi
-}
+function echo() { command printf "%b\n" "$*" | sed "s/^[[:space:]]*//"; } # Special Echo wrapper to automatically interpret backslash escapes and echo with no leading intendations
+function clear() { echo -e "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"; } # Echo a bunch of newlines instead of clearly the terminal to allow for scrolling if the user so desires
 #
-# Questionaire Prompt Function
+# Helper functions
+# Prompt the user with a yes/no question
 echo "ℹ️: Answer questions with \"y\" or \"n\"."
 function confirm() {
     while true; do
@@ -91,10 +22,10 @@ function confirm() {
     done
 }
 #
-# Pause Script Function
+# Pause the execution of the script
 function pause() { read -rp "Press [ENTER] to continue."; }
 # 
-# Service Decommissioning Function
+# Quick service decomissioning
 function decommission {
     local serviceName="$1"
     echo "ℹ️: Disabling and masking ($serviceName)..."
@@ -107,7 +38,7 @@ function decommission {
     echo "✅: $serviceName disabled and masked."
 }
 #
-# Helper function to apply SystemD overrides
+# Quickly apply SystemD override files for services
 function sysdpatch() {
     local serviceName="$1"
     local confFile="./systemd-overrides/$serviceName.conf"
@@ -122,7 +53,7 @@ function sysdpatch() {
     fi
 }
 #
-# Permission check function
+# Check for sufficient permissions
 permissionCheck() {
     if [[ "$EUID" -ne 0 ]]; then
         echo "
@@ -137,7 +68,7 @@ permissionCheck() {
     echo "✅: Environment verified (Root/Bash)."
 }
 #
-# Shell type check function
+# Check for correct shell type
 shellCheck() {
     if [ -z "$BASH_VERSION" ]; then
         echo "❌: This script must be ran in Bash."
@@ -152,7 +83,8 @@ secInstall() { apt-get --no-install-recommends install -f -y --reinstall -o Dpkg
 
 
 # Disable alias expansion
-shopt -u expand_aliases || unalias -a && echo "
+shopt -u expand_aliases || unalias -a &&\
+echo "
     ℹ️: Disabled alias expansion.
     ℹ️: Using wrapped functions to prevent possible malicious aliases.
 "

@@ -23,30 +23,26 @@ shellCheck
 
 
 #
-# Pre-Remediation Preparation & Initial Cleanup
+# Environment Sweep
 #
-# Temporarily ensure file accessibility (by removing immutable/append-only flags)
-echo "ℹ️: Finding and removing restrictions from files... (This may take a moment)"
+clear
+echo "
+	ℹ️: Finding and removing restrictions from files...
+	ℹ️: This is required.
+	ℹ️: This may take a moment..."
 #
-# Finds and removes immutable (i) attribute, logging affected files
-find / -xdev -type f -exec lsattr -d {} + 2>/dev/null |\
-awk '$1 ~ /i/ { print $2 }' |\
-xargs -r chattr -i 2>/dev/null |\
-tee "$logDir/immutable-files.txt"
-#
-# Finds and removes append-only (a) attribute, logging affected files
-find / -xdev -type f -exec lsattr -d {} + 2>/dev/null |\
-awk '$1 ~ /a/ { print $2 }' |\
-xargs -r chattr -a 2>/dev/null |\
-tee "$logDir/append-only-files.txt"
+# Finds and removes immutable (i) and append-only (a) attributes, logging affected files
+find / -xdev -type f -exec lsattr -d {} + 2>/dev/null | awk '$1 ~ /i/ { print $2 }' | xargs -r chattr -i 2>/dev/null | tee "$logDir/immutable-files.txt"
+find / -xdev -type f -exec lsattr -d {} + 2>/dev/null | awk '$1 ~ /a/ { print $2 }' | xargs -r chattr -a 2>/dev/null | tee "$logDir/append-only-files.txt"
 echo "
 	✅: Lifted restrictions from restricted files
 	(Logged to a log file for later restoration)
 "
 #
 # Clear potentially compromised autoruns from shell startup
-if confirm "Delete your user-specific & global bashrc files"; then
-	rm ~/.bashrc /etc/bash.bashrc
+if confirm "Disable your user-specific & global bashrc files"; then
+	mv /etc/bash.bashrc{,~}
+	mv ~/.bashrc{,~}
 	echo "✅: "
 fi
 
@@ -55,42 +51,37 @@ fi
 
 
 #
-# Package Repair & Cleanup
+# Package Installations & Re
 #
-echo "Next up: Package Repair & Cleanup"
-echo "ℹ️: Note: Services like Wi-Fi, SSH, and logging may restart during this package management step."
+clear
+echo "
+	Next up: Package Repair & Cleanup
+	ℹ️: Note: Services like Wi-Fi, SSH, and logging may restart during this package management step.
+" && pause
 #
 # Update and Force Reinstall Critical Packages
 if confirm "Reinstall/install $pkgs and update all native binaries, flatpaks and snaps"; then
-	# Remove old configurations
-	rm -rf /etc/ssh /etc/ufw /etc/rsyslog.d /etc/rsyslog.conf
-	# Update packages
-	apt-get update
-	apt-get full-upgrade --no-install-recommends -y
-	#
-	# Enable unattended upgrades
-	dpkg-reconfigure --priority=low unattended-upgrades
-	#
-	# Force a reinstall of critical services and binaries, prioritizing new configs
-	secInstall $pkgs
-	#
-	systemctl restart auditd
-	#
-	# Regenerate SSH keys
-	ssh-keygen -A && ssh-keygen -f /root/.ssh/known_hosts -R localhost
+	rm -rf /etc/ssh /etc/ufw /etc/rsyslog.d /etc/rsyslog.conf # Remove old configurations
+	apt-get update && apt-get full-upgrade --no-install-recommends -y # Update packages
+	dpkg-reconfigure --priority=low unattended-upgrades # Enable unattended upgrades
+	secInstall $pkgs # Force a reinstall of specified binaries, prioritizing new configurations
+	systemctl restart auditd # Start auditd logging
+	ssh-keygen -A && ssh-keygen -f /root/.ssh/known_hosts -R localhost # Regenerate SSH keys
 	#
 	# Create empty/default configuration files for binaries
-	touch /etc/ufw/before.rules /etc/ufw/before6.rules /etc/ufw/after.rules /etc/ufw/after6.rules /etc/ufw/user.rules /etc/ufw/user6.rules /etc/ssh/sshd_config /etc/rsyslog.conf /etc/rsyslog.d/*.conf /etc/systemd/journald.conf /etc/audit/auditd.conf /etc/audit/rules.d/audit.rules /etc/sudoers /etc/pam.d/common-password /etc/sudoers.d/* &&\
-	echo '✅: Package and configurations refreshed!'
+	for fullFilePath in $placeholderConfigFiles; do
+		touch $fullFilePath && echo "✅: Created empty ($fullFilePath)"
+	done
 	#
-	# Update flatpaks and snaps
-	flatpak update -y && echo "✅: Updated flatpaks"
-	snap refresh -y && echo "✅: Updated snaps"
+	flatpak update -y && echo "✅: Updated flatpaks" # Update flatpaks
+	snap refresh -y && echo "✅: Updated snaps" # Update snap packages
 fi
 #
 # Disable/Mask Insecure Services (Non-UFW)
 echo "🚧: Disabling insecure services ($insecureServices)"
-for service in $insecureServices; do decommission $service; done
+for service in $insecureServices; do
+	decommission $service
+done
 echo '✅: Disabled and masked insecure services'
 #
 # Package Removals
@@ -119,6 +110,7 @@ fi
 # Forensics & System Auditing
 #
 # Provide a small note and pause for user to read
+clear
 echo "
 	ℹ️: Starting collection of forensics data...
 	ℹ️: Review these reports thoroughly for signs of compromise.
@@ -181,15 +173,18 @@ debsums -s 2>&1 | tee "$logDir/integrity-fails.txt"
 #
 # Kernel Hardening
 #
-# Stage Configurations
-echo "🚧: Staging configurations to $sysctlConf"
-cp "./general-confs/kernel.conf" "$sysctlConf" && echo "✅: Staged settings to $sysctlConf"
-#
-# Apply Configurations
-echo "🚧: Applying kernel parameters..."
-sysctl -p "$sysctlConf"
-sysctl --system
-echo "✅: System kernel parameters updated successfully."
+clear
+if confirm "Apply hardened kernel configurations via sysctl"; then
+	# Stage Configurations
+	echo "🚧: Staging configurations to $sysctlConf"
+	cp "./general-confs/kernel.conf" "$sysctlConf" && echo "✅: Staged settings to $sysctlConf"
+	#
+	# Apply Configurations
+	echo "🚧: Applying kernel parameters..."
+	sysctl -p "$sysctlConf"
+	sysctl --system
+	echo "✅: System kernel parameters updated successfully."
+fi
 
 
 
@@ -198,117 +193,115 @@ echo "✅: System kernel parameters updated successfully."
 #
 # User and Authentication Management
 #
-# User & Group Auditing
-echo ":information_source:: Comma-seperated entries only (i.e. \"john,jane,chris,lord_farquaad,hi123\")"
-read -rp "Who is allowed on the system? (Include admins): " authorizedUsers
-read -rp "Who are the admins?: " admins
-read -rp "What are the groups exclusive to admins?: " adminGroups
-IFS=, read -rA authorizedUsers <<< "$authorizedUsers"
-IFS=, read -rA admins <<< "$admins"
-IFS=, read -rA adminGroups <<< "$adminGroups"
-clear
-for user in $realUsers; do
-    found=false
-    # Never touch the currently logged-in user
-    if [[ "$user" == "$(logname)" ]]; then
-      continue
-    fi
+if confirm "Configure user & authentication management"; then
+	# User & Group Auditing
+	echo ":information_source:: Comma-seperated entries only (i.e. \"john,jane,chris,lord_farquaad,hi123\")"
+	read -rp "Who is allowed on the system? (Include admins): " authorizedUsers
+	read -rp "Who are the admins?: " admins
+	read -rp "What are the groups exclusive to admins?: " adminGroups
+	IFS=, read -rA authorizedUsers <<< "$authorizedUsers"
+	IFS=, read -rA admins <<< "$admins"
+	IFS=, read -rA adminGroups <<< "$adminGroups"
+	clear
+	for user in $realUsers; do
+		found=false
+		if [[ "$user" == "$(logname)" ]]; then continue; fi # Never touch the currently logged-in user
+		#
+		# Check if user is authorized, an admin or the current running user; if not, delete user.
+		for authorizedUser in "${authorizedUsers[@]}"; do
+			[[ "$user" == "$authorizedUser" ]] && found=true && break
+		done
+		if [ "$found" = false ]; then
+			for admin in "${admins[@]}"; do
+				[[ "$user" == "$admin" ]] && found=true && break
+			done
+		fi
+		#
+		if [ "$found" = false ]; then
+			echo ":construction:: Deleting unauthorized user ($user)"
+			userdel -r "$user" && echo ":white_check_mark:: Deleted unauthorized user ($user)"
+		fi
+		#
+		# Reset
+		found=false
+		#
+		# Check if user is admin or the current running user; if not, remove admin groups from user.
+		for admin in "${admins[@]}"; do
+			[[ "$user" == "$admin" ]] && found=true && break
+		done
+		if [ "$found" = false ]; then
+		echo ":construction:: Removing administrator groups from ($user)"
+		printf '%s\n' "${adminGroups[@]}" | xargs -r -n1 gpasswd -d "$user"
+		echo ":white_check_mark:: Removed administrator groups from non-admin user ($user)"
+		fi
 
-    #
-    # Check if user is authorized, an admin or the current running user; if not, delete user.
-    for authorizedUser in "${authorizedUsers[@]}"; do
-        [[ "$user" == "$authorizedUser" ]] && found=true && break
-    done
-    if [ "$found" = false ]; then
-        for admin in "${admins[@]}"; do
-            [[ "$user" == "$admin" ]] && found=true && break
-        done
-    fi
-    #
-    if [ "$found" = false ]; then
-        echo ":construction:: Deleting unauthorized user ($user)"
-        userdel -r "$user" && echo ":white_check_mark:: Deleted unauthorized user ($user)"
-    fi
-    #
-    # Reset
-    found=false
-    #
-    # Check if user is admin or the current running user; if not, remove admin groups from user.
-    for admin in "${admins[@]}"; do
-        [[ "$user" == "$admin" ]] && found=true && break
-    done
-    if [ "$found" = false ]; then
-      echo ":construction:: Removing administrator groups from ($user)"
-      printf '%s\n' "${adminGroups[@]}" | xargs -r -n1 gpasswd -d "$user"
-      echo ":white_check_mark:: Removed administrator groups from non-admin user ($user)"
-    fi
-
-done
-#
-# Purge Crontabs
-clear
-if confirm "Delete crontabs for all users (to remove persistent backdoors)"; then 
-	for user in $(getent passwd | awk -F: '{ print $1 }'); do 
-		crontab -u "$user" -r 
-	done; 
-fi
-#
-# Audit UID 0 Users
-clear
-echo "ℹ️: Checking for non-root users with UID 0."
-for root in $(getent passwd | awk -F: '($3 == 0 && $1 != "root" && $1 != "nobody") { print $1 }'); do
-	if ! confirm "Should ($root) have UID 0 (aka root privileges)?"; then
-		usermod -u "$tempUID" "$root" && echo "✅: Demoted user ($root) to UID $(($tempUID + 1))." && (( tempUID-- ))
+	done
+	#
+	# Purge Crontabs
+	clear
+	if confirm "Delete crontabs for all users (to remove persistent backdoors)"; then 
+		for user in $(getent passwd | awk -F: '{ print $1 }'); do 
+			crontab -u "$user" -r 
+		done; 
 	fi
-done
-#
-# Enforce Password Quality Rules (PAM)
-clear
-# Install pwquality policy
-install -m 0644 ./general-confs/pwquality.conf /etc/security/pwquality.conf
-echo "✅: Installed pwquality.conf"
-# Backup and replace common-password with our hardened version
-cp -p /etc/pam.d/common-password "/etc/pam.d/common-password~"
-install -m 0644 ./general-confs/common-password /etc/pam.d/common-password
-echo "✅: Enforced password quality rules in PAM"
-#
-# Reject sign-ins for users with no password
-sed -i 's/\bnullok\b//g' /etc/pam.d/common-auth
-#
-# Enforce standard strong password hashing algorithm
-if grep -Eq '^[[:space:]]*#?[[:space:]]*ENCRYPT_METHOD' /etc/login.defs; then
-	# Replace any currently defined hashing method with SHA512
-	sed -i 's/^[[:space:]]*#\?[[:space:]]*ENCRYPT_METHOD.*/ENCRYPT_METHOD SHA512/' /etc/login.defs
-else
-	# ...otherwise, append.
-	echo "ENCRYPT_METHOD SHA512" >> /etc/login.defs
+	#
+	# Audit UID 0 Users
+	clear
+	echo "ℹ️: Checking for non-root users with UID 0."
+	for root in $(getent passwd | awk -F: '($3 == 0 && $1 != "root" && $1 != "nobody") { print $1 }'); do
+		if ! confirm "Should ($root) have UID 0 (aka root privileges)?"; then
+			usermod -u "$tempUID" "$root" && echo "✅: Demoted user ($root) to UID $(($tempUID + 1))." && (( tempUID-- ))
+		fi
+	done
+	#
+	# Enforce Password Quality Rules (PAM)
+	clear
+	# Install pwquality policy
+	install -m 0644 ./general-confs/pwquality.conf /etc/security/pwquality.conf
+	echo "✅: Installed pwquality.conf"
+	# Backup and replace common-password with our hardened version
+	cp -p /etc/pam.d/common-password "/etc/pam.d/common-password~"
+	install -m 0644 ./general-confs/common-password /etc/pam.d/common-password
+	echo "✅: Enforced password quality rules in PAM"
+	#
+	# Reject sign-ins for users with no password
+	sed -i 's/\bnullok\b//g' /etc/pam.d/common-auth
+	#
+	# Enforce standard strong password hashing algorithm
+	if grep -Eq '^[[:space:]]*#?[[:space:]]*ENCRYPT_METHOD' /etc/login.defs; then
+		# Replace any currently defined hashing method with SHA512
+		sed -i 's/^[[:space:]]*#\?[[:space:]]*ENCRYPT_METHOD.*/ENCRYPT_METHOD SHA512/' /etc/login.defs
+	else
+		# ...otherwise, append.
+		echo "ENCRYPT_METHOD SHA512" >> /etc/login.defs
+	fi
+	#
+	# Enforce Password Age Policies
+	# Apply to non-system users (UID >= 1000)
+	for user in $(getent passwd | awk -F: '$3 >= 1000 {print $1}'); do 
+		if [[ "$user" == "$(logname)" ]]; then continue; fi # Never touch the currently logged-in user
+		chage -m 7 -M 90 -W 14 "$user"
+	done
+	#
+	# Apply global defaults via login.defs
+	# Idempotently set login.defs defaults
+	if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_MAX_DAYS' /etc/login.defs; then
+		sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_MAX_DAYS.*/PASS_MAX_DAYS   90/' /etc/login.defs
+	else
+		echo "PASS_MAX_DAYS   90" >> /etc/login.defs
+	fi
+	if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_MIN_DAYS' /etc/login.defs; then
+		sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_MIN_DAYS.*/PASS_MIN_DAYS   7/' /etc/login.defs
+	else
+		echo "PASS_MIN_DAYS   7" >> /etc/login.defs
+	fi
+	if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_WARN_AGE' /etc/login.defs; then
+		sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_WARN_AGE.*/PASS_WARN_AGE   14/' /etc/login.defs
+	else
+		echo "PASS_WARN_AGE   14" >> /etc/login.defs
+	fi
+	echo "✅: Enforced password aging policies (users + login.defs defaults)"
 fi
-#
-# Enforce Password Age Policies
-# Apply to non-system users (UID >= 1000)
-for user in $(getent passwd | awk -F: '$3 >= 1000 {print $1}'); do 
-	chage -m 7 -M 90 -W 14 "$user"
-done
-#
-# Apply global defaults via login.defs
-# Idempotently set login.defs defaults
-if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_MAX_DAYS' /etc/login.defs; then
-	sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_MAX_DAYS.*/PASS_MAX_DAYS   90/' /etc/login.defs
-else
-	echo "PASS_MAX_DAYS   90" >> /etc/login.defs
-fi
-if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_MIN_DAYS' /etc/login.defs; then
-	sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_MIN_DAYS.*/PASS_MIN_DAYS   7/' /etc/login.defs
-else
-	echo "PASS_MIN_DAYS   7" >> /etc/login.defs
-fi
-if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_WARN_AGE' /etc/login.defs; then
-	sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_WARN_AGE.*/PASS_WARN_AGE   14/' /etc/login.defs
-else
-	echo "PASS_WARN_AGE   14" >> /etc/login.defs
-fi
-
-echo "✅: Enforced password aging policies (users + login.defs defaults)"
 
 
 
