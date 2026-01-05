@@ -40,7 +40,7 @@ fi
 
 
 #
-# Assistive Binary Installation & 
+# Assistive Binary Installation &
 #
 # Update and Force Reinstall Critical Packages
 clear
@@ -163,7 +163,6 @@ if confirm "Configure user & authentication management"; then
 		printf '%s\n' "${adminGroups[@]}" | xargs -r -n1 gpasswd -d "$user"
 		echo ":white_check_mark:: Removed administrator groups from non-admin user ($user)"
 		fi
-
 	done
 	#
 	# Purge Crontabs
