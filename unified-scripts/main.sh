@@ -27,7 +27,12 @@ shellCheck
 #
 # Clear potentially compromised autoruns from shell startup
 clear
-if confirm "Disable your user-specific & global bashrc files"; then
+if confirm "
+		Help Pages:
+		https://superuser.com/questions/144339/vimrc-screenrc-bashrc-kshrc-etc-what-does-the-rc-mean
+
+		Disable your user-specific & global bashrc files"
+	; then
 	mv /etc/bash.bashrc{,~}
 	mv ~/.bashrc{,~}
 	mv /etc/zsh/zshrc{,~}
@@ -44,7 +49,14 @@ fi
 #
 # Update and Force Reinstall Critical Packages
 clear
-if confirm "Reinstall/install $pkgs and update all native binaries, flatpaks and snaps"; then
+if confirm "
+		Help Pages:
+		https://www.reddit.com/r/debian/comments/ok13mj/comment/h552i6a/
+		https://docs.flatpak.org/en/latest/introduction.html
+		https://en.wikipedia.org/wiki/Snap_(software)
+
+		Reinstall/install $pkgs and update all native binaries, flatpaks and snaps
+	"; then
 	echo "
 		Next up: Package Repair & Cleanup
 		ℹ️: Note: services like Wi-Fi, firewalls, logging, etc. may be out-of-order during this
@@ -55,7 +67,6 @@ if confirm "Reinstall/install $pkgs and update all native binaries, flatpaks and
 	dpkg-reconfigure --priority=low unattended-upgrades # Enable unattended upgrades
 	secInstall $pkgs # Force a reinstall of specified binaries, prioritizing new configurations
 	systemctl restart auditd # Start auditd logging
-	ssh-keygen -A && ssh-keygen -f /root/.ssh/known_hosts -R localhost # Regenerate SSH keys
 	#
 	# Create empty/default configuration files for binaries
 	for fullFilePath in $placeholderConfigFiles; do
@@ -99,7 +110,12 @@ fi
 # Kernel Hardening
 #
 clear
-if confirm "Apply hardened kernel configurations via sysctl"; then
+if confirm "
+		Help Pages:
+		https://www.tecmint.com/sysctl-command-examples/
+
+		Apply hardened kernel configurations via sysctl
+	"; then
 	# Stage Configurations
 	echo "🚧: Staging configurations to $sysctlConf"
 	cp "./general-confs/kernel.conf" "$sysctlConf" && echo "✅: Staged settings to $sysctlConf"
@@ -189,7 +205,12 @@ fi
 #
 # PAM & Password Quality/Age
 #
-if confirm "Configure PAM and password quality/age policies to secure defaults"; then
+if confirm "
+		Help Pages:
+		https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/6/html/managing_smart_cards/pam_configuration_files
+
+		Configure PAM and password quality/age policies to secure defaults
+	"; then
 	# Enforce Password Quality Rules (PAM)
 	# Install pwquality policy
 	clear
@@ -248,7 +269,13 @@ fi
 # Firewall (UFW) & Service Configuration
 #
 # Default Rules
-echo "Next up: Firewall & Service Configuration" && pause
+echo "
+	Help Pages:
+	Firewall - https://help.ubuntu.com/community/UFW
+	SystemD unit overrides - https://serverfault.com/questions/840999
+
+	Next up: Firewall (UFW) & Service Configuration
+" && pause
 echo "🚧: Configuring default UFW rules and services..."
 ufw enable --force
 ufw default deny incoming
@@ -256,13 +283,17 @@ ufw default allow outgoing
 #
 # Service-specific configuration
 # SSH
-if ! confirm "Does this machine use SSH?"; then
+if confirm "Does this machine use SSH?"; then
+	secInstall ssh
+	ssh-keygen -A && ssh-keygen -f /root/.ssh/known_hosts -R localhost # Regenerate SSH keys
+else
 	decommission ssh
 	decommission sshd
 fi
 #
 # Web Server (HTTP/HTTPS)
 if confirm "Is this machine a web server or host an API of any sort?"; then
+	secInstall nginx apache2
 	sysdpatch "apache2"
 	mkdir /etc/apache2/conf-enabled
 	cp ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
@@ -272,24 +303,32 @@ else
 fi
 #
 # FTP (VSFTPD)
-if ! confirm "Does this machine use VSFTPD (FTP)? (Ports 21, 20, 40000-40100)"; then
+if confirm "Does this machine use VSFTPD (FTP)? (Ports 21, 20, 40000-40100)"; then
+	secInstall vsftpd
+else
 	decommission vsftpd
 fi
 #
 # Samba/SMB/NMB
 if ! confirm "Does this machine use Samba/SMB/NMB?"; then
+	secInstall smbd
+else
 	decommission smbd
 	decommission nmbd
 fi
 #
 # Network Filesystem (NFS/RPCBIND)
 if ! confirm "Does this machine use Network Filesystem/nfs-server/rpcbind?"; then
+	secInstall nfs-server
+else
 	decommission nfs-server
 	decommission rpcbind
 fi
 #
 # Email Server (Postfix/Sendmail)
 if ! confirm "Does this server send and host emails? (postfix/sendmail) (Ports 25, 587)"; then
+	secInstall postfix
+else
 	decommission postfix
 	decommission sendmail
 fi
@@ -301,9 +340,27 @@ fi
 #
 # Database (MySQL/MariaDB/PostgreSQL)
 if confirm "Does this server need MySQL/MariaDB/PostgreSQL?"; then
-	sysdpatch mysql
-	sysdpatch mariadb
-	sysdpatch postgresql
+	echo "
+		1) MySQL
+		2) MariaDB
+		3) PostgreSQL
+	"
+	read -rp "Which one(s)?" dbChoice
+	case "$dbChoice" in
+		1)
+			echo "ℹ️: Selected (MySQL)..."
+			secInstall mysql
+			sysdpatch mysql;;
+		2)
+			echo "ℹ️: Selected (MariaDB)..."
+			secInstall mariadb
+			sysdpatch mariadb;;
+		3)
+			echo "ℹ️: Selected (PostgreSQL)..."
+			secInstall postgresql
+			sysdpatch postgresql;;
+		*) echo "❌: Answer not valid, exiting database hardening..."
+	esac
 else
 	decommission mysql
 	decommission mariadb
@@ -369,8 +426,13 @@ stat /etc/passwd /etc/group /etc/shadow /etc/gshadow /etc/sudoers
 #
 # Lock out an account temporarily with 3 consecutive bad passwords
 clear
-if confirm "Enable account lockout policies via faillock - https://linux.die.net/man/8/faillock"; then
-	echo "ℹ️: Enabling account lockout policies"
+if confirm "
+		Help Pages:
+		https://linux.die.net/man/8/faillock
+
+		Enable account lockout policies via faillock
+	"; then
+	echo "🚧: Enabling account lockout policies"
 	cp ./general-confs/faillock /usr/share/pam-configs/faillock
 	cp ./general-confs/faillock_reset /usr/share/pam-configs/faillock_reset
 	cp ./general-confs/faillock_notify /usr/share/pam-configs/faillock_notify
