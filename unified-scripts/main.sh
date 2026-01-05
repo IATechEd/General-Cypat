@@ -33,10 +33,13 @@ if confirm "
 
 		Disable your user-specific & global bash/zsh rc files"
 	; then
-	mv /etc/bash.bashrc{,~}
-	mv ~/.bashrc{,~}
-	mv /etc/zsh/zshrc{,~}
-	mv ~/.zshrc{,~}
+	#this 
+	for f in /etc/bash.bashrc ~/.bashrc /etc/zsh/zshrc ~/.zshrc; do
+		if [[ -e "$f" ]]; then
+		cp -p "$f" "$logDir/$(basename "$f").prehardening.bak"
+		mv "$f" "$f.~"
+	fi
+done
 	echo "✅: Disabled global & user-specific bashrc files"
 fi
 
@@ -366,6 +369,7 @@ else
 	decommission mariadb
 	decommission postgresql
 fi
+systemctl daemon-reload
 #
 # Printing (Avahi/CUPS)
 if ! confirm "Will you be printing anything (avahi-daemon/cups) (Ports 631, 5353)"; then

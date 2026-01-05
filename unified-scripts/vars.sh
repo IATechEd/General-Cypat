@@ -44,4 +44,4 @@ export exitSummary="
 "
 #
 # Create the log directory
-mkdir "$logDir"
+mkdir -p "$logDir"
