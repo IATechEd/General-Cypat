@@ -10,7 +10,7 @@ export insecureServices="telnet rlogind rshd rcmd rexecd rbootd rquotad rstatd r
 export tempUID=50000
 export flaggedRegex="(\bcurl\b|\bwget\b|\bbase64\b|\bchpasswd\b|\bnetcat\b|\bln\b|\bnc\b|(\b|/)bash\b|(\b|/)sh\b)"
 export sysctlConf="/etc/sysctl.d/99-security.conf"
-export realUsers=$(getent passwd | awk -F: '(($7 !~ /nologin/) && ($7 !~ /false/) || ($3 >= 1000)) && ($1 != "root") { print $1 }')
+export realUsers=$(getent passwd | awk -F: '($3 >= 1000) && ($1 != "root") && ($7 !~ /(nologin|false)$/) { print $1 }')
 export allUsers=$(getent passwd | awk -F: '{ print $1 }')
 export placeholderConfigFiles=(/etc/ufw/before.rules /etc/ufw/before6.rules /etc/ufw/after.rules /etc/ufw/after6.rules /etc/ufw/user.rules /etc/ufw/user6.rules /etc/ssh/sshd_config /etc/rsyslog.conf /etc/systemd/journald.conf /etc/audit/auditd.conf /etc/audit/rules.d/audit.rules /etc/sudoers /etc/pam.d/common-password)
 export exitSummary="
