@@ -7,6 +7,10 @@ apacheMainConf="/etc/apache2/apache2.conf"
 apacheHardeningConf="/etc/apache2/conf-enabled/99-security.conf"
 touch "$apacheHardeningConf" # Confirm existence of drop-in configuration file
 #
+# Verify permissions & Shell type
+permissionCheck
+shellCheck
+#
 # Append a configuration if the configuration doesn't already exist; otherwise skip.
 safeAdd() {
     local line="$1"
@@ -65,10 +69,13 @@ safeAdd "</IfModule>" "$apacheHardeningConf"
 
 
 # Configuration Validation
-echo "ℹ️: Verifying configuration syntax..."
+echo "ℹ🚧: Verifying configuration syntax..."
 a2enmod headers
 if apache2ctl -t; then
-    echo "✅: Syntax OK. Restarting Apache..."
+    echo "
+        ✅: Syntax OK
+        🚧: Restarting Apache...
+    "
     systemctl restart apache2
 else
     echo "
