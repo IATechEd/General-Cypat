@@ -41,7 +41,7 @@ safeAdd "ServerTokens Prod" "$apacheHardeningConf"
 safeAdd "ServerSignature Off" "$apacheHardeningConf"
 #
 # Standardizes the /var/www/ block to "Options None" and "AllowOverride None"
-echo "ℹ️: Hardening Directory blocks..."
+echo "🚧: Hardening Directory blocks..."
 sed -i '/<Directory[[:space:]]\+\/var\/www\/>/,/<\/Directory>/{
     s/^[[:space:]]*Options.*/\tOptions None/
     s/^[[:space:]]*AllowOverride.*/\tAllowOverride None/
@@ -52,7 +52,7 @@ sed -i '/<Directory[[:space:]]\+\/var\/www\/>/,/<\/Directory>/{
 # sed -i '/<Directory \/>/,/<\/Directory>/ s/AllowOverride.*/\tAllowOverride None/' "$apacheMainConf"
 #
 # Header Configuration
-echo "ℹ️: Adding Security Headers..."
+echo "🚧: Adding Security Headers..."
 safeAdd "<IfModule mod_headers.c>" "$apacheHardeningConf"
 safeAdd '   Header always set X-Frame-Options "SAMEORIGIN"' "$apacheHardeningConf"
 safeAdd '   Header always set X-Content-Type-Options "nosniff"' "$apacheHardeningConf"
