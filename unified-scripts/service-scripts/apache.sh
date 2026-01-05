@@ -1,4 +1,5 @@
 #!/bin/bash
+'source' ../dealias.sh
 
 apacheMainConf="/etc/apache2/apache2.conf"
 apacheHardeningConf="/etc/apache2/conf-enabled/99-security.conf"
@@ -54,7 +55,12 @@ safeAdd "</IfModule>" "$apacheHardeningConf"
 echo "[*] Enabling firewall rules (UFW)"
 
 # Enables port 80 and 443 so disable either one if not required. Use Apache Secure if we don't need 443
-ufw allow "Apache Full" || ufw allow "WWW Full" || true
+if confirm "Are we using port 443 twin?"; then
+    ufw allow "Apache Full" || ufw allow "WWW Full" || true
+else
+    ufw allow "Apache Secure" || ufw allow "WWW Secure" || true
+fi
+
 
 # Configuration Validation
 echo "[*] Verifying configuration syntax..."
