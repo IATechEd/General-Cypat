@@ -9,7 +9,7 @@
 # Environment Setup & Logging
 #
 # Source alias-masking functions for security & convenience
-'source' ./dealias.sh
+"source" ./dealias.sh
 #
 # Source important environment variables
 source ./vars.sh
@@ -31,7 +31,7 @@ if confirm "
 		Help Pages:
 		https://superuser.com/questions/144339/vimrc-screenrc-bashrc-kshrc-etc-what-does-the-rc-mean
 
-		Disable your user-specific & global bashrc files"
+		Disable your user-specific & global bash/zsh rc files"
 	; then
 	mv /etc/bash.bashrc{,~}
 	mv ~/.bashrc{,~}
@@ -82,7 +82,7 @@ echo "🚧: Disabling insecure services ($insecureServices)"
 for service in $insecureServices; do
 	decommission $service
 done
-echo '✅: Disabled and masked insecure services'
+echo "✅: Disabled and masked insecure services"
 #
 # Package Removals
 # Uninstall insecure packages
