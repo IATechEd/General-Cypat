@@ -249,26 +249,20 @@ fi
 #
 # Default Rules
 echo "Next up: Firewall & Service Configuration" && pause
-echo "🚧: Configuring UFW and Services..."
+echo "🚧: Configuring default UFW rules and services..."
 ufw enable --force
 ufw default deny incoming
 ufw default allow outgoing
 #
 # Service-specific configuration
 # SSH
-if confirm "Does this machine use SSH?"; then
-	read -rp "What port does SSH listen on?: " port
-	ufw allow in "$port"
-else
+if ! confirm "Does this machine use SSH?"; then
 	decommission ssh
 	decommission sshd
 fi
 #
 # Web Server (HTTP/HTTPS)
-if confirm "Is this machine a web server or host an API of any sort? (Ports 80, 443, 8080)"; then
-	ufw allow in 80/tcp
-	ufw allow in 443/tcp
-	ufw allow in 8080/tcp
+if confirm "Is this machine a web server or host an API of any sort?"; then
 	sysdpatch "apache2"
 	mkdir /etc/apache2/conf-enabled
 	cp ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
@@ -278,42 +272,30 @@ else
 fi
 #
 # FTP (VSFTPD)
-if confirm "Does this machine use VSFTPD (FTP)? (Ports 21, 20, 40000-40100)"; then
-	ufw allow in 20:21/tcp
-	ufw allow in 40000:40100/tcp
-else
+if ! confirm "Does this machine use VSFTPD (FTP)? (Ports 21, 20, 40000-40100)"; then
 	decommission vsftpd
 fi
 #
 # Samba/SMB/NMB
-if confirm "Does this machine use Samba/SMB/NMB?"; then
-	ufw allow in 445/tcp
-else
+if ! confirm "Does this machine use Samba/SMB/NMB?"; then
 	decommission smbd
 	decommission nmbd
 fi
 #
 # Network Filesystem (NFS/RPCBIND)
-if confirm "Does this machine use Network Filesystem/nfs-server/rpcbind?"; then
-	ufw allow in 2049/tcp
-else
+if ! confirm "Does this machine use Network Filesystem/nfs-server/rpcbind?"; then
 	decommission nfs-server
 	decommission rpcbind
 fi
 #
 # Email Server (Postfix/Sendmail)
-if confirm "Does this server send and host emails? (postfix/sendmail) (Ports 25, 587)"; then
-	ufw allow in 25/tcp
-	ufw allow in 587/tcp
-else
+if ! confirm "Does this server send and host emails? (postfix/sendmail) (Ports 25, 587)"; then
 	decommission postfix
 	decommission sendmail
 fi
 #
 # Rsync
-if confirm "Does this server legitimently use rsync to sync files to and from the network? (Port 873)"; then
-	ufw allow in 873/tcp
-else
+if ! confirm "Does this server legitimently use rsync to sync files to and from the network? (Port 873)"; then
 	decommission rsyncd
 fi
 #
@@ -322,9 +304,6 @@ if confirm "Does this server need MySQL/MariaDB/PostgreSQL?"; then
 	sysdpatch mysql
 	sysdpatch mariadb
 	sysdpatch postgresql
-	if confirm "Should the database be open to other servers/machines?"; then
-		ufw allow in 3306,5432/tcp
-	fi
 else
 	decommission mysql
 	decommission mariadb
@@ -338,29 +317,17 @@ if ! confirm "Will you be printing anything (avahi-daemon/cups) (Ports 631, 5353
 fi
 #
 # Databases (NoSQL/Cache)
-if confirm "Does this server use NoSQL or Caching (Redis/MongoDB/Memcached)?"; then
-	ufw allow in 6379/tcp # Redis
-	ufw allow in 27017/tcp # MongoDB
-else
+if ! confirm "Does this server use NoSQL or Caching (Redis/MongoDB/Memcached)?"; then
 	decommission redis-server
 	decommission mongodb
 	decommission memcached
 fi
 #
 # Remote Desktop/GUI Management
-if confirm "Does this machine require Remote Desktop (VNC/RDP/Cockpit)?"; then
-	ufw allow in 9090/tcp # Cockpit
-	ufw allow in 3389/tcp # RDP
-else
+if ! confirm "Does this machine require Remote Desktop (VNC/RDP/Cockpit)?"; then
 	decommission vncserver
 	decommission cockpit
 	decommission xrdp
-fi
-#
-# Time Sync (NTP)
-# Keep the client, but we aren't a server so stop requests from third-parties
-if confirm "Does this machine act as an NTP Server for others? (Port 123)"; then
-	ufw allow in 123/udp
 fi
 #
 # Apply SystemD drop-ins for misc services
@@ -382,7 +349,7 @@ find / -xdev -type d -perm -0002 ! -perm -1000 -exec chmod +t {} +
 find / -xdev \( -nouser -o -nogroup \) -exec chown -h root:root {} +
 #
 # Remove broken symlinks
-find / -xtype l -exec rm {} +
+find / -xdev -xtype l -exec rm {} +
 #
 # Password file permission remediation
 echo "🚧: Verifying critical file permissions"
@@ -401,16 +368,19 @@ stat /etc/passwd /etc/group /etc/shadow /etc/gshadow /etc/sudoers
 # Lockout policies
 #
 # Lock out an account temporarily with 3 consecutive bad passwords
-echo "ℹ️: Enabling account lockout policies"
-cp ./general-confs/faillock /usr/share/pam-configs/faillock
-cp ./general-confs/faillock_reset /usr/share/pam-configs/faillock_reset
-cp ./general-confs/faillock_notify /usr/share/pam-configs/faillock_notify
-pam-auth-update --package
-# Disable guest log on with lightdm
-sed -i 's/^# allow-guest.*/allow-guest=false/' /etc/lightdm/lightdm.conf 2>/dev/null
-#
-# Disable automatic log on with lightdm
-sed -i 's/^# AutomaticLogin.*/AutomaticLogin=false/' /etc/lightdm/lightdm.conf 2>/dev/null
+clear
+if confirm "Enable account lockout policies via faillock - https://linux.die.net/man/8/faillock"; then
+	echo "ℹ️: Enabling account lockout policies"
+	cp ./general-confs/faillock /usr/share/pam-configs/faillock
+	cp ./general-confs/faillock_reset /usr/share/pam-configs/faillock_reset
+	cp ./general-confs/faillock_notify /usr/share/pam-configs/faillock_notify
+	pam-auth-update --package
+	# Disable guest log on with lightdm
+	sed -i "s/^# allow-guest.*/allow-guest=false/" /etc/lightdm/lightdm.conf 2>/dev/null
+	#
+	# Disable automatic log on with lightdm
+	sed -i "s/^# AutomaticLogin.*/AutomaticLogin=false/" /etc/lightdm/lightdm.conf 2>/dev/null
+fi
 
 
 
