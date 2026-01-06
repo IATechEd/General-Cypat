@@ -1,4 +1,5 @@
-export PATH="/usr/local/bin/:/usr/bin/:/usr/sbin/" # Define minimalized $PATH variable
+# Define minimalized $PATH variable
+export PATH="/usr/local/bin/:/usr/bin/:/usr/sbin/"
 #
 # Run unset over every command that'll be used and shell keywords
 'unset' clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if fi continue then elif function while do done ssh-keygen pam-auth-update
@@ -54,7 +55,7 @@ function sysdpatch() {
 }
 #
 # Check for sufficient permissions
-permissionCheck() {
+function permissionCheck() {
     if [[ "$EUID" -ne 0 ]]; then
         echo "
             ❌: Must run as root. Use the command below:
@@ -69,7 +70,7 @@ permissionCheck() {
 }
 #
 # Check for correct shell type
-shellCheck() {
+function shellCheck() {
     if [ -z "$BASH_VERSION" ]; then
         echo "❌: This script must be ran in Bash."
         exit 4
@@ -79,7 +80,10 @@ shellCheck() {
 }
 #
 # Helper function to force reinstall something if it already is installed with new configurations or to newly install; both without installing recommended packages
-secInstall() { apt-get --no-install-recommends install -f -y --reinstall -o Dpkg::Options::="--force-confnew" $@; }
+function secInstall() {
+    apt-get update
+    apt-get --no-install-recommends install -f -y --reinstall -o Dpkg::Options::="--force-confnew" $@;
+}
 
 
 # Disable alias expansion

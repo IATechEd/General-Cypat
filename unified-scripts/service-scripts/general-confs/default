@@ -1,0 +1,20 @@
+server {
+	listen 80 default_server;
+	listen [::]:80 default_server;
+	server_name _;
+
+	include /etc/nginx/snippets/hardening.conf;
+
+	limit_req zone=req_per_ip burst=20 nodelay;
+
+	root /var/www/html;
+	index index.html index.htm;
+
+	location / {
+		try_files \$uri \$uri/ =404;
+	}
+
+	location ~ /\.(?!well-known) {
+		deny all;
+	}
+}
