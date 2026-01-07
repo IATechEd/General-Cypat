@@ -17,8 +17,7 @@ set -euo pipefail
 mkdir -p "$backupDir"
 #
 # Permission & Shell check
-permissionCheck
-shellCheck
+envCheck
 
 
 

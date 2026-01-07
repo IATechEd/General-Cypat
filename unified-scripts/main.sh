@@ -15,8 +15,7 @@
 source ./vars.sh
 #
 # Verify permissions & Shell type
-permissionCheck
-shellCheck
+envCheck
 
 
 

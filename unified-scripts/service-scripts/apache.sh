@@ -7,12 +7,11 @@ apacheMainConf="/etc/apache2/apache2.conf"
 apacheHardeningConf="/etc/apache2/conf-enabled/99-security.conf"
 touch "$apacheHardeningConf" # Confirm existence of drop-in configuration file
 #
-# Verify permissions & Shell type
-permissionCheck
-shellCheck
-#
 # Append a configuration if the configuration doesn't already exist; otherwise skip.
 safeAdd() { grep -qF -- "$1" "$file" || echo "$1" >> "$apacheMainConf"; }
+#
+# Verify permissions & Shell type
+envCheck
 
 
 
