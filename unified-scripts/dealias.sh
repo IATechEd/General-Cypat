@@ -1,5 +1,5 @@
 # Define minimalized $PATH variable
-export PATH="/usr/local/bin/:/usr/bin/:/usr/sbin/"
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 #
 # Run unset over every command that'll be used and shell keywords
 'unset' clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if fi continue then elif function while do done ssh-keygen pam-auth-update
