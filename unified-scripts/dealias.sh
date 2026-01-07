@@ -66,7 +66,7 @@ function envCheck() {
         echo "❌: Shell must be Bash."
         exit 2
     fi
-    if [[ $(ps -p 1 -o comm=) ]]; then
+    if ! [[ $(ps -p 1 -o comm=) == "systemd" ]]; then
         echo "❌: Woah there, this script is only compatible with SystemD!"
         exit 3
     fi
