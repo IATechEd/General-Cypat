@@ -1,13 +1,20 @@
-# Define minimalized $PATH variable
+# Define minimalized $PATH variable and unset any aliases/functions masking commands
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-#
-# Run unset over every command that'll be used and shell keywords
-'unset' ps clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if fi continue then elif function while do done ssh-keygen pam-auth-update
-#
-function echo() { command printf "%b\n" "$*" | sed "s/^[[:space:]]*//"; } # Special Echo wrapper to automatically interpret backslash escapes and echo with no leading intendations
-function clear() { echo -e "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"; } # Echo a bunch of newlines instead of clearly the terminal to allow for scrolling if the user so desires
+"unset" printf ps clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if fi continue then elif function while do done ssh-keygen pam-auth-update
 #
 # Helper functions
+# Special echo wrapper to remove trailing and leading whitespaces/newlines
+function echo() {
+    printf "%b" "$*"\
+    | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'\
+    | sed -e '/./,$!d'\
+    | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}'
+    printf "\n"
+}
+#
+# Echo a bunch of newlines instead of clearly the terminal to allow for scrolling if the user so desires
+function clear() { command echo -e "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"; }
+#
 # Prompt the user with a yes/no question
 echo "ℹ️: Answer questions with \"y\" or \"n\"."
 function confirm() {
@@ -42,19 +49,19 @@ function decommission {
 # Quickly apply SystemD override files for services
 function sysdpatch() {
     local serviceName="$1"
-    local confFile="./systemd-overrides/$serviceName.conf"
+    local configFile="./systemd-overrides/$serviceName.conf"
     local targetDir="/etc/systemd/system/$serviceName.service.d"
     
     if confirm "Apply $serviceName SystemD overrides"; then
         mkdir -p "$targetDir"
-        cp "$confFile" "$targetDir/override.conf"
+        cp "$configFile" "$targetDir/override.conf"
         systemctl daemon-reload
         systemctl restart "$serviceName"
         echo "✅: $serviceName overrides applied & service restarted"
     fi
 }
 #
-# Check for sufficient permissions
+# Check for root permissions, if the script is running in a Bash shell, and if the system daemon is SystemD
 function envCheck() {
     if [[ "$EUID" -ne 0 ]]; then
         echo "

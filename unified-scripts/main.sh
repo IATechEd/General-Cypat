@@ -33,9 +33,9 @@ if confirm "
 		Disable your user-specific & global bash/zsh rc files
 	"; then
 
-	for f in /etc/bash.bashrc ~/.bashrc /etc/zsh/zshrc ~/.zshrc; do
+	for file in /etc/bash.bashrc ~/.bashrc /etc/zsh/zshrc ~/.zshrc; do
 		if [[ -e "$file" ]]; then
-			cp -p "$file" "$logDir/$file.bak"
+			cp -p "$file" "$logDir/$file~"
 			rm "$file"
 		fi
 	done
@@ -47,7 +47,7 @@ fi
 
 
 #
-# Assistive Binary Installation &
+# Assistive Binary Installation & Critical Package Integrity Confirmation
 #
 # Update and Force Reinstall Critical Packages
 clear
@@ -119,14 +119,12 @@ if confirm "
 		Apply hardened kernel configurations via sysctl
 	"; then
 	# Stage Configurations
-	echo "🚧: Staging configurations to $sysctlConf"
-	cp "./general-confs/kernel.conf" "$sysctlConf" && echo "✅: Staged settings to $sysctlConf"
+	echo "🚧: Staging configurations to $sysctlConfig"
+	cp "./general-confs/kernel.conf" "$sysctlConfig" && echo "✅: Staged settings to $sysctlConfig"
 	#
 	# Apply Configurations
 	echo "🚧: Applying kernel parameters..."
-	sysctl -p "$sysctlConf"
-	sysctl --system
-	echo "✅: System kernel parameters updated successfully."
+	sysctl -p "$sysctlConfig" && sysctl --system && echo "✅: System kernel parameters updated successfully."
 fi
 
 
@@ -137,68 +135,71 @@ fi
 # User & Groups Audit
 #
 if confirm "Configure user & authentication management"; then
-	# Get authorized users and administrator users
-	echo ":information_source:: Comma-seperated entries only (i.e. \"john,jane,chris,lord_farquaad,hi123\")"
-	read -rp "Who is allowed on the system? (Include admins): " authorizedUsers
-	read -rp "Who are the admins?: " admins
-	read -rp "What are the groups exclusive to admins?: " adminGroups
-	#
-	# Parse provided user input
-	IFS=, read -rA authorizedUsers <<< "$authorizedUsers"
-	IFS=, read -rA admins <<< "$admins"
-	IFS=, read -rA adminGroups <<< "$adminGroups"
-	#
-	# Audit users & their groups
-	clear
-	for user in $realUsers; do
-		found=false
-		if [[ "$user" == "$(logname)" ]]; then continue; fi # Skip user if user is the user running the script
+    # Get authorized users and administrator users
+    echo "ℹ️: Comma-seperated entries only (i.e. \"john,jane,chris,lord_farquaad,hi123\")"
+    read -rp "Who is allowed on the system? (Include admins): " authorizedUsers
+    read -rp "Who are the admins?: " admins
+    read -rp "What are the groups exclusive to admins?: " adminGroups
+
+    # Parse provided user input into arrays
+    IFS=, read -rA authorizedUsers <<< "$authorizedUsers"
+    IFS=, read -rA admins <<< "$admins"
+    IFS=, read -rA adminGroups <<< "$adminGroups"
+
+    # Audit users & their groups
+    clear
+    for user in $realUsers; do
+        # Skip user if user is the user running the script
+        [[ "$user" == "$(logname)" ]] && continue
 		#
-		# Check if user is authorized, an admin or the current running user; if not, delete user.
-		for authorizedUser in "${authorizedUsers[@]}"; do
-			[[ "$user" == "$authorizedUser" ]] && found=true && break
-		done
-		if [ "$found" = false ]; then
-			for admin in "${admins[@]}"; do
-				[[ "$user" == "$admin" ]] && found=true && break
-			done
-		fi
+        # Check if user is authorized or an admin
+        found=false
+        for authUser in "${authorizedUsers[@]}" "${admins[@]}"; do
+            [[ "$user" == "$authUser" ]] && found=true && break
+        done
 		#
-		if [ "$found" = false ]; then
-			echo ":construction:: Deleting unauthorized user ($user)"
-			userdel -r "$user" && echo ":white_check_mark:: Deleted unauthorized user ($user)"
-		fi
+        # Delete unauthorized users
+        if [[ "$found" == false ]]; then
+            echo "🚧: Deleting unauthorized user ($user)"
+            userdel -r "$user" && echo "✅: Deleted unauthorized user ($user)"
+            continue
+        fi
 		#
-		# Reset
-		found=false
+        # Remove admin groups from non-admin authorized users
+        isAdmin=false
+        for admin in "${admins[@]}"; do
+            [[ "$user" == "$admin" ]] && isAdmin=true && break
+        done
 		#
-		# Check if user is admin or the current running user; if not, remove admin groups from user.
-		for admin in "${admins[@]}"; do
-			[[ "$user" == "$admin" ]] && found=true && break
-		done
-		if [ "$found" = false ]; then
-		echo ":construction:: Removing administrator groups from ($user)"
-		printf '%s\n' "${adminGroups[@]}" | xargs -r -n1 gpasswd -d "$user"
-		echo ":white_check_mark:: Removed administrator groups from non-admin user ($user)"
-		fi
-	done
+		# Cleanly iterate through adminGroups to remove user
+        if [[ "$isAdmin" == false ]]; then
+            echo "🚧: Removing administrator groups from ($user)"
+            for group in "${adminGroups[@]}"; do
+                gpasswd -d "$user" "$group" && echo "✅: Removed group ($group) from non-admin user ($user)"
+            done
+        fi
+    done
 	#
-	# Purge Crontabs
-	clear
-	if confirm "Delete crontabs for all users (to remove persistent backdoors)"; then
-		for user in $(getent passwd | awk -F: '{ print $1 }'); do
-			crontab -u "$user" -r
-		done
-	fi
+    # Purge Crontabs
+    clear
+    if confirm "Delete crontabs for all users (to remove persistent backdoors)"; then
+        for user in $(getent passwd | cut -d: -f1); do
+            crontab -u "$user" -r 2>/dev/null
+        done
+        echo "✅: All crontabs purged."
+    fi
 	#
-	# Audit UID 0 Users
-	clear
-	echo "🚧: Checking for non-root users with UID 0..."
-	for root in $(getent passwd | awk -F: '($3 == 0 && $1 != "root" && $1 != "nobody") { print $1 }'); do
-		if ! confirm "Should ($root) have UID 0 (aka root privileges)?"; then
-			usermod -u "$tempUID" "$root" && echo "✅: Demoted user ($root) to UID $(($tempUID + 1))." && (( tempUID-- ))
-		fi
-	done
+    # Audit UID 0 Users
+    clear
+    echo "🚧: Checking for non-root users with UID 0..."
+	#
+    # Logic to demote any user found with UID 0 that isn't root/nobody
+    for rootAccount in $(getent passwd | awk -F: '($3 == 0 && $1 != "root" && $1 != "nobody") { print $1 }'); do
+        if ! confirm "Should ($rootAccount) have UID 0 (aka root privileges)?"; then
+            usermod -u "$tempUID" "$rootAccount" && echo "✅: Demoted user ($rootAccount) from UID 0 to UID $tempUID."
+            (( tempUID++ ))
+        fi
+    done
 fi
 
 

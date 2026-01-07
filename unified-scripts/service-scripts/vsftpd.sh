@@ -1,56 +1,17 @@
 #!/bin/bash
-# ENSURE to stop the service before running the script because this will configure then validate it and ensure it starts
-# READ the README so nothing conflicts with the script and brick the service
-
-
-#exits on error/failure
+#
+# Setup
+#
+# End script on error, error if called missing variable, error if a part of a pipeline errors.
 set -euo pipefail
-
-
-# Permission Check
-if [[ "$EUID" -ne 0 ]]; then
-	echo "
-		❌: This script must be run with root and in Bash.
-		ℹ️: Use /usr/bin/sudo /usr/bin/bash ./main.sh
-	"
-	pause
-	exit 1
-else
-	echo "ℹ️: Script is running as root."
-fi
-
-
+#
 # Script Variables
 vsftpdConfig="/etc/vsftpd.conf"
 backup="/etc/vsftpd.conf.bak"
-CERT_DIR=/etc/ssl/private
-CERT_FILE="$CERT_DIR/vsftpd.pem"
-
-echo "🚧: Updating and (re)installing VSFTPD..."
-apt update
-apt install vsftpd openssl -y
-
-
-# Ensure VSFTPD is allowed to start
-systemctl enable vsftpd
-
-
-# Backing up VSFTPD configurations
-cp -p "$vsftpdConfig" "$backup"
-echo "✅: Backed up VSFTPD confugrations to $backup"
-
-if [[ ! -f "$CERT_FILE" ]]; then
-    echo "====== Generating TLS certificate"
-    openssl req -x509 -nodes -days 365 \
-        -newkey rsa:4096 \
-        -keyout "$CERT_FILE" \
-        -out "$CERT_FILE" \
-        -subj "/CN=FTP Server"
-
-    chmod 600 "$CERT_FILE"
-fi
-
-# Function to apply VSFTPD configurations
+certDir=/etc/ssl/private
+certFile="$certDir/vsftpd.pem"
+#
+# Helper function to apply VSFTPD configurations
 setConfig() {
     local key="$1"
     local value="$2"
@@ -61,78 +22,100 @@ setConfig() {
         echo "${key}=${value}" >> "$vsftpdConfig"
     fi
 }
+#
+# Backup existing configurations
+cp -p "$vsftpdConfig" "$backup"
+echo "✅: Backed up VSFTPD confugrations to $backup"
 
+
+
+
+
+#
+# Install/Verify Integrity of VSFTPD
+#
+echo "🚧: Installing/reinstalling VSFTPD..."
+secInstall vsftpd openssl
+
+
+
+
+
+#
+# Harden VSFTPD
+#
+if [[ ! -f "$certFile" ]]; then
+    echo "🚧: Generating TLS certificate"
+    openssl req -x509 -nodes -days 365 -newkey rsa:4096 -keyout "$certFile" -out "$certFile" -subj "/CN=FTP Server"
+    chmod 600 "$certFile"
+fi
+# Apply configurations
 echo "🚧: Applying secure VSFTPD configurations..."
+#
 # Disable anonymous access
 setConfig "anonymous_enable" "NO"
-
-
+#
 # Local users only
 setConfig "local_enable" "YES"
 setConfig "write_enable" "YES"
-
-
-# Change Root (Anchor) users to their home directories
+#
+# Chroot/anchor users to their home directories
 setConfig "chroot_local_user" "YES"
 setConfig "allow_writeable_chroot" "YES"
-
-
+#
 # Restrict file permissions
 setConfig "local_umask" "022"
-
-
+#
 # Disable risky features
 setConfig "dirmessage_enable" "NO"
 setConfig "xferlog_enable" "YES"
 setConfig "port_enable" "NO"
-
-
+#
 # Enable Logging
 setConfig "log_ftp_protocol" "YES"
 setConfig "vsftpd_log_file" "/var/log/vsftpd.log"
-
-
+#
 # Connection limits (brute-force mitigation)
 setConfig "max_clients" "10"
 setConfig "max_per_ip" "3"
 setConfig "pasv_enable" "YES"
 setConfig "pasv_min_port" "40000"
 setConfig "pasv_max_port" "40100"
-
-
+#
 # Banner
 setConfig "ftpd_banner" "Authorized access only."
-
-
+#
 # TLS Hardening
 setConfig "ssl_enable" "YES"
-setConfig "rsa_cert_file" "$CERT_FILE"
-setConfig "rsa_private_key_file" "$CERT_FILE"
-
-
+setConfig "rsa_cert_file" "$certFile"
+setConfig "rsa_private_key_file" "$certFile"
+#
 # Force Encryption
 setConfig "force_local_logins_ssl" "YES"
 setConfig "force_local_data_ssl" "YES"
-
-
+#
 # Disable Weak SSL
 setConfig "ssl_sslv2" "NO"
 setConfig "ssl_sslv3" "NO"
 setConfig "ssl_tlsv1" "NO"
 setConfig "ssl_tlsv1_1" "NO"
 setConfig "ssl_tlsv1_2" "YES"
-
-
+#
 # Strong ciphers
 setConfig "ssl_ciphers" "HIGH"
-
-
+#
 # Hide users
 setConfig "userlist_enable" "YES"
 setConfig "userlist_deny" "NO"
 setConfig "require_ssl_reuse" "NO"
 
 
+
+
+
+#
+# Configuration Validation
+#
 echo "🚧: Validating VSFTPD configuration..."
 if vsftpd "$vsftpdConfig" &>/dev/null; then
     systemctl restart vsftpd
@@ -145,19 +128,23 @@ else
 fi
 
 
+
+
+
+#
+# UFW Exemption
+#
 echo "🚧: Adding UFW exemptions for VSFTPD..."
-# Verify defaults and force-enable UFW
-ufw default deny incoming
-ufw default allow outgoing
-if ! ufw status |grep -q "Status: active"; then
-    ufw --force enable
-fi
-
-# Main VSFTPD control port
-ufw allow 21/tcp
-
-# Passive VSFTPD ports
-ufw allow 40000:40100/tcp
+ufw --force enable
+ufw allow 21/tcp # Main VSFTPD control port
+ufw allow 40000:40100/tcp # Passive VSFTPD ports
 
 
+
+
+
+#
+# Exit
+#
 echo "✅: VSFTPD configurations complete"
+exit 0

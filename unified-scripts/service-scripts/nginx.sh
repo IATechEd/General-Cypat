@@ -1,10 +1,10 @@
 #!/bin/bash
-# ENSURE to stop the service before running the script because this will configure then validate it and ensure it starts
-# READ the README so nothing conflicts with the script and brick the service
+#
+# Setup
 #
 # Script variables
 "source" ../dealias.sh
-nginxConf="/etc/nginx/nginx.conf"
+nginxConfig="/etc/nginx/nginx.conf"
 defaultWebsite="/etc/nginx/sites-available/default"
 backupDir="/etc/nginx/backup"
 hardeningSnippets="/etc/nginx/snippets/security-headers.conf"
@@ -36,7 +36,7 @@ systemctl stop nginx
 #
 # Backup existing Nginx configs
 echo "🚧: Backing up current Nginx configs"
-cp -p "$nginxConf" "$backupDir/nginx.conf"
+cp -p "$nginxConfig" "$backupDir/nginx.conf"
 if [[ -f "$defaultWebsite" ]]; then
 	cp -p "$defaultWebsite" "$backupDir/default"
 fi
@@ -53,9 +53,9 @@ cat "./general-confs/99-hardening.conf" > "$hardeningGlobal"
 #
 # Ensures it contains the conf.d include
 echo "🚧: Ensuring nginx.conf includes /etc/nginx/conf.d/*.conf and snippets are used"
-if ! grep -qE 'include\s+/etc/nginx/conf\.d/\*\.conf;' "$nginxConf"; then
-  # Insert inside the http {} block right after it opens
-	sed -i '0,/http\s*{/s/http\s*{/http {\n\tinclude \/etc\/nginx\/conf.d\/\*\.conf;/' "$nginxConf"
+if ! grep -qE 'include\s+/etc/nginx/conf\.d/\*\.conf;' "$nginxConfig"; then
+	# Insert inside the http {} block right after it opens
+	sed -i '0,/http\s*{/s/http\s*{/http {\n\tinclude \/etc\/nginx\/conf.d\/\*\.conf;/' "$nginxConfig"
 fi
 #
 # Update the ./general-confs/default file with what is appropriate with your scenario
@@ -76,10 +76,10 @@ if nginx -t; then
 	systemctl restart nginx
 else
 	echo -e "
-	  ❌: Nginx config test failed.
+		❌: Nginx config test failed.
 		🚧: Reverting to backups...
 	"
-	cp -p "$backupDir/nginx.conf" "$nginxConf"
+	cp -p "$backupDir/nginx.conf" "$nginxConfig"
 	if [[ -f "$backupDir/default" ]]; then
 		cp -p "$backupDir/default" "$defaultWebsite"
 	fi
@@ -97,11 +97,11 @@ fi
 echo "🚧: Adding UFW exception for default HTTP port"
 read -rp "What port(s) does your webserver use? (Type nothing for default to 80): " ports
 if [ -n $ports ]; then
-  for port in $ports; do
-    ufw allow in $port/tcp
-  done
+	for port in $ports; do
+	    ufw allow in $port/tcp
+	done
 else
-  ufw allow in 80/tcp
+	ufw allow in 80/tcp
 fi
 
 
@@ -111,6 +111,5 @@ fi
 #
 # Exit
 #
-echo "
-  ✅: Nginx hardening finished!
-"
+echo "✅: Nginx hardening finished."
+exit 0
