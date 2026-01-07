@@ -312,7 +312,7 @@ else
 fi
 #
 # Samba/SMB/NMB
-if ! confirm "Does this machine use Samba/SMB/NMB?"; then
+if confirm "Does this machine use Samba/SMB/NMB?"; then
 	secInstall smbd
 else
 	decommission smbd
@@ -320,7 +320,7 @@ else
 fi
 #
 # Network Filesystem (NFS/RPCBIND)
-if ! confirm "Does this machine use Network Filesystem/nfs-server/rpcbind?"; then
+if confirm "Does this machine use Network Filesystem/nfs-server/rpcbind?"; then
 	secInstall nfs-server
 else
 	decommission nfs-server
@@ -328,7 +328,7 @@ else
 fi
 #
 # Email Server (Postfix/Sendmail)
-if ! confirm "Does this server send and host emails? (postfix/sendmail) (Ports 25, 587)"; then
+if confirm "Does this server send and host emails? (postfix/sendmail) (Ports 25, 587)"; then
 	secInstall postfix
 else
 	decommission postfix
