@@ -31,15 +31,15 @@ if confirm "
 		Help Pages:
 		https://superuser.com/questions/144339/vimrc-screenrc-bashrc-kshrc-etc-what-does-the-rc-mean
 
-		Disable your user-specific & global bash/zsh rc files"
-	; then
-	#this 
+		Disable your user-specific & global bash/zsh rc files
+	"; then
+
 	for f in /etc/bash.bashrc ~/.bashrc /etc/zsh/zshrc ~/.zshrc; do
-		if [[ -e "$f" ]]; then
-		cp -p "$f" "$logDir/$(basename "$f").prehardening.bak"
-		mv "$f" "$f.~"
-	fi
-done
+		if [[ -e "$file" ]]; then
+			cp -p "$file" "$logDir/$file.bak"
+			rm "$file"
+		fi
+	done
 	echo "✅: Disabled global & user-specific bashrc files"
 fi
 
