@@ -96,7 +96,7 @@ fi
 # Whitelist the universal HTTP port
 echo "🚧: Adding UFW exception for default HTTP port"
 read -rp "What port(s) does your webserver use? (Type nothing for default to 80): " ports
-if [ -n $ports ]; then
+if [[ -n "${ports:-}" ]]; then
 	for port in $ports; do
 	    ufw allow in $port/tcp
 	done
