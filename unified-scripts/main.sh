@@ -227,9 +227,9 @@ if confirm "
 	echo "✅: Backed up the original configuration to its \"~\" counterpart at (/etc/security/pwquality.conf~)"
 	#
 	# Backup and replace common-password with our hardened version
-	cp -p /etc/pam.d/common-password "/etc/pam.d/common-password~" &&\
-	install -m 0644 ./general-confs/common-password /etc/pam.d/common-password &&\
-	echo "✅: Backed up the original configuration to its \"~\" counterpart at (/etc/pam.d/common-password~)"
+	# cp -p /etc/pam.d/common-password "/etc/pam.d/common-password~" &&\
+	# install -m 0644 ./general-confs/common-password /etc/pam.d/common-password &&\
+	# echo "✅: Backed up the original configuration to its \"~\" counterpart at (/etc/pam.d/common-password~)"
 	#
 	# Reject login requests for users with no password
 	sed -i~ "s/ nullok//g" /usr/share/pam-configs/unix &&\
@@ -275,6 +275,9 @@ if confirm "
 	#
 	# Move any password hashes from the passwd file to the shadow file to protect password hashes
 	pwconv
+	#
+	# Update PAM configurations
+	pam-auth-update --force --package
 fi
 
 
