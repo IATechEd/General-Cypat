@@ -2,6 +2,7 @@
 [[ "$(dirname "${BASH_SOURCE[0]}")" != "." ]] && cd "$(dirname "${BASH_SOURCE[0]}")"
 #
 # Set environment variables
+set -o pipefail
 logDir="$(pwd)/logs/$(date +%Y.%m.%d-%H.%M.%S)"
 pkgs="libpam-modules debsums bat unattended-upgrades sudo ufw rsyslog systemd needrestart lynis libpam-pwquality sed nano clamav chkrootkit rkhunter nikto auditd bash coreutils ca-certificates file"
 crackerPkgs="doona xprobe arp-scan wireshark wireshark-qt tcpdump ettercap gvm bettercap macchanger openvas burpsuite sqlmap nikto ffuf dirb dirbuster feroxbuster netdiscover masscan johntheripper john hashcat hydra cewl crunch metasploit-framework armitage beef-xss beef-xss-framework searchsploit powersploit powershell-empire aircrack-ng kismet reaver"
@@ -12,6 +13,7 @@ flaggedRegex="(\bcurl\b|\bwget\b|\bbase64\b|\bchpasswd\b|\bnetcat\b|\bln\b|\bnc\
 sysctlConf="/etc/sysctl.d/99-security.conf"
 realUsers=
 allUsers=$(getent passwd | awk -F: '{ print $1 }')
+services=(TERM=dumb systemctl list-unit-files --type=service --state=enabled --no-legend --plain | awk -F" " '{ print $1 }')
 numRegex="^[0-9]+$"
 placeholderConfigFiles=(/etc/ufw/before.rules /etc/ufw/before6.rules /etc/ufw/after.rules /etc/ufw/after6.rules /etc/ufw/user.rules /etc/ufw/user6.rules /etc/ssh/sshd_config /etc/rsyslog.conf /etc/systemd/journald.conf /etc/audit/auditd.conf /etc/audit/rules.d/audit.rules /etc/sudoers /etc/pam.d/common-password)
 exitSummary="

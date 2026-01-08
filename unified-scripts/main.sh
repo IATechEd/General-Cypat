@@ -202,8 +202,6 @@ if confirm "Configure user & authentication management"; then
 		groupmod -g "$tempID" "$rootGroup"
 		(( tempID-- ))
 	done
-	#
-	# 
 fi
 
 
@@ -298,117 +296,44 @@ ufw enable --force
 ufw default deny incoming
 ufw default allow outgoing
 #
-# Service-specific configuration
-# SSH
-if confirm "Does this machine use SSH?"; then
-	secInstall ssh
-	ssh-keygen -A && ssh-keygen -f /root/.ssh/known_hosts -R localhost # Regenerate SSH keys
-else
-	decommission ssh
-	decommission sshd
-fi
-#
-# Web Server (HTTP/HTTPS)
-if confirm "Is this machine a web server or host an API of any sort?"; then
-	secInstall nginx apache2
-	sysdpatch "apache2"
-	mkdir /etc/apache2/conf-enabled
-	cp ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
-else
-	decommission apache2
-	decommission nginx
-fi
-#
-# FTP (VSFTPD)
-if confirm "Does this machine use VSFTPD (FTP)? (Ports 21, 20, 40000-40100)"; then
-	secInstall vsftpd
-else
-	decommission vsftpd
-fi
-#
-# Samba/SMB/NMB
-if confirm "Does this machine use Samba/SMB/NMB?"; then
-	secInstall smbd
-else
-	decommission smbd
-	decommission nmbd
-fi
-#
-# Network Filesystem (NFS/RPCBIND)
-if confirm "Does this machine use Network Filesystem/nfs-server/rpcbind?"; then
-	secInstall nfs-server
-else
-	decommission nfs-server
-	decommission rpcbind
-fi
-#
-# Email Server (Postfix/Sendmail)
-if confirm "Does this server send and host emails? (postfix/sendmail) (Ports 25, 587)"; then
-	secInstall postfix
-else
-	decommission postfix
-	decommission sendmail
-fi
-#
-# Rsync
-if ! confirm "Does this server legitimently use rsync to sync files to and from the network? (Port 873)"; then
-	decommission rsyncd
-fi
-#
-# Database (MySQL/MariaDB/PostgreSQL)
-if confirm "Does this server need MySQL/MariaDB/PostgreSQL?"; then
-	echo "
-		1) MySQL
-		2) MariaDB
-		3) PostgreSQL
-	"
-	read -rp "Which one(s)?" dbChoice
-	case "$dbChoice" in
-		1)
-			echo "ℹ️: Selected (MySQL)..."
-			secInstall mysql
-			sysdpatch mysql;;
-		2)
-			echo "ℹ️: Selected (MariaDB)..."
-			secInstall mariadb
-			sysdpatch mariadb;;
-		3)
-			echo "ℹ️: Selected (PostgreSQL)..."
-			secInstall postgresql
-			sysdpatch postgresql;;
-		*) echo "❌: Answer not valid, exiting database hardening..."
+# Service auditing
+for service in $services; do
+	if confirm "Do you want to remove the ($service) service?"; then
+		# Uninstall the package behind the service, disable and mask if there is no package behind the service.
+		apt-get remove --purge $(dpkg -S $(systemctl show -p FragmentPath --value "$service")) | cut -d: -f1
+		if [[ $? != 0 ]]; then
+			echo "ℹ️: Service doesn't have an associated APT package, so we'll default to disabling and masking the service."
+			decommission "$service"
+		fi
+		#
+		# Remove leftover dependencies
+		apt-get autoremove --purge
+		#
+		# Skip service hardening if service has been uninstalled/disabled
+	fi
+	case "$service" in
+		# Regenerate SSH keys
+		ssh*) ssh-keygen -A && ssh-keygen -f /root/.ssh/known_hosts -R localhost;;
+		mysql*) sysdpatch mysql;;
+		mariadb*) sysdpatch mariadb;;
+		postgresql*) sysdpatch postgresql;;
+		#
+		# Apply custom security configurations to apache2
+		apache2)
+			sysdpatch "apache2"
+			mkdir /etc/apache2/conf-enabled
+			cp ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
+		;;
 	esac
-else
-	decommission mysql
-	decommission mariadb
-	decommission postgresql
-fi
-systemctl daemon-reload
+done
 #
-# Printing (Avahi/CUPS)
-if ! confirm "Will you be printing anything (avahi-daemon/cups) (Ports 631, 5353)"; then
-	decommission cups
-	decommission avahi-daemon
-fi
-#
-# Databases (NoSQL/Cache)
-if ! confirm "Does this server use NoSQL or Caching (Redis/MongoDB/Memcached)?"; then
-	decommission redis-server
-	decommission mongodb
-	decommission memcached
-fi
-#
-# Remote Desktop/GUI Management
-if ! confirm "Does this machine require Remote Desktop (VNC/RDP/Cockpit)?"; then
-	decommission vncserver
-	decommission cockpit
-	decommission xrdp
-fi
-#
-# Apply SystemD drop-ins for misc services
+# Apply SystemD drop-ins for misc. services
 sysdpatch cron
 sysdpatch mosquitto
 sysdpatch systemd-udevd
+#
+# Reload SystemD
+systemctl daemon-reload
 
 
 
