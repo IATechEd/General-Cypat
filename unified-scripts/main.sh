@@ -35,8 +35,7 @@ if confirm "
 
 	for file in /etc/bash.bashrc ~/.bashrc /etc/zsh/zshrc ~/.zshrc; do
 		if [[ -e "$file" ]]; then
-			cp -p "$file" "$logDir/$file~"
-			rm "$file"
+			mv "$file" "$file~"
 		fi
 	done
 	echo "✅: Disabled global & user-specific bashrc files"
@@ -226,13 +225,14 @@ if confirm "
 	install -m 0644 ./general-confs/pwquality.conf /etc/security/pwquality.conf
 	echo "✅: Backed up the original configuration to its \"~\" counterpart at (/etc/security/pwquality.conf~)"
 	#
-	# Backup and replace common-password with our hardened version
-	# cp -p /etc/pam.d/common-password "/etc/pam.d/common-password~" &&\
-	# install -m 0644 ./general-confs/common-password /etc/pam.d/common-password &&\
-	# echo "✅: Backed up the original configuration to its \"~\" counterpart at (/etc/pam.d/common-password~)"
+	# Backup and replace any existing password quality configuration and install ours
+	if stat /usr/share/pam-configs/pwquality; then
+		mv /usr/share/pam-configs/pwquality{,.disabled}
+	fi
+	install -m 0644 ./general-confs/pwquality /usr/share/pam-configs/pwquality
 	#
 	# Reject login requests for users with no password
-	sed -i~ "s/ nullok//g" /usr/share/pam-configs/unix &&\
+	sed -i~ "s/\s*nullok//g" /usr/share/pam-configs/unix &&\
 	echo "
 		✅: Backed up the original configuration to its \"~\" counterpart at (/usr/share/pam-configs/unix~)
 		✅: Removed all nullok lines from (/usr/share/pam-configs/unix)
@@ -247,15 +247,13 @@ if confirm "
 		echo "ENCRYPT_METHOD SHA512" >> /etc/login.defs
 	fi
 	#
-	# Enforce Password Age Policies
-	# Apply to non-system users (UID >= 1000)
+	# Enforce Password Age Policies (Applies exclusively to non-system users (UID >= 1000))
 	for user in $(getent passwd | awk -F: '$3 >= 1000 { print $1 }'); do 
 		if [[ "$user" == "$(logname)" ]]; then continue; fi # Skip user if user is the user running the script
 		chage -m 7 -M 90 -W 14 "$user" && echo "✅: Changed age restrictions for password for user $(user)"
 	done
 	#
 	# Apply global defaults via login.defs
-	# Safely set configurations
 	if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_MAX_DAYS' /etc/login.defs; then
 		sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_MAX_DAYS.*/PASS_MAX_DAYS   90/' /etc/login.defs
 	else
