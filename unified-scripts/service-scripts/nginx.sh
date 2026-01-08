@@ -28,14 +28,14 @@ envCheck
 #
 # Ensure Nginx is installed
 echo "🚧: Refreshing Nginx..."
-secInstall nginx && echo "✅: Force reinstalled/updated Nginx"
+secInstall nginx && echo "✅: Force installed/reinstalled Nginx"
 #
 # Enable Nginx, but dont start because we will restart after validating it
 systemctl enable nginx
 systemctl stop nginx
 #
-# Backup existing Nginx configs
-echo "🚧: Backing up current Nginx configs"
+# Backup existing Nginx configurations
+echo "🚧: Backing up current Nginx configurations"
 cp -p "$nginxConfig" "$backupDir/nginx.conf"
 if [[ -f "$defaultWebsite" ]]; then
 	cp -p "$defaultWebsite" "$backupDir/default"
@@ -61,7 +61,6 @@ fi
 # Update the ./general-confs/default file with what is appropriate with your scenario
 echo "🚧: Replacing default site with secure defaults..."
 cat ./general-confs/default > /etc/nginx/sites-available/default
-ln -s /etc/nginx/sites-available/default /etc/nginx/sites-enabled/
 
 
 
