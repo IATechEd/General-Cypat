@@ -40,8 +40,9 @@ envCheck
 echo "🚧: Install/reinstalling SSH..."
 secInstall openssh-server openssh-client
 #
-# Ensure SSH is enabled and running
-systemctl enable --now ssh
+# Ensure the SSH + its daemon is enabled and running
+systemctl unmask sshd ssh
+systemctl enable --now sshd ssh
 
 
 
@@ -115,8 +116,13 @@ fi
 #
 # UFW Exemption
 #
-echo "🚧: Adding UFW exemption for SSH"
-ufw allow in 20/tcp
+read -rp "What's the SSH port for this machine? (Enter nothing for default): " port
+if [[ $port =~ $numRegex ]]; then
+    ufw allow in "$port"/tcp && echo "✅: Exempted port ($port/tcp)"
+else
+    echo "❌: No valid port number provided, exempting default SSH port (20/tcp)"
+    ufw allow in 20/tcp
+fi
 
 
 

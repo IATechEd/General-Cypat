@@ -132,7 +132,7 @@ fi
 
 
 #
-# User & Groups Audit
+# User & Group Auditing
 #
 if confirm "Configure user & authentication management"; then
     # Get authorized users and administrator users
@@ -140,15 +140,15 @@ if confirm "Configure user & authentication management"; then
     read -rp "Who is allowed on the system? (Include admins): " authorizedUsers
     read -rp "Who are the admins?: " admins
     read -rp "What are the groups exclusive to admins?: " adminGroups
-
+	#
     # Parse provided user input into arrays
     IFS=, read -rA authorizedUsers <<< "$authorizedUsers"
     IFS=, read -rA admins <<< "$admins"
     IFS=, read -rA adminGroups <<< "$adminGroups"
-
+	#
     # Audit users & their groups
     clear
-    for user in $realUsers; do
+    for user in $(getent passwd | awk -F: '($3 >= 1000) && ($1 != "root") && ($7 !~ /(nologin|false)$/) { print $1 }'); do
         # Skip user if user is the user running the script
         [[ "$user" == "$(logname)" ]] && continue
 		#
@@ -184,23 +184,27 @@ if confirm "Configure user & authentication management"; then
     clear
     if confirm "Delete crontabs for all users (to remove persistent backdoors)"; then
         for user in $(getent passwd | cut -d: -f1); do
-            crontab -u "$user" -r 2>/dev/null
+            crontab -ru "$user" 2>/dev/null && echo "✅: Removed crontab for user ($user)"
         done
-        echo "✅: All crontabs purged."
     fi
 	#
-    # Audit UID 0 Users
+    # Demote users found with UID 0 that isn't root
     clear
-    echo "🚧: Checking for non-root users with UID 0..."
-	#
-    # Logic to demote any user found with UID 0 that isn't root/nobody
-    for rootAccount in $(getent passwd | awk -F: '($3 == 0 && $1 != "root" && $1 != "nobody") { print $1 }'); do
+    for rootAccount in $(getent passwd | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
         if ! confirm "Should ($rootAccount) have UID 0 (aka root privileges)?"; then
-            usermod -u "$tempUID" "$rootAccount" && echo "✅: Demoted user ($rootAccount) from UID 0 to UID $tempUID."
-            (( tempUID++ ))
+            usermod -u "$tempID" "$rootAccount" && echo "✅: Demoted user ($rootAccount) from UID 0 to UID $tempID."
+            (( tempID++ ))
         fi
     done
+	#
+	# Demote groups with GID 0 that aren't named root
+	clear
+	for rootGroup in $(getent groups | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
+		groupmod -g "$NEW_GID" "$rootGroup"
+		(( tempID++ ))
+	done
 fi
+
 
 
 
@@ -239,7 +243,7 @@ if confirm "
 	#
 	# Enforce Password Age Policies
 	# Apply to non-system users (UID >= 1000)
-	for user in $(getent passwd | awk -F: '$3 >= 1000 {print $1}'); do 
+	for user in $(getent passwd | awk -F: '$3 >= 1000 { print $1 }'); do 
 		if [[ "$user" == "$(logname)" ]]; then continue; fi # Skip user if user is the user running the script
 		chage -m 7 -M 90 -W 14 "$user" && echo "✅: Changed age restrictions for password for user $(user)"
 	done
@@ -401,7 +405,7 @@ sysdpatch systemd-udevd
 
 
 #
-# Filesystem Permission Fix
+# Filesystem and Permission Tweaks
 #
 # Add Sticky Bit to world-writable directories
 find / -xdev -type d -perm -0002 ! -perm -1000 -exec chmod +t {} +
@@ -426,7 +430,7 @@ stat /etc/passwd /etc/group /etc/shadow /etc/gshadow /etc/sudoers
 
 
 #
-# Lockout policies
+# Lockout Policies
 #
 # Lock out an account temporarily with 3 consecutive bad passwords
 clear

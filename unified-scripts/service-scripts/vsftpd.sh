@@ -136,8 +136,9 @@ fi
 #
 echo "🚧: Adding UFW exemptions for VSFTPD..."
 ufw --force enable
-ufw allow 21/tcp # Main VSFTPD control port
-ufw allow 40000:40100/tcp # Passive VSFTPD ports
+ufw allow in 20:21/tcp # Main VSFTPD ports
+ufw allow in 990/tcp # Implicit SSL
+ufw allow in 40000:40100/tcp # Passive VSFTPD ports
 
 
 

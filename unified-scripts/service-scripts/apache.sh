@@ -87,14 +87,27 @@ fi
 
 
 #
-# Firewall Configuration
+# UFW Exemption
 #
-# Enables port 80, 443 and 8080
-echo "ℹ️: Enabling firewall rules (UFW)..."
-ufw allow 80/tcp || true
-if confirm "Are we using port 443?"; then
-    ufw allow 443/tcp || true
-fi
-if confirm "Are we using port 8080?"; then
-    ufw allow 8080/tcp || true
-fi
+# Whitelist the universal HTTP port
+echo "ℹ️: Space-seperated inputs required (i.e. 80 8080 4320)"
+read -rp "What port(s) does your webserver use? (Enter nothing for defaults): " ports
+for port in $ports; do
+    if [[ $port =~ $numRegex ]]; then
+        ufw allow in "$port"/tcp && echo "✅: Exempting port ($port/tcp)"
+    else
+        echo "❌: Erroneous input (at \"$port\") so exempting default web server port (80/tcp)."
+        ufw allow in 80/tcp
+        continue
+    fi
+done
+
+
+
+
+
+#
+# Exit
+#
+echo "✅: Nginx hardening finished."
+exit 0
