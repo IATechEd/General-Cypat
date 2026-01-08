@@ -193,16 +193,18 @@ if confirm "Configure user & authentication management"; then
     for rootAccount in $(getent passwd | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
         if ! confirm "Should ($rootAccount) have UID 0 (aka root privileges)?"; then
             usermod -u "$tempID" "$rootAccount" && echo "✅: Demoted user ($rootAccount) from UID 0 to UID $tempID."
-            (( tempID++ ))
+            (( tempID-- ))
         fi
     done
 	#
 	# Demote groups with GID 0 that aren't named root
 	clear
 	for rootGroup in $(getent groups | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
-		groupmod -g "$NEW_GID" "$rootGroup"
-		(( tempID++ ))
+		groupmod -g "$tempID" "$rootGroup"
+		(( tempID-- ))
 	done
+	#
+	# 
 fi
 
 
@@ -210,7 +212,7 @@ fi
 
 
 #
-# PAM & Password Quality/Age
+# PAM, Password Quality & Password Security
 #
 if confirm "
 		Help Pages:
@@ -218,19 +220,23 @@ if confirm "
 
 		Configure PAM and password quality/age policies to secure defaults
 	"; then
-	# Enforce Password Quality Rules (PAM)
 	# Install pwquality policy
 	clear
+	cp -p /etc/security/pwquality.conf /etc/security/pwquality.conf~ &&\
 	install -m 0644 ./general-confs/pwquality.conf /etc/security/pwquality.conf
-	echo "✅: Installed pwquality.conf"
+	echo "✅: Backed up the original configuration to its \"~\" counterpart at (/etc/security/pwquality.conf~)"
 	#
 	# Backup and replace common-password with our hardened version
-	cp -p /etc/pam.d/common-password "/etc/pam.d/common-password~"
-	install -m 0644 ./general-confs/common-password /etc/pam.d/common-password
-	echo "✅: Enforced password quality rules in PAM"
+	cp -p /etc/pam.d/common-password "/etc/pam.d/common-password~" &&\
+	install -m 0644 ./general-confs/common-password /etc/pam.d/common-password &&\
+	echo "✅: Backed up the original configuration to its \"~\" counterpart at (/etc/pam.d/common-password~)"
 	#
-	# Reject sign-ins for users with no password
-	sed -i 's/\bnullok\b//g' /etc/pam.d/common-auth
+	# Reject login requests for users with no password
+	sed -i~ "s/ nullok//g" /usr/share/pam-configs/unix &&\
+	echo "
+		✅: Backed up the original configuration to its \"~\" counterpart at (/usr/share/pam-configs/unix~)
+		✅: Removed all nullok lines from (/usr/share/pam-configs/unix)
+	"
 	#
 	# Enforce standard strong password hashing algorithm
 	if grep -Eq '^[[:space:]]*#?[[:space:]]*ENCRYPT_METHOD' /etc/login.defs; then
@@ -249,7 +255,7 @@ if confirm "
 	done
 	#
 	# Apply global defaults via login.defs
-	# Idempotently set login.defs defaults
+	# Safely set configurations
 	if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_MAX_DAYS' /etc/login.defs; then
 		sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_MAX_DAYS.*/PASS_MAX_DAYS   90/' /etc/login.defs
 	else
@@ -266,6 +272,9 @@ if confirm "
 		echo "PASS_WARN_AGE   14" >> /etc/login.defs
 	fi
 	echo "✅: Enforced password aging policies (users + login.defs defaults)"
+	#
+	# Move any password hashes from the passwd file to the shadow file to protect password hashes
+	pwconv
 fi
 
 
