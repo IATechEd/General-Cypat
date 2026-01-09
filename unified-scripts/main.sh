@@ -270,14 +270,14 @@ fi
 
 
 #
-# Firewall (UFW)
+# Default Firewall Rules (UFW)
 #
 # Default Rules
 echo "
 	Help Pages:
 	https://help.ubuntu.com/community/UFW
 
-	Next up: Firewall (UFW)
+	Next up - Default Firewall Rules (UFW)
 " && pause
 echo "🚧: Configuring default UFW rules"
 ufw enable --force
@@ -294,6 +294,8 @@ ufw default allow outgoing
 echo "
 	Help Pages:
 	https://serverfault.com/questions/840999
+
+	Next up - Service Management
 " && pause
 #
 # Disable/Mask Insecure Services
