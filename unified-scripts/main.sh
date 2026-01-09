@@ -71,26 +71,12 @@ if confirm "
 	#
 	# Create empty/default configuration files for binaries
 	for fullFilePath in $placeholderConfigFiles; do
-		touch $fullFilePath && echo "✅: Created empty ($fullFilePath)"
+		touch $fullFilePath && echo "✅: Created empty ($fullFilePath)."
 	done
 	#
 	# Update flatpaks and snap packages respectively
 	flatpak update -y && echo "✅: Updated flatpaks"
 	snap refresh -y && echo "✅: Updated snaps"
-fi
-#
-# Disable/Mask Insecure Services (Non-UFW)
-echo "🚧: Disabling insecure services ($insecureServices)"
-for service in $insecureServices; do
-	decommission $service
-done
-echo "✅: Disabled and masked insecure services"
-#
-# Package Removals
-# Uninstall insecure packages
-if confirm "Remove insecure/legacy packages (e.g., telnetd, snmp, finger)" && echo "ℹ️: Review dependencies before proceeding. The following packages will be uninstalled:"; then 
-	apt-get purge -y $insecPkgs
-	apt-get autoremove
 fi
 #
 # Uninstall hacking packages
@@ -233,9 +219,7 @@ if confirm "
 	install -m 0644 -o root -g root -D ./general-confs/pwquality.conf /etc/security/pwquality.conf
 	#
 	# Backup and replace any existing password quality configuration and install ours
-	if stat /usr/share/pam-configs/pwquality; then
-		mv /usr/share/pam-configs/pwquality{,.disabled}
-	fi
+	stat /usr/share/pam-configs/pwquality && mv /usr/share/pam-configs/pwquality{,.disabled}
 	install -m 0644 -o root -g root -D ./general-confs/pwquality /usr/share/pam-configs/pwquality
 	#
 	# Reject login requests for users with no password
@@ -286,35 +270,59 @@ fi
 
 
 #
-# Firewall (UFW) & Service Configuration
+# Firewall (UFW)
 #
 # Default Rules
 echo "
 	Help Pages:
 	https://help.ubuntu.com/community/UFW
-	https://serverfault.com/questions/840999
 
-	Next up: Firewall (UFW) & Service Configuration
+	Next up: Firewall (UFW)
 " && pause
-echo "🚧: Configuring default UFW rules and services..."
+echo "🚧: Configuring default UFW rules"
 ufw enable --force
 ufw default deny incoming
 ufw default allow outgoing
+
+
+
+
+
 #
-# Service auditing
+# Service Management
+#
+echo "
+	Help Pages:
+	https://serverfault.com/questions/840999
+" && pause
+#
+# Disable/Mask Insecure Services
+echo "🚧: Disabling insecure services ($insecureServices)"
+for service in $insecureServices; do
+	decommission $service &&\
+	echo ""
+done
+#
+# Uninstall insecure packages
+if confirm "Remove insecure/legacy packages (e.g., telnetd, snmp, finger)"; then
+	apt-get purge -y $insecPkgs 2>/dev/null
+	apt-get autoremove
+fi
 for service in $services; do
 	if confirm "Do you want to remove the ($service) service?"; then
 		# Uninstall the package behind the service, disable and mask if there is no package behind the service.
 		apt-get remove --purge $(dpkg -S $(systemctl show -p FragmentPath --value "$service")) | cut -d: -f1
 		if [[ $? != 0 ]]; then
-			echo "ℹ️: Service doesn't have an associated APT package, so we'll default to disabling and masking the service."
-			decommission "$service"
+			echo "ℹ️: No associated APT package found; defaulting to disabling & masking the service."
+			decommission "$service" &&\
+			echo "✅: Disabled & masked ($service)."
 		fi
 		#
 		# Remove leftover dependencies
 		apt-get autoremove --purge
 		#
 		# Skip service hardening if service has been uninstalled/disabled
+		continue
 	fi
 	case "$service" in
 		# Regenerate SSH keys

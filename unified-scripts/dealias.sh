@@ -1,54 +1,45 @@
-# Define minimalized $PATH variable and unset any aliases/functions masking commands
-export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-"unset" dpkg groupmod printf ps clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if fi continue then elif function while do done ssh-keygen pam-auth-update install
+# 
+# Operation Integrity
 #
-# Helper functions
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+"unset" whiptail debconf dpkg groupmod printf ps clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if fi continue then elif function while do done ssh-keygen pam-auth-update install
+
+
+
+
+
+#
+# Helper Functions/Wrappers
+#
 # Special echo wrapper to remove trailing and leading whitespaces/newlines
 function echo() {
-    printf "%b" "$*" |\
-    sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' |\
-    sed -e '/./,$!d' |\
-    sed -e :a -e '/^\n*$/{$d;N;ba' -e '}'
-
-    printf "\n"
+    echo $(echo "$1" | xargs -oI string echo "string")
 }
 #
-# Echo a bunch of newlines instead of clearly the terminal to allow for scrolling if the user so desires
+# Echo 25 newlines opposed to clearing the terminal to allow for scrolling up
 function clear() {
-    command echo -e "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+    "echo" "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
 }
 #
 # Prompt the user with a yes/no question
-echo "ℹ️: Answer questions with \"y\" or \"n\"."
 function confirm() {
-    while true; do
-        echo "🟦 $1? [Y/N]: "
-        read -rp "" answer
-
-        case "$answer" in
-            [Yy]) return 0;;
-            [Nn]) return 1;;
-            *) echo "Your options are \"y\" or \"n\"";;
-        esac
-    done
+    xargs -oI str whiptail --title "Confirmation" --yesno "str?" 0 0
 }
 #
 # Pause the execution of the script
 function pause() {
-    read -rp "Press [ENTER] to continue."
+    whiptail --title "SCRIPT PAUSED" --ok-button "Continue" --msgbox "Press [ENTER] or [RETURN] to continue..." 0 0
 }
 # 
 # Quick service decomissioning
 function decommission {
+    # Disable, stop and mask the service immediately
     local serviceName="$1"
-    echo "ℹ️: Disabling and masking ($serviceName)..."
-    #
-    # Disable and stop the service immediately
-    systemctl disable --now "$serviceName"
-    #
-    # Mask the service to prevent manual or dependency-based restarts
-    systemctl mask "$serviceName"
-    echo "✅: $serviceName disabled and masked."
+    echo "🚧: Disabling and masking ($1)..."
+
+    systemctl disable --now "$1" &&\
+    systemctl mask "$1" &&\
+    echo "✅: $1 disabled and masked."
 }
 #
 # Quickly apply SystemD override files for services
@@ -66,7 +57,7 @@ function sysdpatch() {
     fi
 }
 #
-# Check for root permissions, if the script is running in a Bash shell, and if the system daemon is SystemD
+# Check for root permissions, if the script is running in a Bash shell and if the system daemon is SystemD
 function envCheck() {
     if [[ "$EUID" -ne 0 ]]; then
         echo "
@@ -89,13 +80,19 @@ function envCheck() {
     "
 }
 #
-# Helper function to force reinstall something if it already is installed with new configurations or to newly install; both without installing recommended packages
+# Force reinstall something if it already is installed with new configurations or to newly install; both without installing recommended packages
 function secInstall() {
     apt-get update
     apt-get --no-install-recommends install -f -y --reinstall -o Dpkg::Options::="--force-confnew" $@;
 }
 
 
+
+
+
+#
+# Environment Options
+#
 # Disable alias expansion
 shopt -u expand_aliases || unalias -a &&\
 echo "
@@ -104,7 +101,7 @@ echo "
 "
 #
 # Disable case-sensitivity for script user input
-shopt -s nocasematch && echo "ℹ️: Disabled case-sensitivity for responses."
+shopt -s nocasematch && echo "ℹ️: Responses are case insensitive."
 #
 # Makes echo automatically interpret backslash escapes like \n for newlines
 shopt -s xpg_echo
