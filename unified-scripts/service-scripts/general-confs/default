@@ -1,20 +1,35 @@
 server {
 	listen 80 default_server;
 	listen [::]:80 default_server;
-	server_name _;
-
-	include /etc/nginx/snippets/hardening.conf;
-
-	limit_req zone=req_per_ip burst=20 nodelay;
 
 	root /var/www/html;
 	index index.html index.htm;
 
-	location / {
-		try_files \$uri \$uri/ =404;
+	server_name _;
+
+	# 1. SECURITY HEADERS
+	add_header X-Frame-Options "SAMEORIGIN" always;
+	add_header X-XSS-Protection "1; mode=block" always;
+	add_header X-Content-Type-Options "nosniff" always;
+	add_header Referrer-Policy "no-referrer-when-downgrade" always;
+	add_header Content-Security-Policy "default-src 'self';" always;
+
+	# 2. DISABLE DIRECTORY LISTING
+	autoindex off;
+
+	# 3. BLOCK UNWANTED HTTP METHODS
+	if ($request_method !~ ^(GET|HEAD|POST)$ ) {
+		return 405;
 	}
 
-	location ~ /\.(?!well-known) {
+	# 4. BLOCK HIDDEN FILES (like .git or .htaccess)
+	location ~ /\. {
 		deny all;
+		access_log off;
+		log_not_found off;
+	}
+
+	location / {
+		try_files $uri $uri/ =404;
 	}
 }
