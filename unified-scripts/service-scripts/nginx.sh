@@ -62,6 +62,7 @@ fi
 echo "🚧: Replacing default site with secure defaults..."
 cat ./general-confs/default > /etc/nginx/sites-available/default
 
+#Making sure settings in 99-hardening don't overlap with settings in nginx.conf
 sed -i '/server_tokens/d' $nginxConfig
 sed -i '/client_body_buffer_size/d' $nginxConfig
 sed -i '/client_header_buffer_size/d' $nginxConfig
