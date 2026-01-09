@@ -25,9 +25,6 @@ setConfig() {
         echo "${key} ${value}" >> "$sshConfig"
     fi
 }
-#
-# Permission Check
-envCheck
 
 
 

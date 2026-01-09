@@ -6,9 +6,6 @@
 #
 # Source important environment variables
 source ./vars.sh
-#
-# Verify permissions & Shell type
-envCheck
 
 
 

@@ -8,10 +8,9 @@ apacheHardeningConf="/etc/apache2/conf-enabled/99-security.conf"
 touch "$apacheHardeningConf" # Confirm existence of drop-in configuration file
 #
 # Append a configuration if the configuration doesn't already exist; otherwise skip.
-safeAdd() { grep -qF -- "$1" "$file" || echo "$1" >> "$apacheMainConf"; }
-#
-# Verify permissions & Shell type
-envCheck
+function safeAdd() {
+    grep -qF -- "$1" "$file" || echo "$1" >> "$apacheMainConf"
+}
 
 
 
@@ -25,7 +24,7 @@ echo "
     🚧: Hardening Apache...
     🚧: Cleaning up orphaned indexing commands...
 "
-find /etc/apache2 -type f -name "*.conf" -exec sed -i "s/^\s*IndexIgnore/# IndexIgnore/g" {} +
+find /etc/apache2 -type f -name "*.conf" -exec sed -i~ "s/^\s*IndexIgnore/# IndexIgnore/g" {} +
 find /etc/apache2 -type f -name "*.conf" -exec sed -i "s/^\s*IndexOptions/# IndexOptions/g" {} +
 #
 # Fix the "Options" error in main config
@@ -41,14 +40,11 @@ safeAdd "ServerSignature Off"
 #
 # Standardizes the /var/www/ block to "Options None" and "AllowOverride None"
 echo "🚧: Hardening Directory blocks..."
-sed -i '/<Directory[[:space:]]\+\/var\/www\/>/,/<\/Directory>/{
+sed -i~ '
+    /<Directory[[:space:]]\+\/var\/www\/>/,/<\/Directory>/{
     s/^[[:space:]]*Options.*/\tOptions None/
-    s/^[[:space:]]*AllowOverride.*/\tAllowOverride None/
-}'
-# sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/Options.*/\tOptions None/'
-# sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/AllowOverride.*/\tAllowOverride None/'
-# sed -i '/<Directory \/>/,/<\/Directory>/ s/Options.*/\tOptions None/'
-# sed -i '/<Directory \/>/,/<\/Directory>/ s/AllowOverride.*/\tAllowOverride None/'
+    s/^[[:space:]]*AllowOverride.*/\tAllowOverride None/}
+'
 #
 # Header Configuration
 echo "🚧: Adding Security Headers..."

@@ -15,9 +15,6 @@ set -euo pipefail
 #
 # Make/ensure existence of backup dir
 mkdir -p "$backupDir"
-#
-# Permission & Shell check
-envCheck
 
 
 
@@ -55,7 +52,7 @@ cat "./general-confs/99-hardening.conf" > "$hardeningGlobal"
 echo "🚧: Ensuring nginx.conf includes /etc/nginx/conf.d/*.conf and snippets are used"
 if ! grep -qE 'include\s+/etc/nginx/conf\.d/\*\.conf;' "$nginxConfig"; then
 	# Insert inside the http {} block right after it opens
-	sed -i '0,/http\s*{/s/http\s*{/http {\n\tinclude \/etc\/nginx\/conf.d\/\*\.conf;/' "$nginxConfig"
+	sed -i~ '0,/http\s*{/s/http\s*{/http {\n\tinclude \/etc\/nginx\/conf.d\/\*\.conf;/' "$nginxConfig"
 fi
 #
 # Update the ./general-confs/default file with what is appropriate with your scenario

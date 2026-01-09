@@ -13,7 +13,7 @@ export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 #
 # Special echo wrapper to remove trailing and leading whitespaces/newlines
 function echo() {
-    echo $(echo "$1" | xargs -oI string echo "string")
+    "echo" $("echo" "$1" | xargs -oI string echo "string")
 }
 #
 # Echo 25 newlines opposed to clearing the terminal to allow for scrolling up
@@ -44,33 +44,32 @@ function decommission {
 #
 # Quickly apply SystemD override files for services
 function sysdpatch() {
-    local serviceName="$1"
-    local configFile="./systemd-overrides/$serviceName.conf"
-    local targetDir="/etc/systemd/system/$serviceName.service.d"
+    local service="$(echo $1 | awk -F.service '{ print $1 }')"
+    local overrideFile="./systemd-overrides/$service.conf"
+    local targetDir="/etc/systemd/system/$service.service.d"
     
-    if confirm "Apply $serviceName SystemD overrides"; then
+    if confirm "Apply $service SystemD overrides"; then
         mkdir -p "$targetDir"
-        cp "$configFile" "$targetDir/override.conf"
+        cp "$overrideFile" "$targetDir/override.conf"
         systemctl daemon-reload
-        systemctl restart "$serviceName"
-        echo "✅: $serviceName overrides applied & service restarted"
+        systemctl restart "$service"
+        echo "✅: $service overrides applied & service restarted"
     fi
 }
 #
 # Check for root permissions, if the script is running in a Bash shell and if the system daemon is SystemD
 function envCheck() {
-    if [[ "$EUID" -ne 0 ]]; then
-        echo "
-            ❌: Must run as root. Use the command below:
-            sudo bash $0"
-        exit 1
-    fi
     if [[ -z "$BASH_VERSION" ]]; then
         echo "❌: Shell must be Bash."
+        exit 1
+    elif [[ "$EUID" -ne 0 ]]; then
+        echo "
+            ❌: Must run as root. Use the command below:
+            sudo bash $0
+        "
         exit 2
-    fi
-    if ! [[ $(ps -p 1 -o comm=) == "systemd" ]]; then
-        echo "❌: Woah there, this script is only compatible with SystemD!"
+    elif ! [[ $(ps -p 1 -o comm=) == "systemd" ]]; then
+        echo "❌: System is not using SystemD which is the only system daemon supported by this script."
         exit 3
     fi
     echo "
@@ -79,8 +78,9 @@ function envCheck() {
         ✅: Running system with SystemD as the system daemon
     "
 }
+envCheck
 #
-# Force reinstall something if it already is installed with new configurations or to newly install; both without installing recommended packages
+# Force-reinstall/install "$@", preffering maintainer configurations over local configurations
 function secInstall() {
     apt-get update
     apt-get --no-install-recommends install -f -y --reinstall -o Dpkg::Options::="--force-confnew" $@;

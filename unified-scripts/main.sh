@@ -13,9 +13,6 @@
 #
 # Source important environment variables
 source ./vars.sh
-#
-# Verify permissions & Shell type
-envCheck
 
 
 
@@ -314,7 +311,7 @@ for service in $services; do
 	if confirm "Do you want to remove the ($service) service?"; then
 		# Uninstall the package behind the service, disable and mask if there is no package behind the service.
 		apt-get remove --purge $(dpkg -S $(systemctl show -p FragmentPath --value "$service")) | cut -d: -f1
-		if [[ $? != 0 ]]; then
+		if [[ 0 -ne "$?" ]]; then
 			echo "ℹ️: No associated APT package found; defaulting to disabling & masking the service."
 			decommission "$service" &&\
 			echo "✅: Disabled & masked ($service)."
@@ -326,12 +323,22 @@ for service in $services; do
 		# Skip service hardening if service has been uninstalled/disabled
 		continue
 	fi
+	#
+	# If ($service) is not removed/disabled, run some small patches on it.
 	case "$service" in
-		# Regenerate SSH keys
-		ssh*) ssh-keygen -A && ssh-keygen -f /root/.ssh/known_hosts -R localhost;;
-		mysql*) sysdpatch mysql;;
-		mariadb*) sysdpatch mariadb;;
-		postgresql*) sysdpatch postgresql;;
+		ssh*)
+			# Regenerate SSH keys
+			ssh-keygen -A && ssh-keygen -f /root/.ssh/known_hosts -R localhost
+		;;
+		mysql*)
+			sysdpatch mysql
+		;;
+		mariadb*)
+			sysdpatch mariadb
+		;;
+		postgresql*)
+			sysdpatch postgresql
+		;;
 		#
 		# Apply custom security configurations to apache2
 		apache2)
