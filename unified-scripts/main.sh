@@ -74,8 +74,9 @@ if confirm "
 		touch $fullFilePath && echo "✅: Created empty ($fullFilePath)"
 	done
 	#
-	flatpak update -y && echo "✅: Updated flatpaks" # Update flatpaks
-	snap refresh -y && echo "✅: Updated snaps" # Update snap packages
+	# Update flatpaks and snap packages respectively
+	flatpak update -y && echo "✅: Updated flatpaks"
+	snap refresh -y && echo "✅: Updated snaps"
 fi
 #
 # Disable/Mask Insecure Services (Non-UFW)
@@ -118,12 +119,14 @@ if confirm "
 		Apply hardened kernel configurations via sysctl
 	"; then
 	# Stage Configurations
-	echo "🚧: Staging configurations to $sysctlConfig"
-	cp "./general-confs/kernel.conf" "$sysctlConfig" && echo "✅: Staged settings to $sysctlConfig"
+	echo "🚧: Staging configurations to /etc/sysctl.d/99-security.conf"
+	install -m 0644 -o root -g root -D ./general-confs/kernel.conf /etc/sysctl.d/99-security.conf &&\
+	echo "✅: Staged settings to /etc/sysctl.d/99-security.conf"
 	#
 	# Apply Configurations
 	echo "🚧: Applying kernel parameters..."
-	sysctl -p "$sysctlConfig" && sysctl --system && echo "✅: System kernel parameters updated successfully."
+	sysctl -p /etc/sysctl.d/99-security.conf && sysctl --system &&\
+	echo "✅: System kernel parameters updated successfully."
 fi
 
 
@@ -219,15 +222,13 @@ if confirm "
 	"; then
 	# Install pwquality policy
 	clear
-	cp -p /etc/security/pwquality.conf /etc/security/pwquality.conf~ &&\
-	install -m 0644 ./general-confs/pwquality.conf /etc/security/pwquality.conf
-	echo "✅: Backed up the original configuration to its \"~\" counterpart at (/etc/security/pwquality.conf~)"
+	install -m 0644 -o root -g root -D ./general-confs/pwquality.conf /etc/security/pwquality.conf
 	#
 	# Backup and replace any existing password quality configuration and install ours
 	if stat /usr/share/pam-configs/pwquality; then
 		mv /usr/share/pam-configs/pwquality{,.disabled}
 	fi
-	install -m 0644 ./general-confs/pwquality /usr/share/pam-configs/pwquality
+	install -m 0644 -o root -g root -D ./general-confs/pwquality /usr/share/pam-configs/pwquality
 	#
 	# Reject login requests for users with no password
 	sed -i~ "s/\s*nullok//g" /usr/share/pam-configs/unix &&\
@@ -236,15 +237,6 @@ if confirm "
 		✅: Removed all nullok lines from (/usr/share/pam-configs/unix)
 	"
 	#
-	# Enforce standard strong password hashing algorithm
-	if grep -Eq '^[[:space:]]*#?[[:space:]]*ENCRYPT_METHOD' /etc/login.defs; then
-		# Replace any currently defined hashing method with SHA512
-		sed -i 's/^[[:space:]]*#\?[[:space:]]*ENCRYPT_METHOD.*/ENCRYPT_METHOD SHA512/' /etc/login.defs
-	else
-		# ...otherwise, append.
-		echo "ENCRYPT_METHOD SHA512" >> /etc/login.defs
-	fi
-	#
 	# Enforce Password Age Policies (Applies exclusively to non-system users (UID >= 1000))
 	for user in $(getent passwd | awk -F: '$3 >= 1000 { print $1 }'); do 
 		if [[ "$user" == "$(logname)" ]]; then continue; fi # Skip user if user is the user running the script
@@ -252,25 +244,26 @@ if confirm "
 	done
 	#
 	# Apply global defaults via login.defs
-	if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_MAX_DAYS' /etc/login.defs; then
-		sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_MAX_DAYS.*/PASS_MAX_DAYS   90/' /etc/login.defs
-	else
-		echo "PASS_MAX_DAYS   90" >> /etc/login.defs
-	fi
-	if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_MIN_DAYS' /etc/login.defs; then
-		sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_MIN_DAYS.*/PASS_MIN_DAYS   7/' /etc/login.defs
-	else
-		echo "PASS_MIN_DAYS   7" >> /etc/login.defs
-	fi
-	if grep -Eq '^[[:space:]]*#?[[:space:]]*PASS_WARN_AGE' /etc/login.defs; then
-		sed -i 's/^[[:space:]]*#\?[[:space:]]*PASS_WARN_AGE.*/PASS_WARN_AGE   14/' /etc/login.defs
-	else
-		echo "PASS_WARN_AGE   14" >> /etc/login.defs
-	fi
-	echo "✅: Enforced password aging policies (users + login.defs defaults)"
+	for entry in "${pwAgeConnfigs[@]}"; do
+		key=$(echo $entry | cut -d' ' -f1)
+		value=$(echo $entry | cut -d' ' -f2)
+
+		if grep -Eq "^\s*#?\s*$key" /etc/login.defs; then
+			sed -Ei "s/^\s*#?\s*$key.*/$key   $value/" /etc/login.defs
+		else
+			echo "$key   $value" >> /etc/login.defs
+		fi
+	done
+	echo "
+		✅: Enforced password aging policies for existing and new users
+		✅: Ensured secure hashing algorith for password hashing
+	"
 	#
 	# Move any password hashes from the passwd file to the shadow file to protect password hashes
 	pwconv
+	#
+	# Check users with duplicate usernames and ask if they should be removed
+	pwck -r
 	#
 	# Update PAM configurations
 	pam-auth-update --force --package
@@ -286,8 +279,8 @@ fi
 # Default Rules
 echo "
 	Help Pages:
-	Firewall - https://help.ubuntu.com/community/UFW
-	SystemD unit overrides - https://serverfault.com/questions/840999
+	https://help.ubuntu.com/community/UFW
+	https://serverfault.com/questions/840999
 
 	Next up: Firewall (UFW) & Service Configuration
 " && pause
@@ -322,7 +315,7 @@ for service in $services; do
 		apache2)
 			sysdpatch "apache2"
 			mkdir /etc/apache2/conf-enabled
-			cp ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
+			install -m 0644 -o root -g root -D ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
 		;;
 	esac
 done
@@ -352,7 +345,6 @@ find / -xdev \( -nouser -o -nogroup \) -exec chown -h root:root {} +
 find / -xdev -xtype l -exec rm {} +
 #
 # Password file permission remediation
-echo "🚧: Verifying critical file permissions"
 chown root:root /etc/passwd /etc/sudoers
 chown root:shadow /etc/shadow /etc/gshadow
 chmod 640 /etc/shadow /etc/gshadow
@@ -376,15 +368,15 @@ if confirm "
 		Enable account lockout policies via faillock
 	"; then
 	echo "🚧: Enabling account lockout policies"
-	cp ./general-confs/faillock /usr/share/pam-configs/faillock
-	cp ./general-confs/faillock_reset /usr/share/pam-configs/faillock_reset
-	cp ./general-confs/faillock_notify /usr/share/pam-configs/faillock_notify
+	install -m 0644 -o root -g root -D ./general-confs/faillock /usr/share/pam-configs/faillock
+	install -m 0644 -o root -g root -D ./general-confs/faillock_reset /usr/share/pam-configs/faillock_reset
+	install -m 0644 -o root -g root -D ./general-confs/faillock_notify /usr/share/pam-configs/faillock_notify
 	pam-auth-update --package
 	# Disable guest log on with lightdm
-	sed -i "s/^# allow-guest.*/allow-guest=false/" /etc/lightdm/lightdm.conf 2>/dev/null
+	sed -Ei "s/^# allow-guest.*/allow-guest=false/" /etc/lightdm/lightdm.conf
 	#
 	# Disable automatic log on with lightdm
-	sed -i "s/^# AutomaticLogin.*/AutomaticLogin=false/" /etc/lightdm/lightdm.conf 2>/dev/null
+	sed -Ei "s/^# AutomaticLogin.*/AutomaticLogin=false/" /etc/lightdm/lightdm.conf
 fi
 
 
