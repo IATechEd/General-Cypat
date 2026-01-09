@@ -5,15 +5,18 @@ export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 # Helper functions
 # Special echo wrapper to remove trailing and leading whitespaces/newlines
 function echo() {
-    printf "%b" "$*"\
-    | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'\
-    | sed -e '/./,$!d'\
-    | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}'
+    printf "%b" "$*" |\
+    sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' |\
+    sed -e '/./,$!d' |\
+    sed -e :a -e '/^\n*$/{$d;N;ba' -e '}'
+
     printf "\n"
 }
 #
 # Echo a bunch of newlines instead of clearly the terminal to allow for scrolling if the user so desires
-function clear() { command echo -e "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"; }
+function clear() {
+    command echo -e "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+}
 #
 # Prompt the user with a yes/no question
 echo "ℹ️: Answer questions with \"y\" or \"n\"."
@@ -31,7 +34,9 @@ function confirm() {
 }
 #
 # Pause the execution of the script
-function pause() { read -rp "Press [ENTER] to continue."; }
+function pause() {
+    read -rp "Press [ENTER] to continue."
+}
 # 
 # Quick service decomissioning
 function decommission {

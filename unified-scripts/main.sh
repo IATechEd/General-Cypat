@@ -163,7 +163,9 @@ if confirm "Configure user & authentication management"; then
         # Delete unauthorized users
         if [[ "$found" == false ]]; then
             echo "🚧: Deleting unauthorized user ($user)"
-            userdel -r "$user" && echo "✅: Deleted unauthorized user ($user)"
+            userdel -r "$user" &&\
+			echo "✅: Deleted unauthorized user ($user)"
+
             continue
         fi
 		#
@@ -177,7 +179,8 @@ if confirm "Configure user & authentication management"; then
         if [[ "$isAdmin" == false ]]; then
             echo "🚧: Removing administrator groups from ($user)"
             for group in "${adminGroups[@]}"; do
-                gpasswd -d "$user" "$group" && echo "✅: Removed group ($group) from non-admin user ($user)"
+                gpasswd -d "$user" "$group" &&\
+				echo "✅: Removed group ($group) from non-admin user ($user)"
             done
         fi
     done
@@ -186,7 +189,8 @@ if confirm "Configure user & authentication management"; then
     clear
     if confirm "Delete crontabs for all users (to remove persistent backdoors)"; then
         for user in $(getent passwd | cut -d: -f1); do
-            crontab -ru "$user" 2>/dev/null && echo "✅: Removed crontab for user ($user)"
+            crontab -ru "$user" 2>/dev/null &&\
+			echo "✅: Removed crontab for user ($user)"
         done
     fi
 	#
@@ -194,7 +198,9 @@ if confirm "Configure user & authentication management"; then
     clear
     for rootAccount in $(getent passwd | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
         if ! confirm "Should ($rootAccount) have UID 0 (aka root privileges)?"; then
-            usermod -u "$tempID" "$rootAccount" && echo "✅: Demoted user ($rootAccount) from UID 0 to UID $tempID."
+            usermod -u "$tempID" "$rootAccount" &&\
+			echo "✅: Demoted user ($rootAccount) from UID 0 to UID $tempID."
+
             (( tempID-- ))
         fi
     done
@@ -202,7 +208,9 @@ if confirm "Configure user & authentication management"; then
 	# Demote groups with GID 0 that aren't named root
 	clear
 	for rootGroup in $(getent groups | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
-		groupmod -g "$tempID" "$rootGroup"
+		groupmod -g "$tempID" "$rootGroup" &&\
+		echo "✅: Demoted group ($rootGroup) from UID 0 to UID $tempID."
+
 		(( tempID-- ))
 	done
 fi
@@ -239,8 +247,12 @@ if confirm "
 	#
 	# Enforce Password Age Policies (Applies exclusively to non-system users (UID >= 1000))
 	for user in $(getent passwd | awk -F: '$3 >= 1000 { print $1 }'); do 
-		if [[ "$user" == "$(logname)" ]]; then continue; fi # Skip user if user is the user running the script
-		chage -m 7 -M 90 -W 14 "$user" && echo "✅: Changed age restrictions for password for user $(user)"
+		# Skip user if user is the user running the script
+		[[ "$user" == "$(logname)" ]] && continue
+		#
+		# Apply the password age restrictions to the user
+		chage -m 7 -M 90 -W 14 "$user" &&\
+		echo "✅: Changed age restrictions for password for user $(user)"
 	done
 	#
 	# Apply global defaults via login.defs
