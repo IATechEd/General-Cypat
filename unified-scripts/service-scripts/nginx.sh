@@ -62,6 +62,15 @@ fi
 echo "🚧: Replacing default site with secure defaults..."
 cat ./general-confs/default > /etc/nginx/sites-available/default
 
+sed -i '/server_tokens/d' $nginxConfig
+sed -i '/client_body_buffer_size/d' $nginxConfig
+sed -i '/client_header_buffer_size/d' $nginxConfig
+sed -i '/client_max_body_size/d' $nginxConfig
+sed -i '/large_client_header_buffers/d' $nginxConfig
+sed -i '/ssl_protocols/d' $nginxConfig
+sed -i '/ssl_prefer_server_ciphers/d' $nginxConfig
+sed -i '/ssl_session_cache/d' $nginxConfig
+
 
 
 
