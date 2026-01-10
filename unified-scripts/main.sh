@@ -67,7 +67,7 @@ if confirm "
 	systemctl restart auditd # Start auditd logging
 	#
 	# Create empty/default configuration files for binaries
-	for fullFilePath in $placeholderConfigFiles; do
+	for fullFilePath in "${placeholderConfigFiles[@]}"; do
 		touch "$fullFilePath" && echo "✅: Created empty ($fullFilePath)."
 	done
 	#

@@ -66,7 +66,7 @@ function envCheck() {
             sudo bash $0
         "
         exit 2
-    elif ! [ $(ps -p 1 -o comm=) == "systemd" ]; then
+    elif ! [ "$(ps -p 1 -o comm=)" == "systemd" ]; then
         echo "❌: System is not using SystemD which is the only system daemon supported by this script."
         exit 3
     fi
