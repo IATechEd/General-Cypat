@@ -31,7 +31,7 @@ setConfig() {
 
 
 #
-# SSH setup & Integrity Verification
+# SSH Setup/Integrity Verification
 #
 # Install and/or reinstall SSH
 echo "🚧: Install/reinstalling SSH..."
