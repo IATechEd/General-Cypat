@@ -1,3 +1,4 @@
+#!/bin/bash
 #
 # Environment Setup & Logging
 #

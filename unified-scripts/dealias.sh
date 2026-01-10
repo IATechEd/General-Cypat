@@ -1,8 +1,9 @@
+#!/bin/bash
 # 
 # Operation Integrity
 #
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-"unset" whiptail debconf dpkg groupmod printf ps clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if fi continue then elif function while do done ssh-keygen pam-auth-update install
+"unset" whiptail debconf dpkg groupmod printf ps clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if "fi" continue "then" elif function while "do" "done" ssh-keygen pam-auth-update install
 
 
 
@@ -13,12 +14,12 @@ export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 #
 # Special echo wrapper to remove trailing and leading whitespaces/newlines
 function echo() {
-    "echo" $("echo" "$1" | xargs -oI string echo "string")
+    command echo "$("echo" "$1" | xargs -oI string echo "string")"
 }
 #
 # Echo 25 newlines opposed to clearing the terminal to allow for scrolling up
 function clear() {
-    "echo" "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+    printf "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
 }
 #
 # Prompt the user with a yes/no question
@@ -34,9 +35,6 @@ function pause() {
 # Quick service decomissioning
 function decommission {
     # Disable, stop and mask the service immediately
-    local serviceName="$1"
-    echo "🚧: Disabling and masking ($1)..."
-
     systemctl disable --now "$1" &&\
     systemctl mask "$1" &&\
     echo "✅: $1 disabled and masked."
@@ -44,7 +42,7 @@ function decommission {
 #
 # Quickly apply SystemD override files for services
 function sysdpatch() {
-    local service="$(echo $1 | awk -F.service '{ print $1 }')"
+    local service="${1%.service}"
     local overrideFile="./systemd-overrides/$service.conf"
     local targetDir="/etc/systemd/system/$service.service.d"
     
@@ -83,7 +81,7 @@ envCheck
 # Force-reinstall/install "$@", preffering maintainer configurations over local configurations
 function secInstall() {
     apt-get update
-    apt-get --no-install-recommends install -f -y --reinstall -o Dpkg::Options::="--force-confnew" $@;
+    apt-get --no-install-recommends install -f -y --reinstall -o Dpkg::Options::="--force-confnew" "$@";
 }
 
 

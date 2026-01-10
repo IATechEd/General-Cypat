@@ -1,3 +1,4 @@
+#!/bin/bash
 #
 # Environment Setup & Logging
 #
@@ -40,7 +41,7 @@ grep -r "pam_exec.so" /etc/pam.d/ | tee "$logDir/possible-pam-hooks.txt"
 find /home -xdev -type f -exec file --mime-type {} + | grep -iE 'audio/|video/' | tee "$logDir/media-files.txt"
 #
 # Scans files for keywords indicative of exfiltration or malicious intent
-find / -xdev -type f 2>/dev/null | xargs file | grep "\bscript\b" | cut -d: -f1 | xargs grep -lE "$flaggedRegex" >> "$logDir/suspect-scripts.txt"
+find / -xdev -type f -print0 2>/dev/null | xargs -0 file | grep "\bscript\b" | cut -d: -f1 | xargs grep -lE "$flaggedRegex" >> "$logDir/suspect-scripts.txt"
 #
 # Lynis System Audit
 lynis audit system | tee "$logDir/lynis-audit.txt"

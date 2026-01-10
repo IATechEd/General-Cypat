@@ -9,7 +9,7 @@ touch "$apacheHardeningConf" # Confirm existence of drop-in configuration file
 #
 # Append a configuration if the configuration doesn't already exist; otherwise skip.
 function safeAdd() {
-    grep -qF -- "$1" "$file" || echo "$1" >> "$apacheMainConf"
+    grep -qF -- "$1" "$apacheMainConf" || echo "$1" >> "$apacheMainConf"
 }
 
 
@@ -89,7 +89,7 @@ fi
 echo "ℹ️: Space-seperated inputs required (i.e. 80 8080 4320)"
 read -rp "What port(s) does your webserver use? (Enter nothing for defaults): " ports
 for port in $ports; do
-    if [[ $port =~ $numRegex ]]; then
+    if [[ $port =~ ^[0-9]+$ ]]; then
         ufw allow in "$port"/tcp && echo "✅: Exempting port ($port/tcp)"
     else
         echo "❌: Erroneous input (at \"$port\") so exempting default web server port (80/tcp)."

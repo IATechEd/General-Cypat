@@ -53,7 +53,7 @@ if confirm "
 		https://docs.flatpak.org/en/latest/introduction.html
 		https://en.wikipedia.org/wiki/Snap_(software)
 
-		Reinstall/install $pkgs and update all native binaries, flatpaks and snaps
+		Reinstall/install ${pkgs[*]} and update all native binaries, flatpaks and snaps
 	"; then
 	echo "
 		Next up: Package Repair & Cleanup
@@ -63,12 +63,12 @@ if confirm "
 	rm -rf /etc/ssh /etc/ufw /etc/rsyslog.d /etc/rsyslog.conf # Remove old configurations
 	apt-get update && apt-get full-upgrade --no-install-recommends -y # Update packages
 	dpkg-reconfigure --priority=low unattended-upgrades # Enable unattended upgrades
-	secInstall $pkgs # Force a reinstall of specified binaries, prioritizing new configurations
+	secInstall "${pkgs[@]}" # Force a reinstall of specified binaries, prioritizing new configurations
 	systemctl restart auditd # Start auditd logging
 	#
 	# Create empty/default configuration files for binaries
 	for fullFilePath in $placeholderConfigFiles; do
-		touch $fullFilePath && echo "✅: Created empty ($fullFilePath)."
+		touch "$fullFilePath" && echo "✅: Created empty ($fullFilePath)."
 	done
 	#
 	# Update flatpaks and snap packages respectively
@@ -78,7 +78,7 @@ fi
 #
 # Uninstall hacking packages
 if confirm "Remove \"hacker tools\" from the system (i.e. johntheripper, aircrack-ng, etc.)"; then 
-	dpkg --purge --force-depends $crackerPkgs
+	dpkg --purge --force-depends "${reconPkgs[@]}"
 	apt-get autoremove
 fi
 #
@@ -237,9 +237,9 @@ if confirm "
 	done
 	#
 	# Apply global defaults via login.defs
-	for entry in "${pwAgeConnfigs[@]}"; do
-		key=$(echo $entry | cut -d' ' -f1)
-		value=$(echo $entry | cut -d' ' -f2)
+	for entry in "${loginDefConfigs[@]}"; do
+		key=$(echo "$entry" | cut -d" " -f1)
+		value=$(echo "$entry" | cut -d" " -f2)
 
 		if grep -Eq "^\s*#?\s*$key" /etc/login.defs; then
 			sed -Ei "s/^\s*#?\s*$key.*/$key   $value/" /etc/login.defs
@@ -296,22 +296,21 @@ echo "
 " && pause
 #
 # Disable/Mask Insecure Services
-echo "🚧: Disabling insecure services ($insecureServices)"
-for service in $insecureServices; do
-	decommission $service &&\
-	echo ""
+echo "🚧: Disabling insecure services (${insecureServices[*]})"
+for service in "${insecureServices[@]}"; do
+	decommission "$service" &&\
+	echo "✅: Disabled and masked ($service)."
 done
 #
 # Uninstall insecure packages
 if confirm "Remove insecure/legacy packages (e.g., telnetd, snmp, finger)"; then
-	apt-get purge -y $insecPkgs 2>/dev/null
+	apt-get purge -y "${insecPkgs[@]}" 2>/dev/null
 	apt-get autoremove
 fi
 for service in $services; do
 	if confirm "Do you want to remove the ($service) service?"; then
 		# Uninstall the package behind the service, disable and mask if there is no package behind the service.
-		apt-get remove --purge $(dpkg -S $(systemctl show -p FragmentPath --value "$service")) | cut -d: -f1
-		if [[ 0 -ne "$?" ]]; then
+		if ! apt-get remove --purge "$(dpkg -S "$(systemctl show -p FragmentPath --value "$service")")" | cut -d: -f1; then
 			echo "ℹ️: No associated APT package found; defaulting to disabling & masking the service."
 			decommission "$service" &&\
 			echo "✅: Disabled & masked ($service)."

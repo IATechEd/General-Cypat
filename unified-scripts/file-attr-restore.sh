@@ -1,3 +1,4 @@
+#!/bin/bash
 #
 # Environment Setup & Logging
 #
@@ -12,12 +13,12 @@ source ./vars.sh
 
 
 if [[ -s ./logs/immutable-files.txt ]]; then
-    for file in $(cat "./logs/immutable-files.txt"); do
-        chattr +i "$file" && echo "✅: Restored immutable for ($file)"
+    cat ./logs/immutable-files.txt | while IFS= read -r filePath; do
+        chattr +i "$filePath" && echo "✅: Restored immutable for ($filePath)"
     done
 fi
 if [[ -s ./logs/append-only-files.txt ]]; then
-    for file in $(cat "./logs/append-only-files.txt"); do
-        chattr +a "$file" && echo "✅: Restored append-only for ($file)"
+    cat ./logs/append-only-files.txt | while IFS= read -r filePath; do
+        chattr +a "$filePath" && echo "✅: Restored append-only for ($filePath)"
     done
 fi

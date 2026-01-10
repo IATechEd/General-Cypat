@@ -34,9 +34,7 @@ systemctl stop nginx
 # Backup existing Nginx configurations
 echo "🚧: Backing up current Nginx configurations"
 cp -p "$nginxConfig" "$backupDir/nginx.conf"
-if [[ -f "$defaultWebsite" ]]; then
-	cp -p "$defaultWebsite" "$backupDir/default"
-fi
+[ -f "$defaultWebsite" ] && cp -p "$defaultWebsite" "$backupDir/default"
 echo "ℹ️: Configuration backups are saved under ($backupDir)."
 #
 # Add Secure Headers to out-going requests
@@ -51,8 +49,8 @@ cat "./general-confs/99-hardening.conf" > "$hardeningGlobal"
 # Ensures it contains the conf.d include
 echo "🚧: Ensuring nginx.conf includes /etc/nginx/conf.d/*.conf and snippets are used"
 if ! grep -qE 'include\s+/etc/nginx/conf\.d/\*\.conf;' "$nginxConfig"; then
-	# Insert inside the http {} block right after it opens
-	sed -i~ '0,/http\s*{/s/http\s*{/http {\n\tinclude \/etc\/nginx\/conf.d\/\*\.conf;/' "$nginxConfig"
+    # Insert inside the http {} block right after it opens
+    sed -i~ '0,/http\s*{/s/http\s*{/http {\n\tinclude \/etc\/nginx\/conf.d\/\*\.conf;/' "$nginxConfig"
 fi
 #
 # Update the ./general-confs/default file with what is appropriate with your scenario
@@ -78,18 +76,18 @@ sed -i '/ssl_session_cache/d' $nginxConfig
 #
 echo "🚧: Testing Nginx configuration"
 if nginx -t; then
-	echo "✅: Nginx config is OK."
-	systemctl restart nginx
+    echo "✅: Nginx config is OK."
+    systemctl restart nginx
 else
-	echo -e "
+    echo -e "
 		❌: Nginx config test failed.
 		🚧: Reverting to backups...
 	"
-	cp -p "$backupDir/nginx.conf" "$nginxConfig"
-	if [[ -f "$backupDir/default" ]]; then
-		cp -p "$backupDir/default" "$defaultWebsite"
-	fi
-	exit 1
+    cp -p "$backupDir/nginx.conf" "$nginxConfig"
+    if [[ -f "$backupDir/default" ]]; then
+        cp -p "$backupDir/default" "$defaultWebsite"
+    fi
+    exit 1
 fi
 
 
@@ -103,11 +101,11 @@ fi
 echo "🚧: Adding UFW exception for default HTTP port"
 read -rp "What port(s) does your webserver use? (Type nothing for default to 80): " ports
 if [[ -n "${ports:-}" ]]; then
-	for port in $ports; do
-	    ufw allow in $port/tcp
-	done
+    for port in $ports; do
+        ufw allow in "$port/tcp"
+    done
 else
-	ufw allow in 80/tcp
+    ufw allow in 80/tcp
 fi
 
 

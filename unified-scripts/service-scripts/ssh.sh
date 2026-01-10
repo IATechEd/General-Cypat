@@ -7,6 +7,7 @@ set -euo pipefail
 #
 # Variables and helper functions
 "source" ../dealias.sh
+source ../vars.sh
 sshConfig="/etc/ssh/sshd_config"
 backupConfig="/etc/ssh/sshd_config~"
 #
@@ -48,7 +49,7 @@ systemctl enable --now sshd ssh
 #
 # SSH Hardening
 #
-# Authentication (PASSWORD-BASED, NO KEYS)
+# Authentication (no keys, all password)
 echo "🚧: Applying SSH setting configurations"
 setConfig "PermitRootLogin" "no"
 setConfig "PasswordAuthentication" "yes"
@@ -114,7 +115,7 @@ fi
 # UFW Exemption
 #
 read -rp "What's the SSH port for this machine? (Enter nothing for default): " port
-if [[ $port =~ $numRegex ]]; then
+if [[ $port =~ ^[0-9]+$ ]]; then
     ufw allow in "$port"/tcp && echo "✅: Exempted port ($port/tcp)"
 else
     echo "❌: No valid port number provided, exempting default SSH port (20/tcp)"
