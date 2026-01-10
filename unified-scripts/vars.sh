@@ -159,7 +159,7 @@ sysctlConf="/etc/sysctl.d/99-security.conf"
 allUsers=$(getent passwd | awk -F: '{ print $1 }')
 #
 # All services on the system
-services=$(TERM=dumb systemctl list-unit-files --type=service --state=enabled --no-legend --plain | awk -F" " '{ print $1 }')
+services=("$(TERM=dumb systemctl list-unit-files --type=service --state=enabled --no-legend --plain | awk -F" " '{ print $1 }')")
 #
 # A summary provided to the user at the end of the runtime of the script informing them of where to look for more info
 exitSummary="

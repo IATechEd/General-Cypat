@@ -26,6 +26,19 @@ function clear() {
 function confirm() {
     xargs -oI str whiptail --title "Confirmation" --yesno "str?" 0 0
 }
+# Prompt the user to select things out of an abitrary checklist
+function checklist() {
+    # Parse the args into a whiptail checklist format
+    local title="$1"
+    local items="$2"
+    whiptailArgs=()
+    for item in "${items[@]}"; do
+        whiptailArgs+=("$item" "" "off")
+    done
+    #
+    # Return the results of the checklist prompt
+    whiptail --separate-output --checklist "$title" 0 0 0 "${whiptailArgs[@]}" 3>&1 1>&2 2>&3
+}
 #
 # Pause the execution of the script
 function pause() {

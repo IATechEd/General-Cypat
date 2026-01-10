@@ -145,7 +145,6 @@ if confirm "Configure user & authentication management"; then
 		#
         # Delete unauthorized users
         if [ "$found" == false ]; then
-            echo "🚧: Deleting unauthorized user ($user)"
             userdel -r "$user" &&\
 			echo "✅: Deleted unauthorized user ($user)"
 
@@ -295,7 +294,7 @@ echo "
 	Next up - Service Management
 " && pause
 #
-# Disable/Mask Insecure Services
+# Disable/mask insecure services
 echo "🚧: Disabling insecure services (${insecureServices[*]})"
 for service in "${insecureServices[@]}"; do
 	decommission "$service" &&\
@@ -304,48 +303,50 @@ done
 #
 # Uninstall insecure packages
 if confirm "Remove insecure/legacy packages (e.g., telnetd, snmp, finger)"; then
-	apt-get purge -y "${insecPkgs[@]}" 2>/dev/null
+	apt-get remove --purge -y "${insecPkgs[@]}" 2>/dev/null
 	apt-get autoremove
 fi
-for service in $services; do
-	if confirm "Do you want to remove the ($service) service?"; then
-		# Uninstall the package behind the service, disable and mask if there is no package behind the service.
-		if ! apt-get remove --purge "$(dpkg -S "$(systemctl show -p FragmentPath --value "$service")")" | cut -d: -f1; then
-			echo "ℹ️: No associated APT package found; defaulting to disabling & masking the service."
-			decommission "$service" &&\
-			echo "✅: Disabled & masked ($service)."
-		fi
-		#
-		# Remove leftover dependencies
-		apt-get autoremove --purge
-		#
-		# Skip service hardening if service has been uninstalled/disabled
-		continue
-	fi
+#
+# Audit SystemD service units
+# Ask for services which are to be removed
+removedServices=$(checklist "Choose services to REMOVE" "${services[@]}")
+for service in "${services[@]}"; do
+	# Mark any service that was selected to be removed, to be removed.
+	isDel=
+    for keptService in $removedServices; do
+        [ "$service" == "$keptService" ] && isDel=true && break
+    done
 	#
-	# If ($service) is not removed/disabled, run some small patches on it.
-	case "$service" in
-		ssh*)
-			# Regenerate SSH keys
-			ssh-keygen -A && ssh-keygen -f /root/.ssh/known_hosts -R localhost
-		;;
-		mysql*)
-			sysdpatch mysql
-		;;
-		mariadb*)
-			sysdpatch mariadb
-		;;
-		postgresql*)
-			sysdpatch postgresql
-		;;
-		#
-		# Apply custom security configurations to apache2
-		apache2)
-			sysdpatch "apache2"
-			mkdir /etc/apache2/conf-enabled
-			install -m 0644 -o root -g root -D ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
-		;;
-	esac
+	# If service was marked to be removed, uninstall if possible; if not, fallback to disable and masking.
+    if [ "$isDel" = "true" ]; then
+        unitFilePath=$(systemctl show -p FragmentPath --value "$service")
+        servicePkg=$(dpkg -S "$unitFilePath" | cut -d: -f1)
+        apt-get remove --purge -y "$servicePkg" || decommission "$service"
+    else
+		# If not removed/disabled, run some small patches on it if patches for service exists.
+		case "$service" in
+			ssh*)
+				# Regenerate SSH keys
+				ssh-keygen -A && ssh-keygen -f /root/.ssh/known_hosts -R localhost
+			;;
+			mysql*)
+				sysdpatch mysql
+			;;
+			mariadb*)
+				sysdpatch mariadb
+			;;
+			postgresql*)
+				sysdpatch postgresql
+			;;
+			#
+			# Apply custom security configurations to apache2
+			apache2)
+				sysdpatch "apache2"
+				mkdir /etc/apache2/conf-enabled
+				install -m 0644 -o root -g root -D ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
+			;;
+		esac
+	fi
 done
 #
 # Apply SystemD drop-ins for misc. services
