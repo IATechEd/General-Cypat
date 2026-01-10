@@ -57,16 +57,16 @@ function sysdpatch() {
 #
 # Check for root permissions, if the script is running in a Bash shell and if the system daemon is SystemD
 function envCheck() {
-    if [[ -z "$BASH_VERSION" ]]; then
+    if [ -z "$BASH_VERSION" ]; then
         echo "❌: Shell must be Bash."
         exit 1
-    elif [[ "$EUID" -ne 0 ]]; then
+    elif [ "$EUID" -ne 0 ]; then
         echo "
             ❌: Must run as root. Use the command below:
             sudo bash $0
         "
         exit 2
-    elif ! [[ $(ps -p 1 -o comm=) == "systemd" ]]; then
+    elif ! [ $(ps -p 1 -o comm=) == "systemd" ]; then
         echo "❌: System is not using SystemD which is the only system daemon supported by this script."
         exit 3
     fi

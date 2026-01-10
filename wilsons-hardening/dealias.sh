@@ -105,7 +105,7 @@ function decommission {
     # Mask the service to prevent manual or dependency-based restarts
     systemctl mask "$service_name" 2>/dev/null
 
-    if [[ -n "$ufw_port" ]]; then
+    if [ -n "$ufw_port" ]; then
         case "$ufw_action" in
             in)
                 ufw deny in "$ufw_port"

@@ -44,7 +44,7 @@ secInstall vsftpd openssl
 #
 # Harden VSFTPD
 #
-if [[ ! -f "$certFile" ]]; then
+if ! [ -f "$certFile" ]; then
     echo "🚧: Generating TLS certificate"
     openssl req -x509 -nodes -days 365 -newkey rsa:4096 -keyout "$certFile" -out "$certFile" -subj "/CN=FTP Server"
     chmod 600 "$certFile"

@@ -3,7 +3,7 @@
 # Variables
 #
 # Change working directory to the source of the script
-[[ "$(dirname "${BASH_SOURCE[0]}")" != "." ]] && cd "$(dirname "${BASH_SOURCE[0]}")" || exit 5
+[ "$(dirname "${BASH_SOURCE[0]}")" != "." ] && cd "$(dirname "${BASH_SOURCE[0]}")" || exit 5
 #
 # Make a pipeline's exit code the exit code of the last failed command of the pipelines
 set -o pipefail

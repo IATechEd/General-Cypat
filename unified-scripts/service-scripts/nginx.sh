@@ -84,7 +84,7 @@ else
 		🚧: Reverting to backups...
 	"
     cp -p "$backupDir/nginx.conf" "$nginxConfig"
-    if [[ -f "$backupDir/default" ]]; then
+    if [ -f "$backupDir/default" ]; then
         cp -p "$backupDir/default" "$defaultWebsite"
     fi
     exit 1
@@ -100,7 +100,7 @@ fi
 # Whitelist the universal HTTP port
 echo "🚧: Adding UFW exception for default HTTP port"
 read -rp "What port(s) does your webserver use? (Type nothing for default to 80): " ports
-if [[ -n "${ports:-}" ]]; then
+if [ -n "${ports:-}" ]; then
     for port in $ports; do
         ufw allow in "$port/tcp"
     done

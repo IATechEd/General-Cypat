@@ -31,7 +31,7 @@ if confirm "
 	"; then
 
 	for file in /etc/bash.bashrc ~/.bashrc /etc/zsh/zshrc ~/.zshrc; do
-		if [[ -e "$file" ]]; then
+		if [ -e "$file" ]; then
 			mv "$file" "$file~"
 		fi
 	done
@@ -135,16 +135,16 @@ if confirm "Configure user & authentication management"; then
     clear
     for user in $(getent passwd | awk -F: '($3 >= 1000) && ($1 != "root") && ($7 !~ /(nologin|false)$/) { print $1 }'); do
         # Skip user if user is the user running the script
-        [[ "$user" == "$(logname)" ]] && continue
+        [ "$user" == "$(logname)" ] && continue
 		#
         # Check if user is authorized or an admin
         found=false
         for authUser in "${authorizedUsers[@]}" "${admins[@]}"; do
-            [[ "$user" == "$authUser" ]] && found=true && break
+            [ "$user" == "$authUser" ] && found=true && break
         done
 		#
         # Delete unauthorized users
-        if [[ "$found" == false ]]; then
+        if [ "$found" == false ]; then
             echo "🚧: Deleting unauthorized user ($user)"
             userdel -r "$user" &&\
 			echo "✅: Deleted unauthorized user ($user)"
@@ -155,11 +155,11 @@ if confirm "Configure user & authentication management"; then
         # Remove admin groups from non-admin authorized users
         isAdmin=false
         for admin in "${admins[@]}"; do
-            [[ "$user" == "$admin" ]] && isAdmin=true && break
+            [ "$user" == "$admin" ] && isAdmin=true && break
         done
 		#
 		# Cleanly iterate through adminGroups to remove user
-        if [[ "$isAdmin" == false ]]; then
+        if [ "$isAdmin" == false ]; then
             echo "🚧: Removing administrator groups from ($user)"
             for group in "${adminGroups[@]}"; do
                 gpasswd -d "$user" "$group" &&\
@@ -229,7 +229,7 @@ if confirm "
 	# Enforce Password Age Policies (Applies exclusively to non-system users (UID >= 1000))
 	for user in $(getent passwd | awk -F: '$3 >= 1000 { print $1 }'); do 
 		# Skip user if user is the user running the script
-		[[ "$user" == "$(logname)" ]] && continue
+		[ "$user" == "$(logname)" ] && continue
 		#
 		# Apply the password age restrictions to the user
 		chage -m 7 -M 90 -W 14 "$user" &&\
