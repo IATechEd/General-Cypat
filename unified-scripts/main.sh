@@ -320,8 +320,10 @@ for service in "${services[@]}"; do
 	# If service was marked to be removed, uninstall if possible; if not, fallback to disable and masking.
     if [ "$isDel" = "true" ]; then
         unitFilePath=$(systemctl show -p FragmentPath --value "$service")
-        servicePkg=$(dpkg -S "$unitFilePath" | cut -d: -f1)
-        apt-get remove --purge -y "$servicePkg" || decommission "$service"
+		if [ -f "$unitFilePath" ]; then
+			servicePkg=$(dpkg -S "$unitFilePath" | cut -d: -f1)
+			apt-get remove --purge -y "$servicePkg" || decommission "$service"
+		fi
     else
 		# If not removed/disabled, run some small patches on it if patches for service exists.
 		case "$service" in
