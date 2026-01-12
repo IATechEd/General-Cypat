@@ -45,7 +45,7 @@ Does the web application have user input? Ensure proper text santization.
 
 Apply drop-in configurations in ./systemd-overrides to SystemD service files / make your own using sudo systemctl edit (service name)
 
-Ensure proper password authenication and password quality checks
+Ensure proper password authentication and password quality checks
 
 Disable PHP file parsing on your webserver if not needed
 
