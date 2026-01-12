@@ -1,19 +1,15 @@
 #!/bin/bash
 #
-# Variables
-#
-# Change working directory to the source of the script
-[ "$(dirname "${BASH_SOURCE[0]}")" != "." ] && cd "$(dirname "${BASH_SOURCE[0]}")" || exit 5
-#
-# Make a pipeline's exit code the exit code of the last failed command of the pipelines
-set -o pipefail
+# Variables & Functions exclusive to main.sh
 #
 # Define the settings to update
-loginDefConfigs=("PASS_MAX_DAYS 90" "PASS_MIN_DAYS 7" "PASS_WARN_AGE 14" "ENCRYPT_METHOD SHA512")
-#
-# Directory to send logs to
-logDir="$(pwd)/logs/$(date +%Y.%m.%d-%H.%M.%S)"
-mkdir -p "$logDir"
+loginDefConfigs=(
+	"PASS_MAX_DAYS 90"
+	"PASS_MIN_DAYS 7"
+	"PASS_WARN_AGE 14"
+	"ENCRYPT_METHOD YESCRYPT"
+	"UMASK 027"
+)
 #
 # Packages to install
 pkgs=(
@@ -110,7 +106,7 @@ insecPkgs=(
 )
 #
 # Services which have been superceded and should be disabled
-insecureServices=(
+insecServices=(
     telnet
 	rlogind
 	rshd
@@ -161,33 +157,31 @@ allUsers=$(getent passwd | awk -F: '{ print $1 }')
 # All services on the system
 services=("$(TERM=dumb systemctl list-unit-files --type=service --no-legend --plain | awk '{ print $1 }')")
 #
-# A summary provided to the user at the end of the runtime of the script informing them of where to look for more info
-exitSummary="
-    ################################################################################
-    ## 🏁 Script Finished Gracefully!
-    ##
-    ## Please review all generated audit reports for any remaining issues:
-    ## Check for misplaced/suspicious files:
-    ## $logDir/immutable-files.txt
-    ## $logDir/append-only-files.txt
-    ## $logDir/media-files.txt
-    ## $logDir/suspect-scripts.txt
-    ##
-    ## Check for bad binaries and permissions
-    ## $logDir/clamscan-audit.txt
-    ## $logDir/integrity-fails.txt
-    ## $logDir/chkrootkit-audit.txt
-    ## $logDir/world-writable-files.txt
-    ## $logDir/world-readable-files.txt
-    ## $logDir/suid-binaries.txt
-    ##
-    ## Check for backdoors and general vulnerabilities
-    ## $logDir/possible-pam-hooks.txt
-    ## $logDir/lynis-audit.txt
-    ## $logDir/wordpress-vulns.txt
-    ## $logDir/open-ports.txt
-    ##
-    ## Verify your firewall rules with:
-    ## sudo ufw list verbose
-    ################################################################################
-"
+# Remove existing values for a configuration and add your own
+function safeAdd() {
+    sed -i "/^$1\s/d" "$3"
+    echo -e "$1\t$2" >> "$3"
+}
+#
+# Quickly apply SystemD override files for services
+function sysdpatch() {
+    local service="${1%.service}"
+    local overrideFile="./systemd-overrides/$service.conf"
+    local targetDir="/etc/systemd/system/$service.service.d"
+    
+    if confirm "Apply $service SystemD overrides"; then
+        mkdir -p "$targetDir"
+        cp "$overrideFile" "$targetDir/override.conf"
+        systemctl daemon-reload
+        systemctl restart "$service"
+        echo "✅: $service overrides applied & service restarted"
+    fi
+}
+# 
+# Quick service decomissioning
+function decommission {
+    # Disable, stop and mask the service immediately
+    systemctl disable --now "$1" &&\
+    systemctl mask "$1" &&\
+    echo "✅: $1 disabled and masked."
+}

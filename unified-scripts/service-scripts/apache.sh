@@ -5,7 +5,9 @@
 "source" ../dealias.sh
 apacheMainConf="/etc/apache2/apache2.conf"
 apacheHardeningConf="/etc/apache2/conf-enabled/99-security.conf"
-touch "$apacheHardeningConf" # Confirm existence of drop-in configuration file
+#
+# Confirm existence of drop-in configuration file
+touch "$apacheHardeningConf"
 #
 # Append a configuration if the configuration doesn't already exist; otherwise skip.
 function safeAdd() {

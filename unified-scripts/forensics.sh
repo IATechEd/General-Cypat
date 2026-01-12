@@ -3,10 +3,7 @@
 # Environment Setup & Logging
 #
 # Source alias-masking functions for security & convenience
-'source' ./dealias.sh
-#
-# Source important environment variables
-source ./vars.sh
+"source" ./dealias.sh
 
 
 

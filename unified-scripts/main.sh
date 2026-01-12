@@ -275,10 +275,16 @@ echo "
 
 	Next up - Default Firewall Rules (UFW)
 " && pause
-echo "🚧: Configuring default UFW rules"
-ufw enable --force
-ufw default deny incoming
-ufw default allow outgoing
+if ufw enable --force && ufw default deny incoming && ufw default allow outgoing; then
+	echo "
+		✅: Configured default UFW rules
+		>	Incoming ➡️🖳: ❌
+		>	Outgoing ⬅️🖳: ✅
+	"
+else
+	echo "❌: Something went wrong while configuring the firewall."
+fi
+	
 
 
 
@@ -295,10 +301,11 @@ echo "
 " && pause
 #
 # Disable/mask insecure services
-echo "🚧: Disabling insecure services (${insecureServices[*]})"
-for service in "${insecureServices[@]}"; do
+echo "🚧: Disabling insecure services (${insecServices[*]})"
+for service in "${insecServices[@]}"; do
 	decommission "$service" &&\
-	echo "✅: Disabled and masked ($service)."
+	echo "✅: Disabled and masked ($service)." ||\
+	echo "❌: Couldn't disable/mask ($service)."
 done
 #
 # Uninstall insecure packages
@@ -309,7 +316,7 @@ fi
 #
 # Audit SystemD service units
 # Ask for services which are to be removed
-removedServices=$(checklist "Choose services to REMOVE" "${services[@]}")
+removedServices=$(checklist "Choose services to REMOVE" "checklist" "${services[@]}")
 for service in "${services[@]}"; do
 	# Mark any service that was selected to be removed, to be removed.
 	isDel=
@@ -340,8 +347,6 @@ for service in "${services[@]}"; do
 			postgresql*)
 				sysdpatch postgresql
 			;;
-			#
-			# Apply custom security configurations to apache2
 			apache2)
 				sysdpatch "apache2"
 				mkdir /etc/apache2/conf-enabled
@@ -369,7 +374,7 @@ systemctl daemon-reload
 # Add Sticky Bit to world-writable directories
 find / -xdev -type d -perm -0002 ! -perm -1000 -exec chmod +t {} +
 #
-# Deorphan files (for files with an invalid owner user, change owner to root)
+# For files with an invalid owning user/group, change the owning user/group to root
 find / -xdev \( -nouser -o -nogroup \) -exec chown -h root:root {} +
 #
 # Remove broken symlinks
@@ -419,7 +424,7 @@ fi
 #
 # Exit
 #
-# Print Final Notes
+# Clear terminal, print summary, and exit with code 0.
 clear
 echo "$exitSummary"
 exit 0

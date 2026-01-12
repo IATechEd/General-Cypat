@@ -2,8 +2,18 @@
 # 
 # Operation Integrity
 #
+# Minimal $PATHs
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+#
+# Remove possible masking functions/aliases
 "unset" whiptail debconf dpkg groupmod printf ps clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if "fi" continue "then" elif function while "do" "done" ssh-keygen pam-auth-update install
+#
+# Disable alias expansion
+shopt -u expand_aliases || unalias -a &&\
+echo "
+    ℹ️: Disabled alias expansion.
+    ℹ️: Using wrapped functions to prevent possible malicious aliases.
+"
 
 
 
@@ -19,7 +29,7 @@ function echo() {
 #
 # Echo 25 newlines opposed to clearing the terminal to allow for scrolling up
 function clear() {
-    printf "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+    command echo "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
 }
 #
 # Prompt the user with a yes/no question
@@ -28,44 +38,23 @@ function confirm() {
 }
 # Prompt the user to select things out of an abitrary checklist
 function checklist() {
-    # Parse the args into a whiptail checklist format
     local title="$1"
-    local items="$2"
-    whiptailArgs=()
-    for item in "${items[@]}"; do
-        whiptailArgs+=("$item" "" "off")
+    local type="$2"
+    shift 2
+    
+    local whiptailArgs=()
+    for item in "$@"; do
+        whiptailArgs+=("$item" "" "OFF")
     done
-    #
-    # Return the results of the checklist prompt
-    whiptail --separate-output --checklist "$title" 0 0 0 "${whiptailArgs[@]}" 3>&1 1>&2 2>&3
+
+    whiptail --separate-output --title "$title" --"$type" \
+    "Use [SPACE] to select, [ENTER] / [RETURN] to confirm:" 0 0 0 \
+    "${whiptailArgs[@]}" 3>&1 1>&2 2>&3
 }
 #
 # Pause the execution of the script
 function pause() {
-    whiptail --title "SCRIPT PAUSED" --ok-button "Continue" --msgbox "Press [ENTER] or [RETURN] to continue..." 0 0
-}
-# 
-# Quick service decomissioning
-function decommission {
-    # Disable, stop and mask the service immediately
-    systemctl disable --now "$1" &&\
-    systemctl mask "$1" &&\
-    echo "✅: $1 disabled and masked."
-}
-#
-# Quickly apply SystemD override files for services
-function sysdpatch() {
-    local service="${1%.service}"
-    local overrideFile="./systemd-overrides/$service.conf"
-    local targetDir="/etc/systemd/system/$service.service.d"
-    
-    if confirm "Apply $service SystemD overrides"; then
-        mkdir -p "$targetDir"
-        cp "$overrideFile" "$targetDir/override.conf"
-        systemctl daemon-reload
-        systemctl restart "$service"
-        echo "✅: $service overrides applied & service restarted"
-    fi
+    whiptail --title "SCRIPT PAUSED" --ok-button "Continue" --msgbox "Press [ENTER] / [RETURN] to continue..." 0 0
 }
 #
 # Check for root permissions, if the script is running in a Bash shell and if the system daemon is SystemD
@@ -102,17 +91,45 @@ function secInstall() {
 
 
 #
-# Environment Options
+# Environment Setup
 #
-# Disable alias expansion
-shopt -u expand_aliases || unalias -a &&\
-echo "
-    ℹ️: Disabled alias expansion.
-    ℹ️: Using wrapped functions to prevent possible malicious aliases.
+# Change working directory to the source of the script
+[ "$(dirname "${BASH_SOURCE[0]}")" != "." ] && cd "$(dirname "${BASH_SOURCE[0]}")" || exit 5
+#
+# Make a pipeline's exit code the exit code of the last failed command of the pipelines
+set -o pipefail
+#
+# Directory to send logs to
+logDir="$(pwd)/logs/$(date +%Y.%m.%d-%H.%M.%S)"
+mkdir -p "$logDir"
+#
+# A summary provided to the user at the end of the runtime of the script informing them of where to look for more info
+exitSummary="
+    🟩🟩🟩🟩🟩 Script Succeeded 🟩🟩🟩🟩🟩
+    
+    Please review all generated audit reports for any remaining issues
+    Check for suspicious files:
+    >   $logDir/immutable-files.txt
+    >   $logDir/append-only-files.txt
+    >   $logDir/media-files.txt
+    >   $logDir/suspect-scripts.txt
+    
+    Check for bad binaries and permissions
+    >   $logDir/clamscan-audit.txt
+    >   $logDir/integrity-fails.txt
+    >   $logDir/chkrootkit-audit.txt
+    >   $logDir/world-writable-files.txt
+    >   $logDir/world-readable-files.txt
+    >   $logDir/suid-binaries.txt
+    
+    Check for backdoors and general vulnerabilities
+    >   $logDir/possible-pam-hooks.txt
+    >   $logDir/lynis-audit.txt
+    >   $logDir/wordpress-vulns.txt
+    >   $logDir/open-ports.txt
+    
+    Verify your firewall rules with:
+    >   sudo ufw list verbose
+
+    🟩🟩🟩🟩🟩 Script Succeeded 🟩🟩🟩🟩🟩
 "
-#
-# Disable case-sensitivity for script user input
-shopt -s nocasematch && echo "ℹ️: Responses are case insensitive."
-#
-# Makes echo automatically interpret backslash escapes like \n for newlines
-shopt -s xpg_echo
