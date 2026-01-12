@@ -9,7 +9,8 @@ export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 "unset" whiptail debconf dpkg groupmod printf ps clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if "fi" continue "then" elif function while "do" "done" ssh-keygen pam-auth-update install
 #
 # Disable alias expansion
-shopt -u expand_aliases || unalias -a &&\
+shopt -u expand_aliases 2>/dev/null || true
+unalias -a 2>/dev/null || true
 echo "
     ℹ️: Disabled alias expansion.
     ℹ️: Using wrapped functions to prevent possible malicious aliases.
@@ -24,37 +25,79 @@ echo "
 #
 # Special echo wrapper to remove trailing and leading whitespaces/newlines
 function echo() {
-    command echo "$("echo" "$1" | xargs -oI string echo "string")"
+    local msg="$*"
+# Trim leading whitespace/newlines
+    msg="${msg#"${msg%%[!$' \t\r\n']*}"}"
+# Trim trailing whitespace/newlines
+    msg="${msg%"${msg##*[!$' \t\r\n']}"}"
+# If empty after trim print nothing
+    [[ -z "$msg" ]] && return 0
+    command printf "%s\n" "$msg"
 }
 #
 # Echo 25 newlines opposed to clearing the terminal to allow for scrolling up
 function clear() {
-    command echo "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+    printf "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
 }
 #
 # Prompt the user with a yes/no question
 function confirm() {
-    xargs -oI str whiptail --title "Confirmation" --yesno "str?" 0 0
+    local prompt="$1"
+    whiptail --title "Confirmation" --yesno "$prompt" 0 0
 }
 # Prompt the user to select things out of an abitrary checklist
 function checklist() {
     local title="$1"
-    local type="$2"
-    shift 2
-    
+    shift
+    if ! command -v whiptail >/dev/null 2>&1; then
+        echo "❌: whiptail not installed; cannot show checklist: $title"
+        return 1
+    fi
     local whiptailArgs=()
+    local item
     for item in "$@"; do
-        whiptailArgs+=("$item" "" "OFF")
+        whiptailArgs+=("$item" "" "off")
     done
-
-    whiptail --separate-output --title "$title" --"$type" \
-    "Use [SPACE] to select, [ENTER] / [RETURN] to confirm:" 0 0 0 \
-    "${whiptailArgs[@]}" 3>&1 1>&2 2>&3
+    whiptail --separate-output --checklist "$title" 0 0 0 "${whiptailArgs[@]}" 3>&1 1>&2 2>&3
 }
 #
 # Pause the execution of the script
 function pause() {
-    whiptail --title "SCRIPT PAUSED" --ok-button "Continue" --msgbox "Press [ENTER] / [RETURN] to continue..." 0 0
+    if command -v whiptail >/dev/null 2>&1; then
+        whiptail --title "SCRIPT PAUSED" --ok-button "Continue" --msgbox "Press [ENTER] or [RETURN] to continue..." 0 0
+    else
+        read -r -p "SCRIPT PAUSED - press Enter to continue..." _
+    fi
+}
+
+# 
+# Quick service decomissioning
+function decommission() {
+    local svc="$1"
+    systemctl disable --now "$svc" || echo "⚠️: disable/stop failed for $svc"
+    systemctl mask "$svc" || echo "⚠️: mask failed for $svc"
+    echo "✅: $svc processed."
+}
+#
+# Quickly apply SystemD override files for services
+function sysdpatch() {
+    local unit="$1"
+    local service="${unit%.service}"
+    local overrideFile="./systemd-overrides/$service.conf"
+    local targetDir="/etc/systemd/system/$service.service.d"
+    if ! confirm "Apply $service SystemD overrides"; then
+        return 0
+    fi
+    if [[ ! -f "$overrideFile" ]]; then
+        echo "⚠️: Override file not found: $overrideFile (skipping)"
+        return 0
+    fi
+    mkdir -p "$targetDir"
+    cp "$overrideFile" "$targetDir/override.conf"
+    systemctl daemon-reload
+# Restart the unit explicitly as a .service
+    systemctl restart "$service.service" || echo "⚠️: Failed to restart $service.service"
+    echo "✅: $service overrides applied & service restarted"
 }
 #
 # Check for root permissions, if the script is running in a Bash shell and if the system daemon is SystemD
@@ -68,7 +111,7 @@ function envCheck() {
             sudo bash $0
         "
         exit 2
-    elif ! [ "$(ps -p 1 -o comm=)" == "systemd" ]; then
+    elif [[ "$(cat /proc/1/comm 2>/dev/null)" != "systemd" ]]; then
         echo "❌: System is not using SystemD which is the only system daemon supported by this script."
         exit 3
     fi
@@ -80,10 +123,49 @@ function envCheck() {
 }
 envCheck
 #
+prepUI() {
+    export DEBIAN_FRONTEND=noninteractive
+    # Ensure fuser exists (psmisc)
+    if ! command -v fuser >/dev/null 2>&1; then
+        apt-get -y install psmisc
+    fi
+# Wait for apt/dpkg locks
+    local i
+    for i in {1..30}; do
+        if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || \
+           fuser /var/lib/dpkg/lock >/dev/null 2>&1 || \
+           fuser /var/lib/apt/lists/lock >/dev/null 2>&1; then
+            sleep 2
+        else
+            break
+        fi
+    done
+# Ensure whiptail exists for UI prompts
+    if ! command -v whiptail >/dev/null 2>&1; then
+        apt-get -y install whiptail
+    fi
+}
+prepUI
+
+
+
+
+
+#
+# Environment Options
+#
+# Disable case-sensitivity for script user input
+shopt -s nocasematch && echo "ℹ️: Responses are case insensitive."
+#
+# Makes echo automatically interpret backslash escapes like \n for newlines
+shopt -s xpg_echo
 # Force-reinstall/install "$@", preffering maintainer configurations over local configurations
-function secInstall() {
-    apt-get update
-    apt-get --no-install-recommends install -f -y --reinstall -o Dpkg::Options::="--force-confnew" "$@";
+secInstall() {
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get -y --no-install-recommends install -f --reinstall \
+        -o Dpkg::Options::="--force-confnew" \
+        -o Dpkg::Options::="--force-confdef" \
+        "$@"
 }
 
 
