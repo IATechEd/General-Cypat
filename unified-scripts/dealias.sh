@@ -223,13 +223,13 @@ echo "
 # Environment Setup
 #
 # Change working directory to the source of the script
-cd "$0" || { 
-	echo "
-		❌: Couldn't CD into the script's root directry
-		❌: The script needs to run in the directory it's stored at but can't CD into it, so exiting the script.
-	"
-	exit 4
-}
+#cd "$0" || { 
+#	echo "
+#		❌: Couldn't CD into the script's root directry
+#		❌: The script needs to run in the directory it's stored at but can't CD into it, so exiting the script.
+#	"
+#	exit 4
+#}
 #
 # Make a pipeline's exit code the exit code of the last failed command of the pipelines
 set -o pipefail
