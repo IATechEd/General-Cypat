@@ -6,7 +6,7 @@
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 #
 # Remove possible masking functions/aliases
-"unset" whiptail debconf dpkg groupmod printf ps clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if "fi" continue "then" elif function while "do" "done" ssh-keygen pam-auth-update install
+"unset" whiptail debconf dpkg groupmod local shift ps clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if "fi" continue "then" elif function while "do" "done" ssh-keygen pam-auth-update install
 
 
 
@@ -16,142 +16,158 @@ export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 #
 # Special echo wrapper to remove trailing and leading whitespaces/newlines
 function echo() {
-    command echo "$1" | xargs -oI string echo "string"
+	command echo -e "$@" | xargs
 }
 #
 # Echo 25 newlines opposed to clearing the terminal to allow for scrolling up
 function clear() {
-    printf "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+	command echo -e "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
 }
 #
 # Prompt the user with a yes/no question
 confirm() {
-    local prompt="$1"
-    if command -v whiptail >/dev/null 2>&1; then
-        whiptail --title "Confirmation" --yesno "$prompt" 0 0
-        return $?
-    fi
-# Fallback: terminal prompt
-    read -r -p "$prompt [y/N]: " ans
-    [[ "$ans" =~ ^[Yy]$ ]]
+	local prompt="$1"
+	#
+	# Prompt with whiptail
+	if command -v whiptail >/dev/null 2>&1; then
+		whiptail --title "Confirmation" --yesno "$prompt" 0 0
+		return $?
+	fi
+	#
+	# Prompt with read command as a fallback
+	read -rp "$prompt? [Y/N]: " answer
+	[[ "$answer" =~ ^[Yy]$ ]]
 }
-# Prompt the user to select things out of an abitrary checklist
+#
+# A cleaner, more robust checklist selector
 checklist() {
     local title="$1"
     shift
+    local items=("$@")
+	#
+    # Prompt with Whiplash
     if command -v whiptail >/dev/null 2>&1; then
-        local whiptailArgs=()
-        local item
-        for item in "$@"; do
-            whiptailArgs+=("$item" "" "off")
+		# Parse the input into options for the user
+        local menuOptions=()
+        for item in "${items[@]}"; do
+            menuOptions+=("$item" "" "off")
         done
-        whiptail --separate-output --checklist "$title" 0 0 0 "${whiptailArgs[@]}" 3>&1 1>&2 2>&3
+        #
+        # Swapping outputs: 3 becomes 1 (stdout), 1 becomes 2 (stderr), 2 becomes 3 (old stderr)
+        whiptail --separate-output --checklist "$title" 0 0 0 "${menuOptions[@]}" 3>&1 1>&2 2>&3
         return $?
     fi
+	#
+    # Prompt with read command if whiplash isn't possible
+	clear
+	#
+	# Give the user their options
     echo "$title"
-    local i=1
-    local item
-    for item in "$@"; do
-        echo "  [$i] $item"
-        ((i++))
+    for i in "${!items[@]}"; do
+        printf "  [%d] %s\n" "$((i+1))" "${items[$i]}"
     done
-    read -r -p "Select items (comma-separated numbers), or blank for none: " sel
-    [[ -z "$sel" ]] && return 0
-# output selected items one per line (same as whiptail --separate-output)
-    IFS=',' read -r -a nums <<< "$sel"
-    for n in "${nums[@]}"; do
-        n="${n//[[:space:]]/}"
-        [[ "$n" =~ ^[0-9]+$ ]] || continue
-        echo "${@:n:1}"
+	#
+	# Actually prompt the user
+    read -r -p "Type numbers (comma-separated) or [ENTER] for none: " selection
+    [[ -z "$selection" ]] && return 0
+	#
+    # Process selections
+    IFS=',' read -ra choices <<< "$selection"
+    for choice in "${choices[@]}"; do
+        # Strip whitespace and validate it's a number
+        choice=$(echo "$choice" | tr -d '[:space:]')
+        #
+		# Validate the input is an expected value and return the choices
+        [[ "$choice" =~ ^[0-9]+$ ]] &&\
+		(( choice > 0 && choice <= ${#items[@]} )) &&\
+		echo "${items[$((choice-1))]}"
     done
 }
 #
 # Pause the execution of the script
 function pause() {
-    if command -v whiptail >/dev/null 2>&1; then
-        whiptail --title "SCRIPT PAUSED" --ok-button "Continue" --msgbox "Press [ENTER] or [RETURN] to continue..." 0 0
-    else
-        read -r -p "SCRIPT PAUSED - press Enter to continue..." _
-    fi
+	# If whiplash is installed, use it for the pause prompt
+	command -v whiptail >/dev/null 2>&1 &&\
+	whiptail --title "SCRIPT PAUSED" --ok-button "Continue" --msgbox "Press [ENTER] or [RETURN] to continue..." 0 0 ||\
+	#
+	# ...else, use the standard read command to pause.
+	echo "
+		⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
+		Press [ENTER] / [RETURN] to unpause the script.
+		⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
+	"
+	read -r && echo "✅: Script unpaused."
 }
 # 
 # Quick service decomissioning
 function decommission() {
-    local svc="$1"
-    systemctl disable --now "$svc" || echo "⚠️: disable/stop failed for $svc"
-    systemctl mask "$svc" || echo "⚠️: mask failed for $svc"
-    echo "✅: $svc processed."
+	systemctl disable --now "$1" && systemctl mask "$1" &&\
+	echo "✅: Disabled and masked ($1)." ||\
+	echo "❌: Couldn't disable/mask ($1)."
 }
 #
 # Quickly apply SystemD override files for services
 function sysdpatch() {
-    local unit="$1"
-    local service="${unit%.service}"
-    local overrideFile="./systemd-overrides/$service.conf"
-    local targetDir="/etc/systemd/system/$service.service.d"
-    if ! confirm "Apply $service SystemD overrides"; then
-        return 0
-    fi
-    if [[ ! -f "$overrideFile" ]]; then
-        echo "⚠️: Override file not found: $overrideFile (skipping)"
-        return 0
-    fi
-    mkdir -p "$targetDir"
-    cp "$overrideFile" "$targetDir/override.conf"
-    systemctl daemon-reload
-# Restart the unit explicitly as a .service
-    systemctl restart "$service.service" || echo "⚠️: Failed to restart $service.service"
-    echo "✅: $service overrides applied & service restarted"
+	local unit="$1"
+	local service="${unit%.service}"
+	local overrideFile="./systemd-overrides/$service.conf"
+	local targetDir="/etc/systemd/system/$service.service.d"
+	mkdir -p "$targetDir"
+	#
+	# Confirm the user wants to apply the patch
+	confirm "Apply ($service) SystemD overrides" || return 0
+	#
+	# Apply the patch
+	if ! cp "$overrideFile" "$targetDir/override.conf"; then
+		echo "❌: Couldn't apply patch for ($service)."
+		return 0
+	fi
+	#
+	# Restart the service with new patches
+	systemctl daemon-reload
+	systemctl restart "$service.service" || echo "⚠️: Failed to restart ($service)"
+	echo "✅: ($service) patched and restarted."
 }
 #
 # Check for root permissions, if the script is running in a Bash shell and if the system daemon is SystemD
 function envCheck() {
-    if [ -z "$BASH_VERSION" ]; then
-        echo "❌: Shell must be Bash."
-        exit 1
-    elif [ "$EUID" -ne 0 ]; then
-        echo "
-            ❌: Must run as root. Use the command below:
-            sudo bash $0
-        "
-        exit 2
-    elif [[ "$(cat /proc/1/comm 2>/dev/null)" != "systemd" ]]; then
-        echo "❌: System is not using SystemD which is the only system daemon supported by this script."
-        exit 3
-    fi
-    echo "
-        ✅: Running script with root permissions
-        ✅: Running script with Bash
-        ✅: Running system with SystemD as the system daemon
-    "
+	if [ -z "$BASH_VERSION" ]; then
+		echo "❌: Shell must be Bash."
+		exit 1
+	elif [ "$EUID" -ne 0 ]; then
+		echo "
+			❌: Must run as root. Use the command below:
+			sudo bash $0
+		"
+		exit 2
+	elif [[ "$(cat /proc/1/comm 2>/dev/null)" != "systemd" ]]; then
+		echo "❌: System is not using SystemD which is the only system daemon supported by this script."
+		exit 3
+	fi
+	echo "
+		✅: Running script with root permissions
+		✅: Running script with Bash
+		✅: Running system with SystemD as the system daemon
+	"
 }
 envCheck
 #
+# Install Whiptail 
 prepUI() {
-    export DEBIAN_FRONTEND=noninteractive
-# Ensure fuser exists before lock checks
-    if ! command -v fuser >/dev/null 2>&1; then
-        apt-get -y update
-        apt-get -y install psmisc
-    fi
-# dpkg/apt locks
-    local i
-    for i in {1..30}; do
-        if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || \
-           fuser /var/lib/dpkg/lock >/dev/null 2>&1 || \
-           fuser /var/lib/apt/lists/lock >/dev/null 2>&1; then
-            sleep 2
-        else
-            break
-        fi
-    done
-    apt-get -y update
-# Ensure whiptail exists
-    if ! command -v whiptail >/dev/null 2>&1; then
-        apt-get -y install whiptail
-    fi
+	# Ensure fuser exists before lock checks
+	command -v fuser >/dev/null 2>&1 || secInstall psmisc
+	#
+	# Await for concurrent APT instances to close (up to 60s)
+	for i in {1..30}; do
+		fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock >/dev/null 2>&1 || break
+		sleep 2
+	done
+	#
+	# Install whiptail non-interactively if it's not installed
+	export DEBIAN_FRONTEND=noninteractive
+	command -v whiptail > /dev/null 2>&1 || secInstall whiptail || exit 1
 }
-prepUI || exit 1
+prepUI
 
 
 
@@ -168,19 +184,19 @@ shopt -s nocasematch && echo "ℹ️: Responses are case insensitive."
 shopt -s xpg_echo
 # Force-reinstall/install "$@", preffering maintainer configurations over local configurations
 secInstall() {
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get -y --no-install-recommends install -f --reinstall \
-        -o Dpkg::Options::="--force-confnew" \
-        -o Dpkg::Options::="--force-confdef" \
-        "$@"
+	export DEBIAN_FRONTEND=noninteractive
+	apt-get -y --no-install-recommends install -f --reinstall \
+		-o Dpkg::Options::="--force-confnew" \
+		-o Dpkg::Options::="--force-confdef" \
+		"$@"
 }
 #
 # Disable alias expansion
 shopt -u expand_aliases 2>/dev/null || true
 unalias -a 2>/dev/null || true
 echo "
-    ℹ️: Disabled alias expansion.
-    ℹ️: Using wrapped functions to prevent possible malicious aliases.
+	ℹ️: Disabled alias expansion.
+	ℹ️: Using wrapped functions to prevent possible malicious aliases.
 "
 
 
@@ -192,42 +208,42 @@ echo "
 # Environment Setup
 #
 # Change working directory to the source of the script
-[ "$(dirname "${BASH_SOURCE[0]}")" != "." ] && cd "$(dirname "${BASH_SOURCE[0]}")" || exit 5
+# [ "$(dirname "${BASH_SOURCE[0]}")" != "." ] && cd "$(dirname "${BASH_SOURCE[0]}")" || exit 5
 #
 # Make a pipeline's exit code the exit code of the last failed command of the pipelines
 set -o pipefail
 #
-# Directory to send logs to
+# Directory to store logs
 logDir="$(pwd)/logs/$(date +%Y.%m.%d-%H.%M.%S)"
 mkdir -p "$logDir"
 #
 # A summary provided to the user at the end of the runtime of the script informing them of where to look for more info
 exitSummary="
-    🟩🟩🟩🟩🟩 Script Succeeded 🟩🟩🟩🟩🟩
-    
-    Please review all generated audit reports for any remaining issues
-    Check for suspicious files:
-    >   $logDir/immutable-files.txt
-    >   $logDir/append-only-files.txt
-    >   $logDir/media-files.txt
-    >   $logDir/suspect-scripts.txt
-    
-    Check for bad binaries and permissions
-    >   $logDir/clamscan-audit.txt
-    >   $logDir/integrity-fails.txt
-    >   $logDir/chkrootkit-audit.txt
-    >   $logDir/world-writable-files.txt
-    >   $logDir/world-readable-files.txt
-    >   $logDir/suid-binaries.txt
-    
-    Check for backdoors and general vulnerabilities
-    >   $logDir/possible-pam-hooks.txt
-    >   $logDir/lynis-audit.txt
-    >   $logDir/wordpress-vulns.txt
-    >   $logDir/open-ports.txt
-    
-    Verify your firewall rules with:
-    >   sudo ufw list verbose
+	🟩🟩🟩🟩🟩 Script Succeeded 🟩🟩🟩🟩🟩
+	
+	Please review all generated audit reports for any remaining issues
+	Check for suspicious files:
+	>   $logDir/immutable-files.txt
+	>   $logDir/append-only-files.txt
+	>   $logDir/media-files.txt
+	>   $logDir/suspect-scripts.txt
+	
+	Check for bad binaries and permissions
+	>   $logDir/clamscan-audit.txt
+	>   $logDir/integrity-fails.txt
+	>   $logDir/chkrootkit-audit.txt
+	>   $logDir/world-writable-files.txt
+	>   $logDir/world-readable-files.txt
+	>   $logDir/suid-binaries.txt
+	
+	Check for backdoors and general vulnerabilities
+	>   $logDir/possible-pam-hooks.txt
+	>   $logDir/lynis-audit.txt
+	>   $logDir/wordpress-vulns.txt
+	>   $logDir/open-ports.txt
+	
+	Verify your firewall rules with:
+	>   sudo ufw list verbose
 
-    🟩🟩🟩🟩🟩 Script Succeeded 🟩🟩🟩🟩🟩
+	🟩🟩🟩🟩🟩 Script Succeeded 🟩🟩🟩🟩🟩
 "
