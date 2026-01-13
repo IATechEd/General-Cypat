@@ -6,7 +6,7 @@
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 #
 # Remove possible masking functions/aliases
-"unset" whiptail debconf dpkg groupmod local shift ps clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if "fi" continue "then" elif function while "do" "done" ssh-keygen pam-auth-update install
+"unset" fuser whiptail debconf dpkg groupmod local shift ps clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if "fi" continue "then" elif function while "do" "done" ssh-keygen pam-auth-update install
 
 
 
@@ -158,14 +158,17 @@ prepUI() {
 	command -v fuser >/dev/null 2>&1 || secInstall psmisc
 	#
 	# Await for concurrent APT instances to close (up to 60s)
-	for i in {1..30}; do
-		fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock >/dev/null 2>&1 || break
-		sleep 2
+	for i in {1..12}; do
+		fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock >/dev/null 2>&1 > /dev/null ||\
+		break
+		echo "ℹ️: DPKG/APT is still in use—waiting for it to finish"
+		sleep 5
 	done
 	#
 	# Install whiptail non-interactively if it's not installed
 	export DEBIAN_FRONTEND=noninteractive
-	command -v whiptail > /dev/null 2>&1 || secInstall whiptail || exit 1
+	command -v whiptail > /dev/null 2>&1 ||\
+	secInstall whiptail
 }
 prepUI
 
@@ -208,7 +211,7 @@ echo "
 # Environment Setup
 #
 # Change working directory to the source of the script
-# [ "$(dirname "${BASH_SOURCE[0]}")" != "." ] && cd "$(dirname "${BASH_SOURCE[0]}")" || exit 5
+# [ "$(dirname "${BASH_SOURCE[0]}")" != "." ] && cd "$(dirname "${BASH_SOURCE[0]}")" || exit 4
 #
 # Make a pipeline's exit code the exit code of the last failed command of the pipelines
 set -o pipefail
