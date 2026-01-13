@@ -41,24 +41,45 @@ function clear() {
 }
 #
 # Prompt the user with a yes/no question
-function confirm() {
+confirm() {
     local prompt="$1"
-    whiptail --title "Confirmation" --yesno "$prompt" 0 0
+    if command -v whiptail >/dev/null 2>&1; then
+        whiptail --title "Confirmation" --yesno "$prompt" 0 0
+        return $?
+    fi
+# Fallback: terminal prompt
+    read -r -p "$prompt [y/N]: " ans
+    [[ "$ans" =~ ^[Yy]$ ]]
 }
 # Prompt the user to select things out of an abitrary checklist
-function checklist() {
+checklist() {
     local title="$1"
     shift
-    if ! command -v whiptail >/dev/null 2>&1; then
-        echo "❌: whiptail not installed; cannot show checklist: $title"
-        return 1
+    if command -v whiptail >/dev/null 2>&1; then
+        local whiptailArgs=()
+        local item
+        for item in "$@"; do
+            whiptailArgs+=("$item" "" "off")
+        done
+        whiptail --separate-output --checklist "$title" 0 0 0 "${whiptailArgs[@]}" 3>&1 1>&2 2>&3
+        return $?
     fi
-    local whiptailArgs=()
+    echo "$title"
+    local i=1
     local item
     for item in "$@"; do
-        whiptailArgs+=("$item" "" "off")
+        echo "  [$i] $item"
+        ((i++))
     done
-    whiptail --separate-output --checklist "$title" 0 0 0 "${whiptailArgs[@]}" 3>&1 1>&2 2>&3
+    read -r -p "Select items (comma-separated numbers), or blank for none: " sel
+    [[ -z "$sel" ]] && return 0
+# output selected items one per line (same as whiptail --separate-output)
+    IFS=',' read -r -a nums <<< "$sel"
+    for n in "${nums[@]}"; do
+        n="${n//[[:space:]]/}"
+        [[ "$n" =~ ^[0-9]+$ ]] || continue
+        echo "${@:n:1}"
+    done
 }
 #
 # Pause the execution of the script
@@ -69,7 +90,6 @@ function pause() {
         read -r -p "SCRIPT PAUSED - press Enter to continue..." _
     fi
 }
-
 # 
 # Quick service decomissioning
 function decommission() {
@@ -147,7 +167,7 @@ prepUI() {
         apt-get -y install whiptail
     fi
 }
-prepUI
+prepUI || exit 1
 
 
 
