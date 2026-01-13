@@ -11,7 +11,7 @@ touch "$apacheHardeningConf"
 #
 # Append a configuration if the configuration doesn't already exist; otherwise skip.
 function safeAdd() {
-    grep -qF -- "$1" "$apacheMainConf" || echo "$1" >> "$apacheMainConf"
+    grep -qF -- "$1" "$apacheMainConf" || echo "$1" >>"$apacheMainConf"
 }
 
 

@@ -22,7 +22,7 @@ setConfig() {
     if grep -qE "^#?\s*${key}\s+" "$sshConfig"; then
         sed -i "s|^\s*#\?\s*${key}\s\+.*|${key} ${value}|" "$sshConfig"
     else
-        echo "${key} ${value}" >> "$sshConfig"
+        echo "${key} ${value}" >>"$sshConfig"
     fi
 }
 

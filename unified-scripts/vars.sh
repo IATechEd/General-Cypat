@@ -149,9 +149,6 @@ placeholderConfigFiles=(
 # The ID to count down from for each demoted/changed UID/GID
 tempID=99999
 #
-# The Regex to compare against for potential suspicious scripts
-flaggedRegex="(\bcurl\b|\bwget\b|\bbase64\b|\bchpasswd\b|\bnetcat\b|\bln\b|\bnc\b|(\b|/)bash\b|(\b|/)sh\b)"
-#
 # The file to post kernel-hardening parameters to
 sysctlConf="/etc/sysctl.d/99-security.conf"
 #
@@ -168,7 +165,7 @@ function safeAdd() {
 	file="$3"
 	
     sed -i "/^$key\s/d" "$file"
-    echo -e "$key\t$value" >> "$file"
+    echo -e "$key\t$value" >>"$file"
 }
 #
 

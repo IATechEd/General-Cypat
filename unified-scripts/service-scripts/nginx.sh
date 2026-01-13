@@ -40,11 +40,11 @@ echo "ℹ️: Configuration backups are saved under ($backupDir)."
 # Add Secure Headers to out-going requests
 echo "🚧: Writing security header Nginx snippet to config file..."
 mkdir -p /etc/nginx/snippets
-cat "./general-confs/security-headers.conf" > "$hardeningSnippets"
+cat "./general-confs/security-headers.conf" >"$hardeningSnippets"
 #
 # General Reduction of info leak
 echo "🚧: Writing global hardening config..."
-cat "./general-confs/99-hardening.conf" > "$hardeningGlobal"
+cat "./general-confs/99-hardening.conf" >"$hardeningGlobal"
 #
 # Ensures it contains the conf.d include
 echo "🚧: Ensuring nginx.conf includes /etc/nginx/conf.d/*.conf and snippets are used"

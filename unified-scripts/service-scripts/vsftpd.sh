@@ -19,7 +19,7 @@ setConfig() {
     if grep -qE "^#?\s*${key}=" "$vsftpdConfig"; then
         sed -i "s|^\s*#\?\s*${key}=.*|${key}=${value}|" "$vsftpdConfig"
     else
-        echo "${key}=${value}" >> "$vsftpdConfig"
+        echo "${key}=${value}" >>"$vsftpdConfig"
     fi
 }
 #
