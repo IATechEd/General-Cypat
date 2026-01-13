@@ -9,10 +9,14 @@ loginDefConfigs=(
 	"PASS_WARN_AGE 14"
 	"ENCRYPT_METHOD YESCRYPT"
 	"UMASK 027"
+	CREATE_HOME yes
+	"USERGROUPS_ENAB yes"
 )
 #
 # Packages to install
 pkgs=(
+	psmisc
+	whiptail
     debconf
     libpam-modules
     debsums

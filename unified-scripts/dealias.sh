@@ -29,7 +29,7 @@ confirm() {
 	local prompt="$1"
 	#
 	# Prompt with whiptail
-	if command -v whiptail >/dev/null 2>&1; then
+	if command -v whiptail >/dev/null; then
 		whiptail --title "Confirmation" --yesno "$prompt" 0 0
 		return $?
 	fi
@@ -39,49 +39,53 @@ confirm() {
 	[[ "$answer" =~ ^[Yy]$ ]]
 }
 #
-# A cleaner, more robust checklist selector
+# Prompt with a checklist/radiolist
 checklist() {
-    local title="$1"
-    shift
-    local items=("$@")
+	local title="$1"
+	local type="$2"
+	shift 2
+	local items=("$@")
 	#
-    # Prompt with Whiplash
-    if command -v whiptail >/dev/null 2>&1; then
+	# Prompt with Whiplash
+	if command -v whiptail >/dev/null; then
 		# Parse the input into options for the user
-        local menuOptions=()
-        for item in "${items[@]}"; do
-            menuOptions+=("$item" "" "off")
-        done
-        #
-        # Swapping outputs: 3 becomes 1 (stdout), 1 becomes 2 (stderr), 2 becomes 3 (old stderr)
-        whiptail --separate-output --checklist "$title" 0 0 0 "${menuOptions[@]}" 3>&1 1>&2 2>&3
-        return $?
-    fi
+		local menuOptions=()
+		for item in "${items[@]}"; do
+			menuOptions+=("$item" "" "off")
+		done
+		#
+		# Swapping outputs: 3 becomes 1 (stdout), 1 becomes 2 (stderr), 2 becomes 3 (old stderr)
+		whiptail --separate-output --"$2" "$title" 0 0 0 "${menuOptions[@]}" 3>&1 1>&2 2>&3
+		return "$?"
+	fi
 	#
-    # Prompt with read command if whiplash isn't possible
+	# Prompt with read command if whiplash isn't possible
 	clear
 	#
 	# Give the user their options
-    echo "$title"
-    for i in "${!items[@]}"; do
-        printf "  [%d] %s\n" "$((i+1))" "${items[$i]}"
-    done
+	echo "$title"
+	local i=1
+	for item in "${items[@]}"; do
+		echo ">	$i) $item"
+		((i++))
+	done
 	#
-	# Actually prompt the user
-    read -r -p "Type numbers (comma-separated) or [ENTER] for none: " selection
-    [[ -z "$selection" ]] && return 0
+	# Prompt the user for their answer
+	echo
+	read -rp "Type numbers (comma-separated) or [ENTER] for none: " selection
+	[[ -z "$selection" ]] &&\
+	return 0
 	#
-    # Process selections
-    IFS=',' read -ra choices <<< "$selection"
-    for choice in "${choices[@]}"; do
-        # Strip whitespace and validate it's a number
-        choice=$(echo "$choice" | tr -d '[:space:]')
-        #
-		# Validate the input is an expected value and return the choices
-        [[ "$choice" =~ ^[0-9]+$ ]] &&\
+	# Parse response - Replace commas with spaces and load into an array
+	local selection="${selection//,/ }"
+	local selection=("$selection")
+	#
+	for choice in "${selection[@]}"; do
+		# Ensure the input is an expected value and return the choices
+		[[ "$choice" =~ ^[0-9]+$ ]] &&\
 		(( choice > 0 && choice <= ${#items[@]} )) &&\
 		echo "${items[$((choice-1))]}"
-    done
+	done
 }
 #
 # Pause the execution of the script
@@ -131,8 +135,8 @@ function sysdpatch() {
 #
 # Check for root permissions, if the script is running in a Bash shell and if the system daemon is SystemD
 function envCheck() {
-	if [ -z "$BASH_VERSION" ]; then
-		echo "❌: Shell must be Bash."
+	if [ -z "${BASH_SOURCE[0]}" ]; then
+		echo "❌: Shell must be Bash and script be NOT sourced"
 		exit 1
 	elif [ "$EUID" -ne 0 ]; then
 		echo "
@@ -153,21 +157,28 @@ function envCheck() {
 envCheck
 #
 # Install Whiptail 
-prepUI() {
+function prepUI() {
 	# Ensure fuser exists before lock checks
 	command -v fuser >/dev/null 2>&1 || secInstall psmisc
 	#
 	# Await for concurrent APT instances to close (up to 60s)
 	for i in {1..12}; do
-		fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock >/dev/null 2>&1 > /dev/null ||\
+		# Check for lock files
+		fuser \
+			/var/lib/dpkg/lock-frontend \
+			/var/lib/dpkg/lock \
+			/var/lib/apt/lists/lock \
+			>/dev/null 2>&1 >/dev/null ||\
 		break
+		#
+		# Pause for 5 seconds before checking again
 		echo "ℹ️: DPKG/APT is still in use—waiting for it to finish"
 		sleep 5
 	done
 	#
 	# Install whiptail non-interactively if it's not installed
 	export DEBIAN_FRONTEND=noninteractive
-	command -v whiptail > /dev/null 2>&1 ||\
+	command -v whiptail >/dev/null 2>&1 ||\
 	secInstall whiptail
 }
 prepUI
@@ -185,6 +196,7 @@ shopt -s nocasematch && echo "ℹ️: Responses are case insensitive."
 #
 # Makes echo automatically interpret backslash escapes like \n for newlines
 shopt -s xpg_echo
+#
 # Force-reinstall/install "$@", preffering maintainer configurations over local configurations
 secInstall() {
 	export DEBIAN_FRONTEND=noninteractive
@@ -211,7 +223,13 @@ echo "
 # Environment Setup
 #
 # Change working directory to the source of the script
-# [ "$(dirname "${BASH_SOURCE[0]}")" != "." ] && cd "$(dirname "${BASH_SOURCE[0]}")" || exit 4
+cd "$0" || { 
+	echo "
+		❌: Couldn't CD into the script's root directry
+		❌: The script needs to run in the directory it's stored at but can't CD into it, so exiting the script.
+	"
+	exit 4
+}
 #
 # Make a pipeline's exit code the exit code of the last failed command of the pipelines
 set -o pipefail
