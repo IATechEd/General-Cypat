@@ -125,12 +125,12 @@ envCheck
 #
 prepUI() {
     export DEBIAN_FRONTEND=noninteractive
-    apt-get -y update
-    # Ensure fuser exists (psmisc)
+# Ensure fuser exists before lock checks
     if ! command -v fuser >/dev/null 2>&1; then
+        apt-get -y update
         apt-get -y install psmisc
     fi
-# Wait for apt/dpkg locks
+# dpkg/apt locks
     local i
     for i in {1..30}; do
         if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || \
@@ -141,12 +141,14 @@ prepUI() {
             break
         fi
     done
-# Ensure whiptail exists for UI prompts
+    apt-get -y update
+# Ensure whiptail exists
     if ! command -v whiptail >/dev/null 2>&1; then
         apt-get -y install whiptail
     fi
 }
 prepUI
+
 
 
 
