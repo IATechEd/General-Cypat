@@ -7,15 +7,6 @@ export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 #
 # Remove possible masking functions/aliases
 "unset" whiptail debconf dpkg groupmod printf ps clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if "fi" continue "then" elif function while "do" "done" ssh-keygen pam-auth-update install
-#
-# Disable alias expansion
-shopt -u expand_aliases 2>/dev/null || true
-unalias -a 2>/dev/null || true
-echo "
-    ℹ️: Disabled alias expansion.
-    ℹ️: Using wrapped functions to prevent possible malicious aliases.
-"
-
 
 
 
@@ -25,14 +16,7 @@ echo "
 #
 # Special echo wrapper to remove trailing and leading whitespaces/newlines
 function echo() {
-    local msg="$*"
-# Trim leading whitespace/newlines
-    msg="${msg#"${msg%%[!$' \t\r\n']*}"}"
-# Trim trailing whitespace/newlines
-    msg="${msg%"${msg##*[!$' \t\r\n']}"}"
-# If empty after trim print nothing
-    [[ -z "$msg" ]] && return 0
-    command printf "%s\n" "$msg"
+    command echo "$1" | xargs -oI string echo "string"
 }
 #
 # Echo 25 newlines opposed to clearing the terminal to allow for scrolling up
@@ -190,6 +174,15 @@ secInstall() {
         -o Dpkg::Options::="--force-confdef" \
         "$@"
 }
+#
+# Disable alias expansion
+shopt -u expand_aliases 2>/dev/null || true
+unalias -a 2>/dev/null || true
+echo "
+    ℹ️: Disabled alias expansion.
+    ℹ️: Using wrapped functions to prevent possible malicious aliases.
+"
+
 
 
 
