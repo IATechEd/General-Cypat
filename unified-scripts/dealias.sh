@@ -12,20 +12,23 @@ export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 
 #
-# Helper Functions/Wrappers
+# Helper Functions, Wrappers & Variables
 #
-# Special echo wrapper to remove trailing and leading whitespaces/newlines
+# Regex to compare against to verify user input is a number
+numberCheck="^[0-9]+$"
+#
+# Echo wrapper to remove trailing and leading whitespaces/newlines
 function echo() {
 	command echo -e "$@" | xargs
 }
 #
-# Echo 25 newlines opposed to clearing the terminal to allow for scrolling
+# Print 25 newlines opposed to clearing to allow for scrolling
 function clear() {
 	command echo -e "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
 }
 #
 # Prompt the user with a yes/no question
-confirm() {
+function confirm() {
 	local prompt="$1"
 	#
 	# Prompt with whiptail
@@ -40,9 +43,12 @@ confirm() {
 }
 #
 # Prompt with a checklist/radiolist
-checklist() {
+function checklist() {
+	# Grab the title and type of checklist
 	local title="$1"
 	local type="$2"
+	#
+	# Grab all arguments past $2 and use as the options for the checklist
 	shift 2
 	local items=("$@")
 	#
@@ -63,8 +69,8 @@ checklist() {
 	clear
 	#
 	# Give the user their options
-	echo "$title"
-	local i=1
+	echo "======> $title <======"
+	local i=0
 	for item in "${items[@]}"; do
 		echo ">	$i) $item"
 		((i++))
@@ -80,34 +86,48 @@ checklist() {
 	local selection="${selection//,/ }"
 	local selection=("$selection")
 	#
-	for choice in "${selection[@]}"; do
-		# Ensure the input is an expected value and return the choices
-		[[ "$choice" =~ ^[0-9]+$ ]] &&\
-		(( choice > 0 && choice <= ${#items[@]} )) &&\
-		echo "${items[$((choice-1))]}"
+	# Validate user choices and return the choices
+	for choice in "${selection[@]}"; do 
+		if [[ "$choice" =~ $numberCheck ]] && (( choice >= 0 && choice <= ${#items[@]} )); then
+			#  ^ Ensure the input is a number
+			#                                    ^ Ensure the number is above or equal to 0
+			#                                                  ^ Ensure the number is less than or equal to the amount of options available
+			# If the above is all OK, send the option selected back to the script to parse
+    		echo "${items[$choice]}"
+		fi
 	done
+}
+#
+# Force-reinstall/install "$@", preffering new configurations over local changes
+secInstall() {
+	env DEBIAN_FRONTEND=noninteractive \
+		apt-get install \
+		-yf --reinstall --no-install-recommends \
+		-o Dpkg::Options::="--force-confnew" \
+		-o Dpkg::Options::="--force-confdef" \
+		"$@"
 }
 #
 # Pause the execution of the script
 function pause() {
 	# If whiplash is installed, use it for the pause prompt
 	command -v whiptail >/dev/null 2>&1 &&\
-	whiptail --title "SCRIPT PAUSED" --ok-button "Continue" --msgbox "Press [ENTER] or [RETURN] to continue..." 0 0 ||\
+	whiptail --title "SCRIPT PAUSED" --ok-button "Continue" --msgbox "Press [ENTER] to resume..." 0 0 ||\
 	#
 	# ...else, use the standard read command to pause.
 	echo "
 		⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
-		Press [ENTER] / [RETURN] to unpause the script.
+		Press [ENTER] to resume the script.
 		⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
 	"
-	read -r && echo "✅: Script unpaused."
+	read -r
+	echo "✅: Script unpaused."
 }
 # 
 # Quick service decomissioning
 function decommission() {
-	systemctl disable --now "$1" && systemctl mask "$1" &&\
-	echo "✅: Disabled and masked ($1)." ||\
-	echo "❌: Couldn't disable/mask ($1)."
+	systemctl disable --now "$1"
+	systemctl mask "$1"
 }
 #
 # Quickly apply SystemD override files for services
@@ -129,8 +149,7 @@ function sysdpatch() {
 	#
 	# Restart the service with new patches
 	systemctl daemon-reload
-	systemctl restart "$service.service" || echo "⚠️: Failed to restart ($service)"
-	echo "✅: ($service) patched and restarted."
+	systemctl restart "$service.service" || echo "❌: Couldn't restart ($service)."
 }
 #
 # Check for root permissions, if the script is running in a Bash shell and if the system daemon is SystemD
@@ -156,32 +175,27 @@ function envCheck() {
 }
 envCheck
 #
-# Install Whiptail 
-function prepUI() {
+# Install whiplash if it isn't installed
+function promptCheck() {
 	# Ensure fuser exists before lock checks
-	command -v fuser >/dev/null 2>&1 || secInstall psmisc
+	if command -v fuser >/dev/null 2>&1; then
+		secInstall psmisc
+	fi
 	#
 	# Await for concurrent APT instances to close (up to 60s)
 	for i in {1..12}; do
-		# Check for lock files
-		fuser \
-			/var/lib/dpkg/lock-frontend \
-			/var/lib/dpkg/lock \
-			/var/lib/apt/lists/lock \
-			>/dev/null 2>&1 >/dev/null ||\
-		break
+		# Check for APT lock files and stop checking if there are none
+		fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock >/dev/null 2>&1 >/dev/null || break
 		#
 		# Pause for 5 seconds before checking again
 		echo "ℹ️: DPKG/APT is still in use—waiting for it to finish"
 		sleep 5
 	done
 	#
-	# Install whiptail non-interactively if it's not installed
-	export DEBIAN_FRONTEND=noninteractive
-	command -v whiptail >/dev/null 2>&1 ||\
+	# Install whiptail non-interactively
 	secInstall whiptail
 }
-prepUI
+promptCheck
 
 
 
@@ -196,15 +210,6 @@ shopt -s nocasematch && echo "ℹ️: Responses are case insensitive."
 #
 # Makes echo automatically interpret backslash escapes like \n for newlines
 shopt -s xpg_echo
-#
-# Force-reinstall/install "$@", preffering maintainer configurations over local configurations
-secInstall() {
-	export DEBIAN_FRONTEND=noninteractive
-	apt-get -y --no-install-recommends install -f --reinstall \
-		-o Dpkg::Options::="--force-confnew" \
-		-o Dpkg::Options::="--force-confdef" \
-		"$@"
-}
 #
 # Disable alias expansion
 shopt -u expand_aliases 2>/dev/null || true
@@ -222,15 +227,6 @@ echo "
 #
 # Environment Setup
 #
-# Change working directory to the source of the script
-#cd "$0" || { 
-#	echo "
-#		❌: Couldn't CD into the script's root directry
-#		❌: The script needs to run in the directory it's stored at but can't CD into it, so exiting the script.
-#	"
-#	exit 4
-#}
-#
 # Make a pipeline's exit code the exit code of the last failed command of the pipelines
 set -o pipefail
 #
@@ -242,14 +238,13 @@ mkdir -p "$logDir"
 exitSummary="
 	🟩🟩🟩🟩🟩 Script Succeeded 🟩🟩🟩🟩🟩
 	
-	Please review all generated audit reports for any remaining issues
-	Check for suspicious files:
+	File checks:
 	>   $logDir/immutable-files.txt
 	>   $logDir/append-only-files.txt
 	>   $logDir/media-files.txt
 	>   $logDir/suspect-scripts.txt
 	
-	Check for bad binaries and permissions
+	Possibly compromised binaries and risky file permissions
 	>   $logDir/clamscan-audit.txt
 	>   $logDir/integrity-fails.txt
 	>   $logDir/chkrootkit-audit.txt
@@ -257,7 +252,7 @@ exitSummary="
 	>   $logDir/world-readable-files.txt
 	>   $logDir/suid-binaries.txt
 	
-	Check for backdoors and general vulnerabilities
+	Possible backdoors and general vulns
 	>   $logDir/possible-pam-hooks.txt
 	>   $logDir/lynis-audit.txt
 	>   $logDir/wordpress-vulns.txt
@@ -265,6 +260,4 @@ exitSummary="
 	
 	Verify your firewall rules with:
 	>   sudo ufw list verbose
-
-	🟩🟩🟩🟩🟩 Script Succeeded 🟩🟩🟩🟩🟩
 "
