@@ -125,6 +125,7 @@ envCheck
 #
 prepUI() {
     export DEBIAN_FRONTEND=noninteractive
+    apt-get -y update
     # Ensure fuser exists (psmisc)
     if ! command -v fuser >/dev/null 2>&1; then
         apt-get -y install psmisc

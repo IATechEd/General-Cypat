@@ -189,7 +189,7 @@ if confirm "Configure user & authentication management"; then
 	#
 	# Demote groups with GID 0 that aren't named root
 	clear
-	for rootGroup in $(getent groups | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
+	for rootGroup in $(getent group | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
 		groupmod -g "$tempID" "$rootGroup" &&\
 		echo "✅: Demoted group ($rootGroup) from UID 0 to UID $tempID."
 

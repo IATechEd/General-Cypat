@@ -163,20 +163,7 @@ function safeAdd() {
     echo -e "$1\t$2" >> "$3"
 }
 #
-# Quickly apply SystemD override files for services
-function sysdpatch() {
-    local service="${1%.service}"
-    local overrideFile="./systemd-overrides/$service.conf"
-    local targetDir="/etc/systemd/system/$service.service.d"
-    
-    if confirm "Apply $service SystemD overrides"; then
-        mkdir -p "$targetDir"
-        cp "$overrideFile" "$targetDir/override.conf"
-        systemctl daemon-reload
-        systemctl restart "$service"
-        echo "✅: $service overrides applied & service restarted"
-    fi
-}
+
 # 
 # Quick service decomissioning
 function decommission {
