@@ -80,6 +80,9 @@ reconPkgs=(
 	aircrack-ng
 	kismet
 	reaver
+	cmospwd
+	cupp3
+	fcrackzip
 )
 #
 # Packages which have been superceded and should be replaced/removed
