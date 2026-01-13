@@ -31,9 +31,7 @@ if confirm "
 	"; then
 
 	for file in /etc/bash.bashrc ~/.bashrc /etc/zsh/zshrc ~/.zshrc; do
-		if [ -e "$file" ]; then
-			mv "$file" "$file~"
-		fi
+		[ -e "$file" ] && mv "$file" "$file~"
 	done
 	echo "✅: Disabled global & user-specific bashrc files"
 fi
