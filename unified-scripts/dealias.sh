@@ -19,7 +19,7 @@ function echo() {
 	command echo -e "$@" | xargs
 }
 #
-# Echo 25 newlines opposed to clearing the terminal to allow for scrolling up
+# Echo 25 newlines opposed to clearing the terminal to allow for scrolling
 function clear() {
 	command echo -e "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
 }

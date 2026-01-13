@@ -53,20 +53,26 @@ if confirm "
 
 		Reinstall/install ${pkgs[*]} and update all native binaries, flatpaks and snaps
 	"; then
-	echo "
-		Next up: Package Repair & Cleanup
-		ℹ️: Note: services like Wi-Fi, firewalls, logging, etc. may be out-of-order during this
-	"
 	#
-	rm -rf /etc/ssh /etc/ufw /etc/rsyslog.d /etc/rsyslog.conf # Remove old configurations
-	apt-get update && apt-get full-upgrade --no-install-recommends -y # Update packages
-	dpkg-reconfigure --priority=low unattended-upgrades # Enable unattended upgrades
-	secInstall "${pkgs[@]}" # Force a reinstall of specified binaries, prioritizing new configurations
-	systemctl restart auditd # Start auditd logging
+	# Remove old configurations
+	rm -rf /etc/ssh /etc/ufw /etc/rsyslog.d /etc/rsyslog.conf
+	#
+	# Update all packages
+	apt-get update && apt-get full-upgrade --no-install-recommends -y
+	#
+	# Enable unattended upgrades
+	dpkg-reconfigure --priority=low unattended-upgrades
+	#
+	# Force a reinstall of specified binaries, prioritizing new configurations
+	secInstall "${pkgs[@]}"
+	#
+	# Start auditd logging
+	systemctl restart auditd
 	#
 	# Create empty/default configuration files for binaries
 	for fullFilePath in "${placeholderConfigFiles[@]}"; do
-		touch "$fullFilePath" && echo "✅: Created empty ($fullFilePath)."
+		touch "$fullFilePath" &&\
+		echo "✅: Created empty ($fullFilePath)."
 	done
 	#
 	# Update flatpaks and snap packages respectively
@@ -99,6 +105,7 @@ if confirm "
 
 		Apply hardened kernel configurations via sysctl
 	"; then
+	#
 	# Stage Configurations
 	echo "🚧: Staging configurations to /etc/sysctl.d/99-security.conf"
 	install -m 0644 -o root -g root -D ./general-confs/kernel.conf /etc/sysctl.d/99-security.conf &&\
@@ -235,19 +242,8 @@ if confirm "
 	#
 	# Apply global defaults via login.defs
 	for entry in "${loginDefConfigs[@]}"; do
-		key=$(echo "$entry" | cut -d" " -f1)
-		value=$(echo "$entry" | cut -d" " -f2)
-
-		if grep -Eq "^\s*#?\s*$key" /etc/login.defs; then
-			sed -Ei "s/^\s*#?\s*$key.*/$key   $value/" /etc/login.defs
-		else
-			echo "$key   $value" >> /etc/login.defs
-		fi
+		safeAdd "$entry"
 	done
-	echo "
-		✅: Enforced password aging policies for existing and new users
-		✅: Ensured secure hashing algorith for password hashing
-	"
 	#
 	# Move any password hashes from the passwd file to the shadow file to protect password hashes
 	pwconv

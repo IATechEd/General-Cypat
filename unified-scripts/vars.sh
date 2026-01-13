@@ -159,8 +159,12 @@ services=("$(TERM=dumb systemctl list-unit-files --type=service --no-legend --pl
 #
 # Remove existing values for a configuration and add your own
 function safeAdd() {
-    sed -i "/^$1\s/d" "$3"
-    echo -e "$1\t$2" >> "$3"
+	key=$(echo "$1" | cut -d" " -f1)
+	value=$(echo "$2" | cut -d" " -f2)
+	file="$3"
+	
+    sed -i "/^$key\s/d" "$file"
+    echo -e "$key\t$value" >> "$file"
 }
 #
 
