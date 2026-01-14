@@ -237,12 +237,12 @@ if confirm "
 		#
 		# Apply the password age restrictions to the user
 		chage -m 7 -M 90 -W 14 "$user" &&\
-		echo "✅: Changed age restrictions for password for user $(user)"
+		echo "✅: Changed age restrictions for password for user ($user)"
 	done
 	#
 	# Apply global defaults via login.defs
 	for entry in "${loginDefConfigs[@]}"; do
-		safeAdd "$entry"
+		safeAdd "$entry" /etc/login.defs
 	done
 	#
 	# Move any password hashes from the passwd file to the shadow file to protect password hashes

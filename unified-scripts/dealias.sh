@@ -38,7 +38,8 @@ function confirm() {
 	fi
 	#
 	# Prompt with read command as a fallback
-	read -rp "$prompt? [Y/N]: " answer
+	echo "$prompt"
+	read -rp "[Y/N]: " answer
 	[[ "$answer" =~ ^[Yy]$ ]]
 }
 #

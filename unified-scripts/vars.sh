@@ -9,7 +9,7 @@ loginDefConfigs=(
 	"PASS_WARN_AGE 14"
 	"ENCRYPT_METHOD YESCRYPT"
 	"UMASK 027"
-	CREATE_HOME yes
+	"CREATE_HOME yes"
 	"USERGROUPS_ENAB yes"
 )
 #
@@ -164,8 +164,8 @@ services=("$(TERM=dumb systemctl list-unit-files --type=service --no-legend --pl
 # Remove existing values for a configuration and add your own
 function safeAdd() {
 	key=$(echo "$1" | cut -d" " -f1)
-	value=$(echo "$2" | cut -d" " -f2)
-	file="$3"
+	value=$(echo "$1" | cut -d" " -f2)
+	file="$2"
 	
     sed -i "/^$key\s/d" "$file"
     echo -e "$key\t$value" >>"$file"
