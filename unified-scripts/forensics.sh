@@ -9,7 +9,13 @@
 flaggedRegex="(\bcurl\b|\bwget\b|\bbase64\b|\bchpasswd\b|\bnetcat\b|\bln\b|\bnc\b)"
 #
 # Locations to scan for binaries which aren't owned by an APT package
-PATHS="/bin /sbin /usr/bin /usr/sbin /usr/local/bin"
+PATHS=(
+	/bin
+	/sbin
+	/usr/bin
+	/usr/sbin
+	/usr/local/bin
+)
 
 
 
