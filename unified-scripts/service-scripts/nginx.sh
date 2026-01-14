@@ -32,19 +32,17 @@ systemctl enable nginx
 systemctl stop nginx
 #
 # Backup existing Nginx configurations
-echo "🚧: Backing up current Nginx configurations"
-cp -p "$nginxConfig" "$backupDir/nginx.conf"
-[ -f "$defaultWebsite" ] && cp -p "$defaultWebsite" "$backupDir/default"
+cp -p "$nginxConfig" "$backupDir/nginx.conf" 2>/dev/null
+cp -p "$defaultWebsite" "$backupDir/default" 2>/dev/null
 echo "ℹ️: Configuration backups are saved under ($backupDir)."
 #
 # Add Secure Headers to out-going requests
-echo "🚧: Writing security header Nginx snippet to config file..."
 mkdir -p /etc/nginx/snippets
-cat "./general-confs/security-headers.conf" >"$hardeningSnippets"
+install -m 0640 -u root -g root "./general-confs/nginx-headers.conf" "$hardeningSnippets"
 #
 # General Reduction of info leak
 echo "🚧: Writing global hardening config..."
-cat "./general-confs/99-hardening.conf" >"$hardeningGlobal"
+install -m 0640 -u root -g root "./general-confs/99-hardening.conf" "$hardeningGlobal"
 #
 # Ensures it contains the conf.d include
 echo "🚧: Ensuring nginx.conf includes /etc/nginx/conf.d/*.conf and snippets are used"
@@ -57,7 +55,7 @@ fi
 echo "🚧: Replacing default site with secure defaults..."
 cat ./general-confs/default >/etc/nginx/sites-available/default
 
-#Making sure settings in 99-hardening don't overlap with settings in nginx.conf
+# Making sure settings in 99-hardening don't overlap with settings in nginx.conf
 sed -i '/server_tokens/d' $nginxConfig
 sed -i '/client_body_buffer_size/d' $nginxConfig
 sed -i '/client_header_buffer_size/d' $nginxConfig
@@ -83,10 +81,8 @@ else
 		❌: Nginx config test failed.
 		🚧: Reverting to backups...
 	"
-	cp -p "$backupDir/nginx.conf" "$nginxConfig"
-	if [ -f "$backupDir/default" ]; then
-		cp -p "$backupDir/default" "$defaultWebsite"
-	fi
+	cp -p "$backupDir/nginx.conf" "$nginxConfig" 2>/dev/null
+	cp -p "$backupDir/default" "$defaultWebsite" 2>/dev/null
 	exit 1
 fi
 

@@ -4,14 +4,15 @@
 #
 "source" ../dealias.sh
 apacheMainConf="/etc/apache2/apache2.conf"
-apacheHardeningConf="/etc/apache2/conf-enabled/99-security.conf"
+apacheHardeningConf="/etc/apache2/conf-enabled/99-apache-security.conf"
 #
 # Confirm existence of drop-in configuration file
 touch "$apacheHardeningConf"
 #
 # Append a configuration if the configuration doesn't already exist; otherwise skip.
 function safeAdd() {
-	grep -qF -- "$1" "$apacheMainConf" || echo "$1" >>"$apacheMainConf"
+	grep -qF -- "$1" "$apacheMainConf" ||\
+	echo "$1" >>"$apacheMainConf"
 }
 
 
@@ -22,12 +23,10 @@ function safeAdd() {
 # Service Hardening
 #
 # Comment out Indexing commands in ALL config files (prevents the "Invalid command IndexIgnore" error)
-echo "
-	🚧: Hardening Apache...
-	🚧: Cleaning up orphaned indexing commands...
-"
-find /etc/apache2 -type f -name "*.conf" -exec sed -i~ "s/^\s*IndexIgnore/# IndexIgnore/g" {} +
-find /etc/apache2 -type f -name "*.conf" -exec sed -i "s/^\s*IndexOptions/# IndexOptions/g" {} +
+find /etc/apache2 -type f -name "*.conf"\
+	-exec sed -i~ "s/^\s*IndexIgnore/# IndexIgnore/g" {} +
+find /etc/apache2 -type f -name "*.conf"\
+	-exec sed -i "s/^\s*IndexOptions/# IndexOptions/g" {} +
 #
 # Fix the "Options" error in main config
 sed -i 's/^.*Options.*Indexes.*$/\tOptions None/g'
@@ -42,11 +41,11 @@ safeAdd "ServerSignature Off"
 #
 # Standardizes the /var/www/ block to "Options None" and "AllowOverride None"
 echo "🚧: Hardening Directory blocks..."
-sed -i~ '
-	/<Directory[[:space:]]\+\/var\/www\/>/,/<\/Directory>/{
-	s/^[[:space:]]*Options.*/\tOptions None/
-	s/^[[:space:]]*AllowOverride.*/\tAllowOverride None/}
-'
+sed -Ei~ '
+	/<Directory\s\+\/var\/www\/>/,/<\/Directory>/{
+	s/^\s*Options.*/\tOptions None/
+	s/^\s*AllowOverride.*/\tAllowOverride None/}
+' "$apacheMainConf"
 #
 # Header Configuration
 echo "🚧: Adding Security Headers..."

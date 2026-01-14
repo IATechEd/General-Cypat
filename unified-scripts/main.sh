@@ -108,7 +108,7 @@ if confirm "
 	#
 	# Stage Configurations
 	echo "🚧: Staging configurations to /etc/sysctl.d/99-security.conf"
-	install -m 0644 -o root -g root -D ./general-confs/kernel.conf /etc/sysctl.d/99-security.conf &&\
+	install -m 0640 -o root -g root -D ./general-confs/kernel.conf /etc/sysctl.d/99-security.conf &&\
 	echo "✅: Staged settings to /etc/sysctl.d/99-security.conf"
 	#
 	# Apply Configurations
@@ -217,11 +217,11 @@ if confirm "
 	"; then
 	# Install pwquality policy
 	clear
-	install -m 0644 -o root -g root -D ./general-confs/pwquality.conf /etc/security/pwquality.conf
+	install -m 0640 -o root -g root -D ./general-confs/pwquality.conf /etc/security/pwquality.conf
 	#
 	# Backup and replace any existing password quality configuration and install ours
 	stat /usr/share/pam-configs/pwquality && mv /usr/share/pam-configs/pwquality{,.disabled}
-	install -m 0644 -o root -g root -D ./general-confs/pwquality /usr/share/pam-configs/pwquality
+	install -m 0640 -o root -g root -D ./general-confs/pwquality /usr/share/pam-configs/pwquality
 	#
 	# Reject login requests for users with no password
 	sed -i~ "s/\s*nullok//g" /usr/share/pam-configs/unix &&\
@@ -344,7 +344,7 @@ for service in "${services[@]}"; do
 			apache2)
 				sysdpatch "apache2"
 				mkdir /etc/apache2/conf-enabled
-				install -m 0644 -o root -g root -D ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
+				install -m 0640 -o root -g root -D ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
 			;;
 		esac
 	fi
@@ -380,7 +380,6 @@ chown root:shadow /etc/shadow /etc/gshadow
 chmod 640 /etc/shadow /etc/gshadow
 chmod 644 /etc/passwd /etc/group
 chmod 440 /etc/sudoers
-stat /etc/passwd /etc/group /etc/shadow /etc/gshadow /etc/sudoers
 
 
 
@@ -398,9 +397,9 @@ if confirm "
 		Enable account lockout policies via faillock
 	"; then
 	echo "🚧: Enabling account lockout policies"
-	install -m 0644 -o root -g root -D ./general-confs/faillock /usr/share/pam-configs/faillock
-	install -m 0644 -o root -g root -D ./general-confs/faillock_reset /usr/share/pam-configs/faillock_reset
-	install -m 0644 -o root -g root -D ./general-confs/faillock_notify /usr/share/pam-configs/faillock_notify
+	install -m 0640 -o root -g root -D ./general-confs/faillock /usr/share/pam-configs/faillock
+	install -m 0640 -o root -g root -D ./general-confs/faillock_reset /usr/share/pam-configs/faillock_reset
+	install -m 0640 -o root -g root -D ./general-confs/faillock_notify /usr/share/pam-configs/faillock_notify
 	pam-auth-update --package
 	# Disable guest log on with lightdm
 	sed -Ei "s/^# allow-guest.*/allow-guest=false/" /etc/lightdm/lightdm.conf
