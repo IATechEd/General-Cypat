@@ -21,7 +21,7 @@ Ensure all directories and files have correct permissions
 
 Nuclear Option for ensuring permission integrity for binaries (reinstall EVERY package):
 for pkg in $(dpkg --get-selections | awk '{print $1}'); do 
-    apt-get install --reinstall "$pkg"
+	apt-get install --reinstall "$pkg"
 done
 
 Check firewall/UFW
@@ -29,8 +29,8 @@ sudo apt install ufw
 sudo ufw enable
 sudo ufw status verbose
 Ensure:
-    Outgoing: allow
-    Incoming: deny
+	Outgoing: allow
+	Incoming: deny
 ^ Outgoing: deny is also more secure but is absolutely prone to breakage. 
 ^ With incoming: deny, you'll need to manually whitelist the programs/ports being used with sudo ufw allow in (program/port) 
 

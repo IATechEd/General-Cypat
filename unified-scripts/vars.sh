@@ -17,9 +17,9 @@ loginDefConfigs=(
 pkgs=(
 	psmisc
 	whiptail
-    debconf
-    libpam-modules
-    debsums
+	debconf
+	libpam-modules
+	debsums
 	bat
 	unattended-upgrades
 	sudo
@@ -44,7 +44,7 @@ pkgs=(
 #
 # Packages used for recon/pen-testing which may not be needed
 reconPkgs=(
-    doona
+	doona
 	xprobe
 	arp-scan
 	wireshark
@@ -87,7 +87,7 @@ reconPkgs=(
 #
 # Packages which have been superceded and should be replaced/removed
 insecPkgs=(
-    telnetd-ssl
+	telnetd-ssl
 	inetutils-telnetd
 	rlogind
 	rsh-server
@@ -114,7 +114,7 @@ insecPkgs=(
 #
 # Services which have been superceded and should be disabled
 insecServices=(
-    telnet
+	telnet
 	rlogind
 	rshd
 	rcmd
@@ -167,16 +167,16 @@ function safeAdd() {
 	value=$(echo "$1" | cut -d" " -f2)
 	file="$2"
 	
-    sed -i "/^$key\s/d" "$file"
-    echo -e "$key\t$value" >>"$file"
+	sed -i "/^$key\s/d" "$file"
+	echo -e "$key\t$value" >>"$file"
 }
 #
 
 # 
 # Quick service decomissioning
 function decommission {
-    # Disable, stop and mask the service immediately
-    systemctl disable --now "$1" &&\
-    systemctl mask "$1" &&\
-    echo "✅: $1 disabled and masked."
+	# Disable, stop and mask the service immediately
+	systemctl disable --now "$1" &&\
+	systemctl mask "$1" &&\
+	echo "✅: $1 disabled and masked."
 }

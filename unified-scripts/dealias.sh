@@ -91,10 +91,10 @@ function checklist() {
 	for choice in "${selection[@]}"; do 
 		if [[ "$choice" =~ $numberCheck ]] && (( choice >= 0 && choice <= ${#items[@]} )); then
 			#  ^ Ensure the input is a number
-			#                                    ^ Ensure the number is above or equal to 0
-			#                                                  ^ Ensure the number is less than or equal to the amount of options available
+			#									^ Ensure the number is above or equal to 0
+			#												  ^ Ensure the number is less than or equal to the amount of options available
 			# If the above is all OK, send the option selected back to the script to parse
-    		echo "${items[$choice]}"
+			echo "${items[$choice]}"
 		fi
 	done
 }

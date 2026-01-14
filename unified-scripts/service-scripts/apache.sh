@@ -11,7 +11,7 @@ touch "$apacheHardeningConf"
 #
 # Append a configuration if the configuration doesn't already exist; otherwise skip.
 function safeAdd() {
-    grep -qF -- "$1" "$apacheMainConf" || echo "$1" >>"$apacheMainConf"
+	grep -qF -- "$1" "$apacheMainConf" || echo "$1" >>"$apacheMainConf"
 }
 
 
@@ -23,8 +23,8 @@ function safeAdd() {
 #
 # Comment out Indexing commands in ALL config files (prevents the "Invalid command IndexIgnore" error)
 echo "
-    🚧: Hardening Apache...
-    🚧: Cleaning up orphaned indexing commands...
+	🚧: Hardening Apache...
+	🚧: Cleaning up orphaned indexing commands...
 "
 find /etc/apache2 -type f -name "*.conf" -exec sed -i~ "s/^\s*IndexIgnore/# IndexIgnore/g" {} +
 find /etc/apache2 -type f -name "*.conf" -exec sed -i "s/^\s*IndexOptions/# IndexOptions/g" {} +
@@ -43,19 +43,21 @@ safeAdd "ServerSignature Off"
 # Standardizes the /var/www/ block to "Options None" and "AllowOverride None"
 echo "🚧: Hardening Directory blocks..."
 sed -i~ '
-    /<Directory[[:space:]]\+\/var\/www\/>/,/<\/Directory>/{
-    s/^[[:space:]]*Options.*/\tOptions None/
-    s/^[[:space:]]*AllowOverride.*/\tAllowOverride None/}
+	/<Directory[[:space:]]\+\/var\/www\/>/,/<\/Directory>/{
+	s/^[[:space:]]*Options.*/\tOptions None/
+	s/^[[:space:]]*AllowOverride.*/\tAllowOverride None/}
 '
 #
 # Header Configuration
 echo "🚧: Adding Security Headers..."
-safeAdd "<IfModule mod_headers.c>"
-safeAdd '   Header always set X-Frame-Options "SAMEORIGIN"'
-safeAdd '   Header always set X-Content-Type-Options "nosniff"'
-safeAdd '   Header always set X-XSS-Protection "1; mode=block"'
-safeAdd '   Header always set Content-Security-Policy "default-src '\''self'\'';"'
-safeAdd "</IfModule>"
+echo '
+	<IfModule mod_headers.c>
+		Header always set X-Frame-Options "SAMEORIGIN"
+		Header always set X-Content-Type-Options "nosniff"
+		Header always set X-XSS-Protection "1; mode=block"
+		Header always set Content-Security-Policy "default-src "self";
+	</IfModule>
+' >>"$apacheMainConf"
 
 
 
@@ -67,17 +69,17 @@ safeAdd "</IfModule>"
 echo "🚧: Verifying configuration syntax..."
 a2enmod headers
 if apache2ctl -t; then
-    echo "
-        ✅: Syntax OK
-        🚧: Restarting Apache...
-    "
-    systemctl restart apache2
+	echo "
+		✅: Syntax OK
+		🚧: Restarting Apache...
+	"
+	systemctl restart apache2
 else
-    echo "
-        ❌: Syntax check failed
-        ℹ️: Run \"apache2ctl -t\" to see why.
-    "
-    exit 1
+	echo "
+		❌: Syntax check failed
+		ℹ️: Run \"apache2ctl -t\" to see why.
+	"
+	exit 1
 fi
 
 
@@ -91,13 +93,13 @@ fi
 echo "ℹ️: Space-seperated inputs required (i.e. 80 8080 4320)"
 read -rp "What port(s) does your webserver use? (Enter nothing for defaults): " ports
 for port in $ports; do
-    if [[ $port =~ ^[0-9]+$ ]]; then
-        ufw allow in "$port"/tcp && echo "✅: Exempting port ($port/tcp)"
-    else
-        echo "❌: Erroneous input (at \"$port\") so exempting default web server port (80/tcp)."
-        ufw allow in 80/tcp
-        continue
-    fi
+	if [[ $port =~ $numberCheck ]]; then
+		ufw allow in "$port"/tcp && echo "✅: Exempting port ($port/tcp)"
+	else
+		echo "❌: Erroneous input (at \"$port\") so exempting default web server port (80/tcp)."
+		ufw allow in 80/tcp
+		continue
+	fi
 done
 
 

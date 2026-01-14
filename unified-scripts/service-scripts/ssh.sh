@@ -16,14 +16,14 @@ echo "ℹ️: Backups created at $backupConfig"
 #
 # Helper function to safely set SSH configurations
 setConfig() {
-    local key="$1"
-    local value="$2"
+	local key="$1"
+	local value="$2"
 
-    if grep -qE "^#?\s*${key}\s+" "$sshConfig"; then
-        sed -i "s|^\s*#\?\s*${key}\s\+.*|${key} ${value}|" "$sshConfig"
-    else
-        echo "${key} ${value}" >>"$sshConfig"
-    fi
+	if grep -qE "^#?\s*${key}\s+" "$sshConfig"; then
+		sed -i "s|^\s*#\?\s*${key}\s\+.*|${key} ${value}|" "$sshConfig"
+	else
+		echo "${key} ${value}" >>"$sshConfig"
+	fi
 }
 
 
@@ -71,17 +71,17 @@ setConfig "PrintMotd" "no"
 #
 # SSH Group Check
 if getent group ssh &>/dev/null; then
-    members=$(getent group ssh | awk -F: '{print $3, $4}')
-    if [ -n "$members" ]; then
-        echo "
-            The following users are in the SSH group and may be able to SSH into this machine:
-            $members
-        "
-    else
-        echo "ℹ️: Group \"ssh\" exists but has no members"
-    fi
+	members=$(getent group ssh | awk -F: '{print $3, $4}')
+	if [ -n "$members" ]; then
+		echo "
+			The following users are in the SSH group and may be able to SSH into this machine:
+			$members
+		"
+	else
+		echo "ℹ️: Group \"ssh\" exists but has no members"
+	fi
 else
-    echo "ℹ️: Group \"ssh\" doesn't exist in the group lists"
+	echo "ℹ️: Group \"ssh\" doesn't exist in the group lists"
 fi
 
 
@@ -94,16 +94,16 @@ fi
 # Validates configurations and restarts SSH
 echo "🚧: Validating configuration(s)..."
 if sshd -t ; then
-    systemctl restart ssh
-    echo "
-        ✅: SSH configuration validated successfully
-        🚧: SSH service restarting
-    "
+	systemctl restart ssh
+	echo "
+		✅: SSH configuration validated successfully
+		🚧: SSH service restarting
+	"
 else   
-    echo "❌: Configuration validation failed. Reverting to backupConfigs..."
-    cp -p "$backupConfig" "$sshConfig"
-    systemctl restart ssh
-    exit 1
+	echo "❌: Configuration validation failed. Reverting to backupConfigs..."
+	cp -p "$backupConfig" "$sshConfig"
+	systemctl restart ssh
+	exit 1
 fi
 
 
@@ -114,11 +114,11 @@ fi
 # UFW Exemption
 #
 read -rp "What's the SSH port for this machine? (Enter nothing for default): " port
-if [[ $port =~ ^[0-9]+$ ]]; then
-    ufw allow in "$port"/tcp && echo "✅: Exempted port ($port/tcp)"
+if [[ $port =~ $numberCheck ]]; then
+	ufw allow in "$port"/tcp && echo "✅: Exempted port ($port/tcp)"
 else
-    echo "❌: No valid port number provided, exempting default SSH port (20/tcp)"
-    ufw allow in 20/tcp
+	echo "❌: No valid port number provided, exempting default SSH port (20/tcp)"
+	ufw allow in 20/tcp
 fi
 
 

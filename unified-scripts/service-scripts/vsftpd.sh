@@ -13,14 +13,14 @@ certFile="$certDir/vsftpd.pem"
 #
 # Helper function to apply VSFTPD configurations
 setConfig() {
-    local key="$1"
-    local value="$2"
+	local key="$1"
+	local value="$2"
 
-    if grep -qE "^#?\s*${key}=" "$vsftpdConfig"; then
-        sed -i "s|^\s*#\?\s*${key}=.*|${key}=${value}|" "$vsftpdConfig"
-    else
-        echo "${key}=${value}" >>"$vsftpdConfig"
-    fi
+	if grep -qE "^#?\s*${key}=" "$vsftpdConfig"; then
+		sed -i "s|^\s*#\?\s*${key}=.*|${key}=${value}|" "$vsftpdConfig"
+	else
+		echo "${key}=${value}" >>"$vsftpdConfig"
+	fi
 }
 #
 # Backup existing configurations
@@ -45,9 +45,9 @@ secInstall vsftpd openssl
 # Harden VSFTPD
 #
 if ! [ -f "$certFile" ]; then
-    echo "🚧: Generating TLS certificate"
-    openssl req -x509 -nodes -days 365 -newkey rsa:4096 -keyout "$certFile" -out "$certFile" -subj "/CN=FTP Server"
-    chmod 600 "$certFile"
+	echo "🚧: Generating TLS certificate"
+	openssl req -x509 -nodes -days 365 -newkey rsa:4096 -keyout "$certFile" -out "$certFile" -subj "/CN=FTP Server"
+	chmod 600 "$certFile"
 fi
 # Apply configurations
 echo "🚧: Applying secure VSFTPD configurations..."
@@ -118,13 +118,13 @@ setConfig "require_ssl_reuse" "NO"
 #
 echo "🚧: Validating VSFTPD configuration..."
 if vsftpd "$vsftpdConfig" &>/dev/null; then
-    systemctl restart vsftpd
-    echo "✅: VSFTPD started securely"
+	systemctl restart vsftpd
+	echo "✅: VSFTPD started securely"
 else
-    echo "❌: Configuration validation error; reverting to backup(s)..."
-    cp -p "$backup" "$vsftpdConfig"
-    systemctl restart vsftpd
-    exit 1
+	echo "❌: Configuration validation error; reverting to backup(s)..."
+	cp -p "$backup" "$vsftpdConfig"
+	systemctl restart vsftpd
+	exit 1
 fi
 
 

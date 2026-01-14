@@ -125,72 +125,72 @@ fi
 # User & Group Auditing
 #
 if confirm "Configure user & authentication management"; then
-    # Get authorized users and administrator users
-    echo "ℹ️: Comma-seperated entries only (i.e. \"john,jane,chris,lord_farquaad,hi123\")"
-    read -rp "Who is allowed on the system? (Include admins): " authorizedUsers
-    read -rp "Who are the admins?: " admins
-    read -rp "What are the groups exclusive to admins?: " adminGroups
+	# Get authorized users and administrator users
+	echo "ℹ️: Comma-seperated entries only (i.e. \"john,jane,chris,lord_farquaad,hi123\")"
+	read -rp "Who is allowed on the system? (Include admins): " authorizedUsers
+	read -rp "Who are the admins?: " admins
+	read -rp "What are the groups exclusive to admins?: " adminGroups
 	#
-    # Parse provided user input into arrays
-    IFS=, read -rA authorizedUsers <<< "$authorizedUsers"
-    IFS=, read -rA admins <<< "$admins"
-    IFS=, read -rA adminGroups <<< "$adminGroups"
+	# Parse provided user input into arrays
+	IFS=, read -rA authorizedUsers <<< "$authorizedUsers"
+	IFS=, read -rA admins <<< "$admins"
+	IFS=, read -rA adminGroups <<< "$adminGroups"
 	#
-    # Audit users & their groups
-    clear
-    for user in $(getent passwd | awk -F: '($3 >= 1000) && ($1 != "root") && ($7 !~ /(nologin|false)$/) { print $1 }'); do
-        # Skip user if user is the user running the script
-        [ "$user" == "$(logname)" ] && continue
+	# Audit users & their groups
+	clear
+	for user in $(getent passwd | awk -F: '($3 >= 1000) && ($1 != "root") && ($7 !~ /(nologin|false)$/) { print $1 }'); do
+		# Skip user if user is the user running the script
+		[ "$user" == "$(logname)" ] && continue
 		#
-        # Check if user is authorized or an admin
-        found=false
-        for authUser in "${authorizedUsers[@]}" "${admins[@]}"; do
-            [ "$user" == "$authUser" ] && found=true && break
-        done
+		# Check if user is authorized or an admin
+		found=false
+		for authUser in "${authorizedUsers[@]}" "${admins[@]}"; do
+			[ "$user" == "$authUser" ] && found=true && break
+		done
 		#
-        # Delete unauthorized users
-        if [ "$found" == false ]; then
-            userdel -r "$user" &&\
+		# Delete unauthorized users
+		if [ "$found" == false ]; then
+			userdel -r "$user" &&\
 			echo "✅: Deleted unauthorized user ($user)"
 
-            continue
-        fi
+			continue
+		fi
 		#
-        # Remove admin groups from non-admin authorized users
-        isAdmin=false
-        for admin in "${admins[@]}"; do
-            [ "$user" == "$admin" ] && isAdmin=true && break
-        done
+		# Remove admin groups from non-admin authorized users
+		isAdmin=false
+		for admin in "${admins[@]}"; do
+			[ "$user" == "$admin" ] && isAdmin=true && break
+		done
 		#
 		# Cleanly iterate through adminGroups to remove user
-        if [ "$isAdmin" == false ]; then
-            echo "🚧: Removing administrator groups from ($user)"
-            for group in "${adminGroups[@]}"; do
-                gpasswd -d "$user" "$group" &&\
+		if [ "$isAdmin" == false ]; then
+			echo "🚧: Removing administrator groups from ($user)"
+			for group in "${adminGroups[@]}"; do
+				gpasswd -d "$user" "$group" &&\
 				echo "✅: Removed group ($group) from non-admin user ($user)"
-            done
-        fi
-    done
+			done
+		fi
+	done
 	#
-    # Purge Crontabs
-    clear
-    if confirm "Delete crontabs for all users (to remove persistent backdoors)"; then
-        for user in $(getent passwd | cut -d: -f1); do
-            crontab -ru "$user" 2>/dev/null &&\
+	# Purge Crontabs
+	clear
+	if confirm "Delete crontabs for all users (to remove persistent backdoors)"; then
+		for user in $(getent passwd | cut -d: -f1); do
+			crontab -ru "$user" 2>/dev/null &&\
 			echo "✅: Removed crontab for user ($user)"
-        done
-    fi
+		done
+	fi
 	#
-    # Demote users found with UID 0 that isn't root
-    clear
-    for rootAccount in $(getent passwd | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
-        if ! confirm "Should ($rootAccount) have UID 0 (aka root privileges)?"; then
-            usermod -u "$tempID" "$rootAccount" &&\
+	# Demote users found with UID 0 that isn't root
+	clear
+	for rootAccount in $(getent passwd | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
+		if ! confirm "Should ($rootAccount) have UID 0 (aka root privileges)?"; then
+			usermod -u "$tempID" "$rootAccount" &&\
 			echo "✅: Demoted user ($rootAccount) from UID 0 to UID $tempID."
 
-            (( tempID-- ))
-        fi
-    done
+			(( tempID-- ))
+		fi
+	done
 	#
 	# Demote groups with GID 0 that aren't named root
 	clear
@@ -314,18 +314,18 @@ removedServices=$(checklist "Choose services to REMOVE" "checklist" "${services[
 for service in "${services[@]}"; do
 	# Mark any service that was selected to be removed, to be removed.
 	isDel=
-    for keptService in $removedServices; do
-        [ "$service" == "$keptService" ] && isDel=true && break
-    done
+	for keptService in $removedServices; do
+		[ "$service" == "$keptService" ] && isDel=true && break
+	done
 	#
 	# If service was marked to be removed, uninstall if possible; if not, fallback to disable and masking.
-    if [ "$isDel" = "true" ]; then
-        unitFilePath=$(systemctl show -p FragmentPath --value "$service")
+	if [ "$isDel" = "true" ]; then
+		unitFilePath=$(systemctl show -p FragmentPath --value "$service")
 		if [ -f "$unitFilePath" ]; then
 			servicePkg=$(dpkg -S "$unitFilePath" | cut -d: -f1)
 			apt-get remove --purge -y "$servicePkg" || decommission "$service"
 		fi
-    else
+	else
 		# If not removed/disabled, run some small patches on it if patches for service exists.
 		case "$service" in
 			ssh*)

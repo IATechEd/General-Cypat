@@ -20,20 +20,20 @@ PATHS="/bin /sbin /usr/bin /usr/sbin /usr/local/bin"
 #
 # Wordpress Scanning
 if confirm "Is there a webserver and does it use Wordpress"; then
-    # Install Ruby and dev tools
-    secInstall wordpress ruby-full build-essential libcurl4-openssl-dev -y
-    #
-    # Install WPScan as a system tool
-    gem install wpscan
-    #
-    # Remove building dependencies
-    apt-get remove build-essential libcurl4-openssl-dev -y
-    apt-get autoremove
-    #
-    # Run the scan
-    read -rp "What port is the webserver with Wordpress on?: " port
-    wpscan --url "http://127.0.0.1:$port" --enumerate p |\
-    tee "$logDir/wordpress-vulns.txt"
+	# Install Ruby and dev tools
+	secInstall wordpress ruby-full build-essential libcurl4-openssl-dev -y
+	#
+	# Install WPScan as a system tool
+	gem install wpscan
+	#
+	# Remove building dependencies
+	apt-get remove build-essential libcurl4-openssl-dev -y
+	apt-get autoremove
+	#
+	# Run the scan
+	read -rp "What port is the webserver with Wordpress on?: " port
+	wpscan --url "http://127.0.0.1:$port" --enumerate p |\
+	tee "$logDir/wordpress-vulns.txt"
 fi
 #
 # Log open ports
@@ -99,14 +99,14 @@ tee "$logDir/integrity-fails.txt"
 # Unidentified binary finder
 echo "🚧: Scanning for binaries not recognized by APT..."
 for dir in "${PATHS[@]}"; do
-    if [ -d "$dir" ]; then
-        for file in "$dir"/*; do
-            # Skip if it's a directory
-            [ -d "$file" ] && continue
-            #
-            # Search the dpkg database for the file
-            dpkg-query -S "$file" 2>/dev/null |\
-            tee -a "$logDir/binaries-not-owned-by-apt.txt"
-        done
-    fi
+	if [ -d "$dir" ]; then
+		for file in "$dir"/*; do
+			# Skip if it's a directory
+			[ -d "$file" ] && continue
+			#
+			# Search the dpkg database for the file
+			dpkg-query -S "$file" 2>/dev/null |\
+			tee -a "$logDir/binaries-not-owned-by-apt.txt"
+		done
+	fi
 done
