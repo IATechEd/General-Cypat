@@ -42,9 +42,10 @@ safeAdd "ServerSignature Off"
 # Standardizes the /var/www/ block to "Options None" and "AllowOverride None"
 echo "🚧: Hardening Directory blocks..."
 sed -Ei~ '
-	/<Directory\s\+\/var\/www\/>/,/<\/Directory>/{
-	s/^\s*Options.*/\tOptions None/
-	s/^\s*AllowOverride.*/\tAllowOverride None/}
+	/<Directory\s+\/var\/www\/>/,/<\/Directory>/ {
+		s/^\s*Options.*/\tOptions None/
+		s/^\s*AllowOverride.*/\tAllowOverride None/
+	}
 ' "$apacheMainConf"
 #
 # Header Configuration
