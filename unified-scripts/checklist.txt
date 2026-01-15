@@ -2,7 +2,9 @@ Update repositories
 Upgrade packages
 Upgrade snaps and flatpaks if applicable
 
-Ensure /etc/bash.bashrc and ~/.bashrc are normal and not infected with malicious aliases and functions
+Ensure your shell isn't compromised
+- Backslash escape, quote, or use absolute paths to binaries for important commands
+- Does /etc/bash.bashrc or ~/.bashrc have suspicious commands?
 
 Secure Kernel Configurations
 - Enable SYN cookies to prevent a form of DoS
