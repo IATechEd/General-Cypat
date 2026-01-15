@@ -29,8 +29,8 @@ Check users, user groups, shells, passwords and user IDs.
 - Set ENCRYPT_METHOD to yescrypt or SHA-512 if yescrypt isn't available
 
 Ensure all directories and files have correct permissions
-- /boot is read-only
-- preferably /usr is mounted as read-only (AFTER UPDATES.)
+- /boot is preferably mounted as read-only (AFTER YOU RUN UPDATES.)
+- /usr preferably is mounted as read-only (AFTER YOU RUN UPDATES.)
 - /etc/shadow and /etc/gshadow are 600 and owned by root:shadow
 - /etc/passwd, /etc/group and /etc/sshd_config are 644 and owned by root:root
 - /etc/ssh/sshd_config.d should be 700 and owned by root:root
@@ -56,7 +56,7 @@ Webserver vulns
 
 Restrict systemd service units with only the neccessary permissions
 - Just apply sandboxing in general.
-- See (https://docs.rockylinux.org/9/guides/security/systemd_hardening) for more info
+- See [this page](https://docs.rockylinux.org/9/guides/security/systemd_hardening) for more info
 
 PAM configuration
 - Ensure PAM uses proper password quality checks, i.e. cannot reuse the past 3 passwords, has to have (x) amount of symbols/numbers/capitals/lowercases, etc.
