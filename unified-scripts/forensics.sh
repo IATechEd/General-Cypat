@@ -47,21 +47,17 @@ if confirm "Is there a webserver and does it use Wordpress"; then
 	#
 	# Run the scan
 	read -rp "What port is the webserver with Wordpress on?: " port
-	wpscan --url "http://127.0.0.1:$port" --enumerate p |\
-		tee "$logDir/wordpress-vulns.txt"
+	wpscan --url "http://127.0.0.1:$port" --enumerate p >"$logDir/wordpress-vulns.txt"
 fi
 #
 # Log open ports
-ss -tulpn | grep -v "127.0.0.1" |\
-	tee "$logDir/open-ports.txt"
+ss -tulpn | grep -v "127.0.0.1" >"$logDir/open-ports.txt"
 #
 # Scan for Malicious PAM Hooks
-grep -r "pam_exec.so" /etc/pam.d/ |\
-	tee "$logDir/possible-pam-hooks.txt"
+grep -r "pam_exec.so" /etc/pam.d/ >"$logDir/possible-pam-hooks.txt"
 #
 # Lynis System Audit
-lynis audit system |\
-	tee "$logDir/lynis-audit.txt"
+lynis audit system >"$logDir/lynis-audit.txt"
 
 
 
@@ -71,34 +67,35 @@ lynis audit system |\
 # File Permission/Content Auditing
 #
 # Log world-writable files and directories which lack a sticky-bit and aren't one of the 3 usual directories
-find / -xdev -type d \( -perm -0002 -a ! -perm -1000 \) \
-	-not -path "/tmp*" -not -path "/var/tmp*" -not -path "/dev/shm*" \
+find / -xdev -type d \( -perm -0002 -a ! -perm -1000 \)\
+	-not -path "/tmp*" -not -path "/var/tmp*" -not -path "/dev/shm*"\
 	>"$logDir/world-writables.txt"
 #
 # Log world-readable files
-find / -xdev -type f -perm -o+r \
-	-not -path "/tmp/*" -not -path "/var/tmp/*" -not -path "/dev/shm/*" 2>/dev/null \
+find / -xdev -type f -perm -o+r\
+	-not -path "/tmp/*" -not -path "/var/tmp/*" -not -path "/dev/shm/*" 2>/dev/null\
 	>"$logDir/world-readable-files.txt"
 #
 # Scan for media files in home directories
 find /home -xdev -type f -exec file --mime-type {} + |\
-	grep -iE 'audio/|video/' |\
-	tee "$logDir/media-files.txt"
+	grep -iE 'audio/|video/'\
+	>"$logDir/media-files.txt"
 #
 # Log SUID binaries
-find / -xdev -type f -perm -4000 -ls 2>/dev/null |\
-	tee "$logDir/suid-binaries.txt"
+find / -xdev -type f -perm -4000 -ls 2>/dev/null\
+	>"$logDir/suid-binaries.txt"
 #
 # Log SGID binaries
-find / -xdev -type f -perm -2000 -ls 2>/dev/null |\
-	tee "$logDir/sgid-binaries.txt"
+find / -xdev -type f -perm -2000 -ls 2>/dev/null\
+	>"$logDir/sgid-binaries.txt"
 #
 # Scans files for keywords indicative of exfiltration or malicious intent
 find / -xdev -type f -print0 2>/dev/null |\
 	xargs -0 file |\
 	grep "\bscript\b" |\
 	cut -d: -f1 |\
-	xargs grep -lE "$flaggedRegex" >>"$logDir/suspect-scripts.txt"
+	xargs grep -lE "$flaggedRegex"\
+	>"$logDir/suspect-scripts.txt"
 
 
 
@@ -113,16 +110,13 @@ for pkg in "${scanPkgs[@]}"; do
 done
 #
 # ClamAV malware scan
-clamscan / -ior |\
-	tee "$logDir/clamscan-audit.txt"
+clamscan / -ior >"$logDir/clamscan-audit.txt"
 #
 # Chkrootkit rootkit scan
-chkrootkit |\
-	tee "$logDir/chkrootkit-audit.txt"
+chkrootkit >"$logDir/chkrootkit-audit.txt"
 #
 # DebSums binary integrity check
-debsums -s 2>&1 |\
-	tee "$logDir/integrity-fails.txt"
+debsums -s >"$logDir/integrity-fails.txt"
 #
 # Unidentified binary finder
 echo "🚧: Scanning for binaries not recognized by APT..."
@@ -133,8 +127,7 @@ for dir in "${PATHS[@]}"; do
 			[ -d "$file" ] && continue
 			#
 			# Search the dpkg database for the file
-			dpkg-query -S "$file" 2>/dev/null |\
-				tee -a "$logDir/binaries-not-owned-by-apt.txt"
+			dpkg-query -S "$file" 2>/dev/null >"$logDir/binaries-not-owned-by-apt.txt"
 		done
 	fi
 done

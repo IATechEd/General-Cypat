@@ -19,7 +19,10 @@ numberCheck="^[0-9]+$"
 #
 # Echo wrapper to remove trailing and leading whitespaces/newlines
 function echo() {
-	command echo -e "$@" | xargs
+	# Read the message line-by-line to avoid flattening the text into 1 line
+	command echo -e "$@" | while read -r line; do
+		command echo "$line" | xargs
+	done
 }
 #
 # Print 25 newlines opposed to clearing to allow for scrolling
@@ -27,18 +30,11 @@ function clear() {
 	command echo -e "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
 }
 #
+#
 # Prompt the user with a yes/no question
 function confirm() {
 	local prompt="$1"
-	#
-	# Prompt with whiptail
-	if command -v whiptail >/dev/null; then
-		whiptail --title "Confirmation" --yesno "$prompt" 0 0
-		return $?
-	fi
-	#
-	# Prompt with read command as a fallback
-	echo "$prompt"
+	echo "$prompt?"
 	read -rp "[Y/N]: " answer
 	[[ "$answer" =~ ^[Yy]$ ]]
 }
@@ -62,7 +58,7 @@ function checklist() {
 		done
 		#
 		# Swapping outputs: 3 becomes 1 (stdout), 1 becomes 2 (stderr), 2 becomes 3 (old stderr)
-		whiptail --separate-output --"$2" "$title" 0 0 0 \
+		whiptail --separate-output --"$2" "$title" 0 0 0\
 			"${menuOptions[@]}" 3>&1 1>&2 2>&3
 		return "$?"
 	fi
@@ -92,8 +88,8 @@ function checklist() {
 	for choice in "${selection[@]}"; do 
 		if [[ "$choice" =~ $numberCheck ]] && (( choice >= 0 && choice <= ${#items[@]} )); then
 			#  ^ Ensure the input is a number
-			#									^ Ensure the number is above or equal to 0
-			#												  ^ Ensure the number is less than or equal to the amount of options available
+			#									 ^ Ensure the number is above or equal to 0
+			#												    ^ Ensure the number is less than or equal to the amount of options available
 			# If the above is all OK, send the option selected back to the script to parse
 			echo "${items[$choice]}"
 		fi
@@ -102,31 +98,23 @@ function checklist() {
 #
 # Force-reinstall/install "$@", preffering new configurations over local changes
 secInstall() {
-	env DEBIAN_FRONTEND=noninteractive \
-		apt-get install \
-		-yf --reinstall --no-install-recommends \
-		-o Dpkg::Options::="--force-confnew" \
-		-o Dpkg::Options::="--force-confdef" \
+	env DEBIAN_FRONTEND=noninteractive\
+		apt-get install\
+		-yf --reinstall --no-install-recommends\
+		-o Dpkg::Options::="--force-confnew"\
+		-o Dpkg::Options::="--force-confdef"\
 		"$@"
 }
 #
 # Pause the execution of the script
 function pause() {
-	# If whiplash is installed, use it for the pause prompt
-	if command -v whiptail >/dev/null; then
-		whiptail --title "SCRIPT PAUSED" \
-			--ok-button "Continue" \
-			--msgbox "Press [ENTER] to resume..." 0 0
-	else
-		# ...else, use the standard read command to pause.
-		echo "
-			⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
-			Press [ENTER] to resume the script.
-			⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
-		"
-		read -r
-		echo "✅: Script unpaused."
-	fi	
+	echo "
+		⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
+		    Press [ENTER] to resume the script.
+		⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
+	"
+	read -r
+	echo "✅: Script unpaused."
 }
 # 
 # Quick service decomissioning
@@ -143,9 +131,6 @@ function sysdpatch() {
 	local targetDir="/etc/systemd/system/$service.service.d"
 	mkdir -p "$targetDir"
 	#
-	# Confirm the user wants to apply the patch
-	confirm "Apply ($service) SystemD overrides" || return 0
-	#
 	# Apply the patch
 	if ! cp "$overrideFile" "$targetDir/override.conf"; then
 		echo "❌: Couldn't apply patch for ($service)."
@@ -155,6 +140,19 @@ function sysdpatch() {
 	# Restart the service with new patches
 	systemctl daemon-reload
 	systemctl restart "$service.service" || echo "❌: Couldn't restart ($service)."
+}
+#
+# A function to help with verboseness/error handling in the script while keeping the script readable and decluttered
+function chainer() {
+	for cmd in "$@"; do
+		if eval "$cmd"; then
+			echo "✅: ($cmd) was successful."
+		else
+			local status="$?"
+			echo "❌: ($cmd) failed with code ($status)"
+			return "$status"
+		fi
+	done
 }
 #
 # Check for root permissions, if the script is running in a Bash shell and if the system daemon is SystemD
@@ -168,7 +166,7 @@ function envCheck() {
 			sudo bash $0
 		"
 		exit 2
-	elif [[ "$(cat /proc/1/comm 2>/dev/null)" != "systemd" ]]; then
+	elif [ "$(cat /proc/1/comm 2>/dev/null)" != "systemd" ]; then
 		echo "❌: System is not using SystemD which is the only system daemon supported by this script."
 		exit 3
 	fi
@@ -190,11 +188,11 @@ function promptCheck() {
 	# Await for concurrent APT instances to close (up to 60s)
 	for i in {1..12}; do
 		# Check for APT lock files and stop checking if there are none
-		fuser \
-			/var/lib/dpkg/lock-frontend \
-			/var/lib/dpkg/lock \
-			/var/lib/apt/lists/lock \
-			>/dev/null 2>&1 >/dev/null ||\
+		fuser\
+			/var/lib/dpkg/lock-frontend\
+			/var/lib/dpkg/lock\
+			/var/lib/apt/lists/lock\
+			>/dev/null 2>&1 ||\
 			break
 		#
 		# Pause for 5 seconds before checking again
@@ -202,7 +200,7 @@ function promptCheck() {
 		sleep 5
 	done
 	#
-	# Install whiptail non-interactively
+	# Install whiptail
 	secInstall whiptail
 }
 promptCheck
@@ -213,13 +211,16 @@ promptCheck
 
 
 #
-# Environment Options
+# Environment Setup
 #
 # Disable case-sensitivity for script user input
 shopt -s nocasematch && echo "ℹ️: Responses are case insensitive."
 #
-# Makes echo automatically interpret backslash escapes like \n for newlines
-shopt -s xpg_echo
+# Include hidden directories when globbing
+shopt -s dotglob
+#
+# Avoid erroring if a directory is empty when globbing
+shopt -s nullglob
 #
 # Disable alias expansion
 shopt -u expand_aliases 2>/dev/null || true
@@ -228,14 +229,6 @@ echo "
 	ℹ️: Disabled alias expansion.
 	ℹ️: Using wrapped functions to prevent possible malicious aliases.
 "
-
-
-
-
-
-
-#
-# Environment Setup
 #
 # Make a pipeline's exit code the exit code of the last failed command of the pipelines
 set -o pipefail
@@ -247,28 +240,27 @@ mkdir -p "$logDir"
 # A summary provided to the user at the end of the runtime of the script informing them of where to look for more info
 exitSummary="
 	🟩🟩🟩🟩🟩 Script Succeeded 🟩🟩🟩🟩🟩
-	
 	File checks:
-	>   $logDir/immutable-files.txt
-	>   $logDir/append-only-files.txt
-	>   $logDir/media-files.txt
-	>   $logDir/suspect-scripts.txt
-	
+	-    $logDir/immutable-files.txt
+	-    $logDir/append-only-files.txt
+	-    $logDir/media-files.txt
+	-    $logDir/suspect-scripts.txt
+.
 	Possibly compromised binaries and risky file permissions
-	>   $logDir/clamscan-audit.txt
-	>   $logDir/integrity-fails.txt
-	>   $logDir/chkrootkit-audit.txt
-	>   $logDir/world-writable-files.txt
-	>   $logDir/world-readable-files.txt
-	>   $logDir/suid-binaries.txt
-	>   $logDir/sgid-binaries.txt
-	
+	-    $logDir/clamscan-audit.txt
+	-    $logDir/integrity-fails.txt
+	-    $logDir/chkrootkit-audit.txt
+	-    $logDir/world-writable-files.txt
+	-    $logDir/world-readable-files.txt
+	-    $logDir/suid-binaries.txt
+	-    $logDir/sgid-binaries.txt
+.
 	Possible backdoors and general vulns
-	>   $logDir/possible-pam-hooks.txt
-	>   $logDir/lynis-audit.txt
-	>   $logDir/wordpress-vulns.txt
-	>   $logDir/open-ports.txt
-	
+	-    $logDir/possible-pam-hooks.txt
+	-    $logDir/lynis-audit.txt
+	-    $logDir/wordpress-vulns.txt
+	-    $logDir/open-ports.txt
+.
 	Verify your firewall rules with:
-	>   sudo ufw list verbose
+	-    sudo ufw list verbose
 "

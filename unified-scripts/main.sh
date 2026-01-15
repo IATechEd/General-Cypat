@@ -27,13 +27,14 @@ if confirm "
 		Help Pages:
 		https://superuser.com/questions/144339/vimrc-screenrc-bashrc-kshrc-etc-what-does-the-rc-mean
 
-		Disable your user-specific & global bash/zsh rc files
+		Backup and disable your shell RC files
 	"; then
 
-	for file in /etc/bash.bashrc ~/.bashrc /etc/zsh/zshrc ~/.zshrc; do
-		[ -e "$file" ] && mv "$file" "$file~"
+	for file in "${shellRCs[@]}"; do
+		chainer\
+			"[ -f $file ]"
+			"mv $file $file~"
 	done
-	echo "✅: Disabled global & user-specific bashrc files"
 fi
 
 
@@ -41,9 +42,9 @@ fi
 
 
 #
-# Assistive Binary Installation & Critical Package Integrity Confirmation
+# Dependency Installation & Critical package Reinstallation
 #
-# Update and Force Reinstall Critical Packages
+# Update and force-reinstall critical packages
 clear
 if confirm "
 		Help Pages:
@@ -55,39 +56,46 @@ if confirm "
 	"; then
 	#
 	# Remove old configurations
-	rm -rf /etc/ssh /etc/ufw /etc/rsyslog.d /etc/rsyslog.conf
+	chainer "rm -rf /etc/ssh /etc/ufw /etc/rsyslog.d /etc/rsyslog.conf"
 	#
 	# Update all packages
-	apt-get update && apt-get full-upgrade --no-install-recommends -y
+	chainer\
+		"apt-get update"\
+		"apt-get full-upgrade --no-install-recommends -y"
+	#
+	# Reinstall/install specific binaries
+	chainer "secInstall ${pkgs[*]}"
 	#
 	# Enable unattended upgrades
-	dpkg-reconfigure --priority=low unattended-upgrades
-	#
-	# Force a reinstall of specified binaries, prioritizing new configurations
-	secInstall "${pkgs[@]}"
+	chainer "dpkg-reconfigure --priority=low unattended-upgrades"
 	#
 	# Start auditd logging
-	systemctl restart auditd
+	chainer "systemctl restart auditd"
 	#
 	# Create empty/default configuration files for binaries
 	for fullFilePath in "${placeholderConfigFiles[@]}"; do
-		touch "$fullFilePath" && echo "✅: Created empty ($fullFilePath)."
+		chainer "touch $fullFilePath"
 	done
 	#
 	# Update flatpaks and snap packages respectively
-	flatpak update -y && echo "✅: Updated flatpaks"
-	snap refresh -y && echo "✅: Updated snaps"
+	chainer \
+		"command -v flatpak >/dev/null 2>/dev/null"\
+		"flatpak update -y"
+	chainer \
+		"command -v snap >/dev/null 2>/dev/null"\
+		"snap refresh -y"
 fi
 #
 # Uninstall hacking packages
 if confirm "Remove \"hacker tools\" from the system (i.e. johntheripper, aircrack-ng, etc.)"; then 
-	dpkg --purge --force-depends "${reconPkgs[@]}"
-	apt-get autoremove
+	chainer \
+		"dpkg --purge --force-depends ${reconPkgs[*]}"\
+		"apt-get autoremove"
 fi
 #
 # Remove netcat and nc binaries manually
 if confirm "Manually delete the netcat and nc binaries (to avoid breaking dependencies)"; then 
-	rm -f /usr/bin/nc /usr/bin/netcat
+	chainer "rm -f /usr/bin/nc /usr/bin/netcat"
 fi
 
 
@@ -105,15 +113,11 @@ if confirm "
 		Apply hardened kernel configurations via sysctl
 	"; then
 	#
-	# Stage Configurations
-	echo "🚧: Staging configurations to /etc/sysctl.d/99-security.conf"
-	install -m 0640 -o root -g root \
-		-D ./general-confs/kernel.conf /etc/sysctl.d/99-security.conf &&\
-		echo "✅: Staged settings to /etc/sysctl.d/99-security.conf"
-	#
-	# Apply Configurations
-	echo "🚧: Applying kernel parameters..."
-	sysctl -p /etc/sysctl.d/99-security.conf && sysctl --system && echo "✅: System kernel parameters updated successfully."
+	# Stage and apply kernel configurations
+	chainer\
+		"install -m 0640 -o root -g root -D ./general-confs/kernel.conf /etc/sysctl.d/99-security.conf"\
+		"sysctl -p /etc/sysctl.d/99-security.conf"\
+		"sysctl --system"
 fi
 
 
@@ -141,6 +145,9 @@ if confirm "Configure user & authentication management"; then
 		# Skip user if user is the user running the script
 		[ "$user" == "$(logname)" ] && continue
 		#
+		# Break the loop if any of the required variables are missing
+		[[ -z "$authorizedUsers" || -z "$admins" || -z "$adminGroups" ]] && break
+		#
 		# Check if user is authorized or an admin
 		found=false
 		for authUser in "${authorizedUsers[@]}" "${admins[@]}"; do
@@ -149,7 +156,7 @@ if confirm "Configure user & authentication management"; then
 		#
 		# Delete unauthorized users
 		if [ "$found" == false ]; then
-			userdel -r "$user" && echo "✅: Deleted unauthorized user ($user)"
+			chainer "userdel -r $user"
 			continue
 		fi
 		#
@@ -163,7 +170,7 @@ if confirm "Configure user & authentication management"; then
 		if [ "$isAdmin" == false ]; then
 			echo "🚧: Removing administrator groups from ($user)"
 			for group in "${adminGroups[@]}"; do
-				gpasswd -d "$user" "$group" && echo "✅: Removed group ($group) from non-admin user ($user)"
+				chainer "gpasswd -d $user $group"
 			done
 		fi
 	done
@@ -172,7 +179,7 @@ if confirm "Configure user & authentication management"; then
 	clear
 	if confirm "Delete crontabs for all users (to remove persistent backdoors)"; then
 		for user in $(getent passwd | cut -d: -f1); do
-			crontab -ru "$user" 2>/dev/null && echo "✅: Removed crontab for user ($user)"
+			chainer "crontab -ru $user 2>/dev/null"
 		done
 	fi
 	#
@@ -180,7 +187,7 @@ if confirm "Configure user & authentication management"; then
 	clear
 	for rootAccount in $(getent passwd | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
 		if ! confirm "Should ($rootAccount) have UID 0 (aka root privileges)?"; then
-			usermod -u "$tempID" "$rootAccount" && echo "✅: Demoted user ($rootAccount) from UID 0 to UID $tempID."
+			chainer "usermod -u $tempID $rootAccount"
 			(( tempID-- ))
 		fi
 	done
@@ -188,8 +195,10 @@ if confirm "Configure user & authentication management"; then
 	# Demote groups with GID 0 that aren't named root
 	clear
 	for rootGroup in $(getent group | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
-		groupmod -g "$tempID" "$rootGroup" && echo "✅: Demoted group ($rootGroup) from UID 0 to UID $tempID."
-		(( tempID-- ))
+		if ! confirm "Should ($rootGroup) have GID 0 (which isn't as bad as a UID 0 user but still poses minor risk)"; then
+			"groupmod -g $tempID $rootGroup"
+			(( tempID-- ))
+		fi
 	done
 fi
 
@@ -206,20 +215,16 @@ if confirm "
 
 		Configure PAM and password quality/age policies to secure defaults
 	"; then
-	# Install pwquality policy
-	clear
-	install -m 0640 -o root -g root -D ./general-confs/pwquality.conf /etc/security/pwquality.conf
+	# Backup existing PAM pwquality template
+	mv /usr/share/pam-configs/pwquality{,.disabled} 2>/dev/null
 	#
-	# Backup and replace any existing password quality configuration and install ours
-	stat /usr/share/pam-configs/pwquality && mv /usr/share/pam-configs/pwquality{,.disabled}
-	install -m 0640 -o root -g root -D ./general-confs/pwquality /usr/share/pam-configs/pwquality
+	# Insert our PAM pwquality template and pwquality configuration
+	chainer\
+		"install -m 0640 -o root -g root -D ./general-confs/pwquality /usr/share/pam-configs/pwquality"\
+		"install -m 0640 -o root -g root -D ./general-confs/pwquality.conf /etc/security/pwquality.conf"
 	#
 	# Reject login requests for users with no password
-	sed -i~ "s/\s*nullok//g" /usr/share/pam-configs/unix &&\
-	echo "
-		✅: Backed up the original configuration to its \"~\" counterpart at (/usr/share/pam-configs/unix~)
-		✅: Removed all nullok lines from (/usr/share/pam-configs/unix)
-	"
+	chainer "sed -i~ s/\s*nullok//g /usr/share/pam-configs/unix"
 	#
 	# Enforce Password Age Policies (Applies exclusively to non-system users (UID >= 1000))
 	for user in $(getent passwd | awk -F: '$3 >= 1000 { print $1 }'); do 
@@ -227,7 +232,7 @@ if confirm "
 		[ "$user" == "$(logname)" ] && continue
 		#
 		# Apply the password age restrictions to the user
-		chage -m 7 -M 90 -W 14 "$user" && echo "✅: Changed age restrictions for password for user ($user)"
+		chainer "chage -m 7 -M 90 -W 14 $user"
 	done
 	#
 	# Apply global defaults via login.defs
@@ -236,13 +241,13 @@ if confirm "
 	done
 	#
 	# Move any password hashes from the passwd file to the shadow file to protect password hashes
-	pwconv
+	chainer "pwconv"
 	#
 	# Check users with duplicate usernames and ask if they should be removed
-	pwck -r
+	chainer "pwck -r"
 	#
 	# Update PAM configurations
-	pam-auth-update --force --package
+	chainer "pam-auth-update --force --package"
 fi
 
 
@@ -259,16 +264,15 @@ echo "
 
 	Next up - Default Firewall Rules (UFW)
 " && pause
-if ufw enable --force && ufw default deny incoming && ufw default allow outgoing; then
+chainer\
+	"ufw --force enable"\
+	"ufw default deny incoming"\
+	"ufw default allow outgoing" &&\
 	echo "
 		✅: Configured default UFW rules
-		>	Incoming ➡️🖳: ❌
-		>	Outgoing ⬅️🖳: ✅
+		-    Incoming ➡️🖳: ❌
+		-    Outgoing ⬅️🖳: ✅
 	"
-else
-	echo "❌: Something went wrong while configuring the firewall."
-fi
-	
 
 
 
@@ -292,8 +296,9 @@ done
 #
 # Uninstall insecure packages
 if confirm "Remove insecure/legacy packages (e.g., telnetd, snmp, finger)"; then
-	apt-get remove --purge -y "${insecPkgs[@]}" 2>/dev/null
-	apt-get autoremove
+	chainer\
+		"apt-get remove --purge -y ${insecPkgs[*]}"\
+		"apt-get autoremove"
 fi
 #
 # Audit SystemD service units
@@ -311,7 +316,7 @@ for service in "${services[@]}"; do
 		unitFilePath=$(systemctl show -p FragmentPath --value "$service")
 		if [ -f "$unitFilePath" ]; then
 			servicePkg=$(dpkg -S "$unitFilePath" | cut -d: -f1)
-			apt-get remove --purge -y "$servicePkg" || decommission "$service"
+			chainer "apt-get remove --purge -y $servicePkg || decommission $service"
 		fi
 	else
 		# If not removed/disabled, run some small patches on it if patches for service exists.
@@ -332,7 +337,7 @@ for service in "${services[@]}"; do
 			apache2)
 				sysdpatch "apache2"
 				mkdir /etc/apache2/conf-enabled
-				install -m 0640 -o root -g root \
+				install -m 0640 -o root -g root\
 					-D ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
 			;;
 		esac
@@ -355,80 +360,80 @@ systemctl daemon-reload
 # Filesystem & Permission Tweaks
 #
 # Add Sticky Bit to world-writable directories
-find / -xdev -type d -perm -0002 ! -perm -1000 -exec chmod +t {} +
+find / -xdev -type d -perm -0002 ! -perm -1000 -exec chmod -f +t {} +
 #
-# For files with an invalid owning user/group, change the owning user/group to root
+# For files with an invalid owner user/group, change the owner user/group to root
 find / -xdev \( -nouser -o -nogroup \) -exec chown -h root:root {} +
 #
 # Remove broken symlinks
 find / -xdev -xtype l -exec rm {} +
 #
 # Password file permission remediation
-chown root:root /etc/passwd /etc/group /etc/sudoers
-chown root:shadow /etc/shadow /etc/gshadow
+chainer "chown root:root /etc/passwd /etc/group /etc/sudoers"
+chainer "chown root:shadow /etc/shadow /etc/gshadow"
 if grep -q "^shadow:" /etc/group; then
-	chown root:shadow /etc/shadow /etc/gshadow
-	chmod 640 /etc/shadow /etc/gshadow
+	chainer "chown root:shadow /etc/shadow /etc/gshadow"
+	chainer "chmod -f 640 /etc/shadow /etc/gshadow"
 else
-	chown root:root /etc/shadow /etc/gshadow
-	chmod 600 /etc/shadow /etc/gshadow
+	chainer "chown root:root /etc/shadow /etc/gshadow"
+	chainer "chmod -f 600 /etc/shadow /etc/gshadow"
 fi
-chmod 644 /etc/passwd /etc/group
-chmod 440 /etc/sudoers
+chainer "chmod -f 644 /etc/passwd /etc/group"
+chainer "chmod -f 440 /etc/sudoers"
 #
 # Ensure only root can read the bootloader config
-chown root:root /boot/grub/grub.cfg || chown root:root /boot/grub2/grub.cfg
-chmod 700 /boot
-chmod 600 /boot/grub/grub.cfg || chmod 600 /boot/grub2/grub.cfg
-chmod o-rx /boot
+chainer "chown root:root /boot/grub/grub.cfg || chown root:root /boot/grub2/grub.cfg"
+chainer "chmod -f 700 /boot"
+chainer "chmod -f 600 /boot/grub/grub.cfg || chmod -f 600 /boot/grub2/grub.cfg"
+chainer "chmod -f o-rx /boot"
 #
 # Secure cron tabs and directories
-chown root:root /etc/crontab /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/cron.d /etc/cron.allow /etc/at.allow
-chmod 600 /etc/crontab
-chmod 700 /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/cron.d
+chainer "chown root:root /etc/crontab /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/cron.d /etc/cron.allow /etc/at.allow"
+chainer "chmod -f 600 /etc/crontab"
+chainer "chmod -f 700 /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/cron.d"
 #
 # Prevent non-root users from viewing kernel symbol maps
-chmod 600 /boot/System.map-*
+chainer "chmod -f 600 /boot/System.map-*"
 #
 # Secure sudoers configuration
-chown -R root:root /etc/sudoers.d
-chmod 750 /etc/sudoers.d
-chmod 440 /etc/sudoers.d/*
+chainer "chown -R root:root /etc/sudoers.d"
+chainer "chmod -f 750 /etc/sudoers.d"
+chainer "chmod -f 440 /etc/sudoers.d/*"
 #
 # Secure SSH configurations
-chown -R root:root /etc/ssh /etc/ssh/sshd_config  /etc/ssh/sshd_config.d
-chmod 700 /etc/ssh /etc/ssh/sshd_config.d
-chmod 600 /etc/ssh/*_key /etc/ssh/sshd_config /etc/cron.allow /etc/at.allow /etc/ssh/sshd_config.d/*.conf
-chmod 644 /etc/ssh/*.pub
+chainer "chown -R root:root /etc/ssh /etc/ssh/sshd_config  /etc/ssh/sshd_config.d"
+chainer "chmod -f 700 /etc/ssh /etc/ssh/sshd_config.d"
+chainer "chmod -f 600 /etc/ssh/*_key /etc/ssh/sshd_config /etc/cron.allow /etc/at.allow /etc/ssh/sshd_config.d/*.conf"
+chainer "chmod -f 644 /etc/ssh/*.pub"
 #
 # Secure MOTD/banners are secured
-chown root:root /etc/issue /etc/issue.net /etc/motd
-chmod 644 /etc/issue /etc/issue.net /etc/motd
+chainer "chown root:root /etc/issue /etc/issue.net /etc/motd"
+chainer "chmod -f 644 /etc/issue /etc/issue.net /etc/motd"
 #
 # Ensure log files are secured
-chown root:root /var/log
-chmod 750 /var/log
+chainer "chown root:root /var/log"
+chainer "chmod -f 750 /var/log"
 #
 # Secure rsyslog or syslog-ng configs
-chown root:root /etc/rsyslog.conf /etc/rsyslog.d/* 2>/dev/null
-chmod 640 /etc/rsyslog.conf /etc/rsyslog.d/* 2>/dev/null
+chainer "chown root:root /etc/rsyslog.conf /etc/rsyslog.d/*"
+chainer "chmod -f 640 /etc/rsyslog.conf /etc/rsyslog.d/*"
 #
 # Secure Auditd logs and configs
-chown root:root /etc/audit/audit.rules /etc/audit/auditd.conf
-chmod 640 /etc/audit/audit.rules /etc/audit/auditd.conf
+chainer "chown root:root /etc/audit/audit.rules /etc/audit/auditd.conf"
+chainer "chmod -f 640 /etc/audit/audit.rules /etc/audit/auditd.conf"
 #
 # Restrict dmesg access
-chmod 700 /bin/dmesg || chmod 700 /usr/bin/dmesg
+chainer "chmod -f 700 /bin/dmesg || chmod -f 700 /usr/bin/dmesg"
 #
 # Secure existing home directories (non-recursive to avoid breaking apps)
-chmod 700 /home/*
+chainer "chmod -f 700 /home/*"
 #
 # Secure global shell profiles
-chown root:root /etc/profile /etc/bashrc /etc/bash.bashrc /etc/profile.d/*
-chmod 644 /etc/profile /etc/bashrc /etc/bash.bashrc /etc/profile.d/*
+chainer "chown root:root /etc/profile /etc/bashrc /etc/bash.bashrc /etc/profile.d/*"
+chainer "chmod -f 644 /etc/profile /etc/bashrc /etc/bash.bashrc /etc/profile.d/*"
 #
 # Ensure sticky-bit on world-writable dirs
-chmod +t /tmp /var/tmp /dev/shm
+chainer "chmod -f +t /tmp /var/tmp /dev/shm"
 
 
 
@@ -445,20 +450,18 @@ if confirm "
 		Enable account lockout policies via faillock
 	"; then
 	echo "🚧: Enabling account lockout policies"
-	install -m 0640 -o root -g root \
-		-D ./general-confs/faillock /usr/share/pam-configs/faillock
-	install -m 0640 -o root -g root \
-		-D ./general-confs/faillock_reset /usr/share/pam-configs/faillock_reset
-	install -m 0640 -o root -g root \
-		-D ./general-confs/faillock_notify /usr/share/pam-configs/faillock_notify
-	pam-auth-update --package
-	# Disable guest log on with lightdm
-	sed -Ei "s/^# allow-guest.*/allow-guest=false/" /etc/lightdm/lightdm.conf
-	#
-	# Disable automatic log on with lightdm
+	chainer\
+		"install -m 0640 -o root -g root -D ./general-confs/faillock /usr/share/pam-configs/faillock"\
+		"install -m 0640 -o root -g root -D ./general-confs/faillock_reset /usr/share/pam-configs/faillock_reset"\
+		"install -m 0640 -o root -g root -D ./general-confs/faillock_notify /usr/share/pam-configs/faillock_notify"\
+		"pam-auth-update --package"
+fi
+#
+# Disable guest and automatic logon in lightdm (and backup the original lightdm.conf as needed)
+if confirm "Are you using lightdm"; then
+	sed -Ei~ "s/^# allow-guest.*/allow-guest=false/" /etc/lightdm/lightdm.conf
 	sed -Ei "s/^# AutomaticLogin.*/AutomaticLogin=false/" /etc/lightdm/lightdm.conf
 fi
-
 
 
 

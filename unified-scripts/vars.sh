@@ -145,6 +145,14 @@ placeholderConfigFiles=(
 	/etc/at.allow
 )
 #
+#
+shellRCs=(
+	/etc/bash.bashrc
+	~/.bashrc
+	/etc/zsh/zshrc
+	~/.zshrc
+)
+#
 # The ID to count down from for each demoted/changed UID/GID
 tempID=99999
 #
