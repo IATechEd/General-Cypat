@@ -1,60 +1,54 @@
 Update repositories
 Upgrade packages
-sudo apt update && sudo apt full-upgrade
-
-Update anything else
-apply updates to those services using: systemctl restart <sercive> --now
+Upgrade snaps and flatpaks if applicable
 
 Ensure /etc/bash.bashrc and ~/.bashrc are normal and not infected with malicious aliases and functions
 
 Secure Kernel Configurations
-Paste ./drop-in/99-security-hardening.conf to /etc/sysctl.d/99-hardened.conf
-Apply new configurations with sudo sysctl -p /etc/sysctl.d/99-hardened.conf
+- Enable SYN cookies to prevent a form of DoS
+- Log martian IPs (IPs which are thought to be impossible)
 
 Check users, user groups, shells, passwords and user IDs.
-^ Ensure root user is disabled.
+- Ensure root user is disabled.
+- Ensure users have only the neccessary permissions
+- Ensure users have only the neccessary groups
+- Ensure only root has UID 0
+- Ensure only recognized users are on the systemctl
+- Ensure passwords are as documented
+- Ensure all passwords are secure
+- Ensure ALL password hashes are in /etc/shadow and NOT /etc/passwd
 
 Set UMASK in /etc/login.defs to 027
-^ IT IS AN ISSUE IF THERE IS NOT A UMASK!!!
+- Set to 022 if 027 is, by your judgement, too strict. (027 - by default, no permissions for other users that aren't the owning group or owning user)
 
 Ensure all directories and files have correct permissions
+- /boot is read-only
+- preferably /usr is mounted as read-only (AFTER UPDATES.)
 
-Nuclear Option for ensuring permission integrity for binaries (reinstall EVERY package):
-for pkg in $(dpkg --get-selections | awk '{print $1}'); do 
-	apt-get install --reinstall "$pkg"
-done
-
-Check firewall/UFW
-sudo apt install ufw
-sudo ufw enable
-sudo ufw status verbose
-Ensure:
-	Outgoing: allow
-	Incoming: deny
-^ Outgoing: deny is also more secure but is absolutely prone to breakage. 
-^ With incoming: deny, you'll need to manually whitelist the programs/ports being used with sudo ufw allow in (program/port) 
+Check the firewall
+- Ensure it is enabled
+- Ensure outgoing packets are allowed by default (or denied by default if you want to be strict, beware breakage though.)
+- Ensure incoming packets are denied by default
+- Ensure allowed incoming/outgoing packets are whitelisted
 
 Check /etc/ssh/sshd_config for secure configurations
-^ Disable root login
-^ Disable X11 forwarding
-^ In competition environments its preferable to keep PasswordAuthentication on, however, realistically you should use GPG keys and keep PasswordAuthentication off.
+- Disable root login
+- Disable X11 forwarding
+- In competition environments its preferable to keep PasswordAuthentication on, however, realistically you should use GPG keys and keep PasswordAuthentication off.
 
 Disable verbose output/version info if info is being sent to a client/user
+- i.e. nginx version/OS version, following file symlinks in nginx, displaying file trees in nginx, etc.
 
 Does the web application have user input? Ensure proper text santization.
-
-Apply drop-in configurations in ./systemd-overrides to SystemD service files / make your own using sudo systemctl edit (service name)
-
-Ensure proper password authentication and password quality checks
+- Is there a password field? Test it for common injections
 
 Disable PHP file parsing on your webserver if not needed
 
-Ensure your webserver does not show file indexes (file directory traversal) at a directory which lacks an index.html
+Restrict systemd service units with only the neccessary permissions
+See (https://docs.rockylinux.org/9/guides/security/systemd_hardening) for more info
 
-Ensure your webserver does not follow symlinks
+Ensure PAM is not hooked with a malicious module / malicious pam_exec.so script
 
-Ensure abitrary scripts aren't on the systemctl
+Ensure there are no unfamiliar/unnecessary scripts being ran via crontabs, cron, or SystemD unit files.
 
-Ensure abitrary scripts aren't being scheduled to be ran through crontabs or cron
-
-Ensure MySQL/MariaDB/PostgreSQL user passwords are secure and not in wordlists like rockyou.txt or can be cracked with a dictionary attack
+Ensure passwords (including MySQL/MariaDB/PostgreSQL user passwords) are secure and not in wordlists like rockyou.txt or can be cracked with a dictionary attack
