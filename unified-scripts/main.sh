@@ -187,8 +187,9 @@ if confirm "Configure user & authentication management"; then
 	clear
 	for rootAccount in $(getent passwd | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
 		if ! confirm "Should ($rootAccount) have UID 0 (aka root privileges)?"; then
-			chainer "usermod -u $tempID $rootAccount"
-			(( tempID-- ))
+			chainer\
+				"usermod -u $tempID $rootAccount"\
+				"(( tempID-- ))"
 		fi
 	done
 	#
@@ -196,8 +197,9 @@ if confirm "Configure user & authentication management"; then
 	clear
 	for rootGroup in $(getent group | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
 		if ! confirm "Should ($rootGroup) have GID 0 (which isn't as bad as a UID 0 user but still poses minor risk)"; then
-			"groupmod -g $tempID $rootGroup"
-			(( tempID-- ))
+			chainer\
+				"groupmod -g $tempID $rootGroup"\
+				"(( tempID-- ))"
 		fi
 	done
 fi
