@@ -62,7 +62,8 @@ function checklist() {
 		done
 		#
 		# Swapping outputs: 3 becomes 1 (stdout), 1 becomes 2 (stderr), 2 becomes 3 (old stderr)
-		whiptail --separate-output --"$2" "$title" 0 0 0 "${menuOptions[@]}" 3>&1 1>&2 2>&3
+		whiptail --separate-output --"$2" "$title" 0 0 0 \
+			"${menuOptions[@]}" 3>&1 1>&2 2>&3
 		return "$?"
 	fi
 	#
@@ -83,7 +84,7 @@ function checklist() {
 	[[ -z "$selection" ]] &&\
 	return 0
 	#
-	# Parse response - Replace commas with spaces and load into an array
+	# Parse response - replace commas with spaces and load into an array
 	local selection="${selection//,/ }"
 	local selection=("$selection")
 	#
@@ -112,17 +113,20 @@ secInstall() {
 # Pause the execution of the script
 function pause() {
 	# If whiplash is installed, use it for the pause prompt
-	command -v whiptail >/dev/null 2>&1 &&\
-	whiptail --title "SCRIPT PAUSED" --ok-button "Continue" --msgbox "Press [ENTER] to resume..." 0 0 ||\
-	#
-	# ...else, use the standard read command to pause.
-	echo "
-		⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
-		Press [ENTER] to resume the script.
-		⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
-	"
-	read -r
-	echo "✅: Script unpaused."
+	if command -v whiptail >/dev/null; then
+		whiptail --title "SCRIPT PAUSED" \
+			--ok-button "Continue" \
+			--msgbox "Press [ENTER] to resume..." 0 0
+	else
+		# ...else, use the standard read command to pause.
+		echo "
+			⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
+			Press [ENTER] to resume the script.
+			⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
+		"
+		read -r
+		echo "✅: Script unpaused."
+	fi	
 }
 # 
 # Quick service decomissioning
@@ -186,7 +190,12 @@ function promptCheck() {
 	# Await for concurrent APT instances to close (up to 60s)
 	for i in {1..12}; do
 		# Check for APT lock files and stop checking if there are none
-		fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock >/dev/null 2>&1 >/dev/null || break
+		fuser \
+			/var/lib/dpkg/lock-frontend \
+			/var/lib/dpkg/lock \
+			/var/lib/apt/lists/lock \
+			>/dev/null 2>&1 >/dev/null ||\
+			break
 		#
 		# Pause for 5 seconds before checking again
 		echo "ℹ️: DPKG/APT is still in use—waiting for it to finish"
@@ -252,6 +261,7 @@ exitSummary="
 	>   $logDir/world-writable-files.txt
 	>   $logDir/world-readable-files.txt
 	>   $logDir/suid-binaries.txt
+	>   $logDir/sgid-binaries.txt
 	
 	Possible backdoors and general vulns
 	>   $logDir/possible-pam-hooks.txt

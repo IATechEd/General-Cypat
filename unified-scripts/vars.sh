@@ -19,7 +19,6 @@ pkgs=(
 	whiptail
 	debconf
 	libpam-modules
-	debsums
 	bat
 	unattended-upgrades
 	sudo
@@ -27,14 +26,9 @@ pkgs=(
 	rsyslog
 	systemd
 	needrestart
-	lynis
 	libpam-pwquality
 	sed
 	nano
-	clamav
-	chkrootkit
-	rkhunter
-	nikto
 	auditd
 	bash
 	coreutils
@@ -51,13 +45,13 @@ reconPkgs=(
 	wireshark-qt
 	tcpdump
 	ettercap
+	nikto
 	gvm
 	bettercap
 	macchanger
 	openvas
 	burpsuite
 	sqlmap
-	nikto
 	ffuf
 	dirb
 	dirbuster
@@ -170,13 +164,11 @@ function safeAdd() {
 	sed -i "/^$key\s/d" "$file"
 	echo -e "$key\t$value" >>"$file"
 }
-#
-
 # 
 # Quick service decomissioning
 function decommission {
 	# Disable, stop and mask the service immediately
 	systemctl disable --now "$1" &&\
-	systemctl mask "$1" &&\
-	echo "✅: $1 disabled and masked."
+		systemctl mask "$1" &&\
+		echo "✅: $1 disabled and masked."
 }

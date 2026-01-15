@@ -16,6 +16,15 @@ PATHS=(
 	/usr/sbin
 	/usr/local/bin
 )
+#
+# Packages used for forensics
+scanPkgs=(
+	debsums
+	lynis
+	clamav
+	chkrootkit
+	rkhunter
+)
 
 
 
@@ -39,20 +48,20 @@ if confirm "Is there a webserver and does it use Wordpress"; then
 	# Run the scan
 	read -rp "What port is the webserver with Wordpress on?: " port
 	wpscan --url "http://127.0.0.1:$port" --enumerate p |\
-	tee "$logDir/wordpress-vulns.txt"
+		tee "$logDir/wordpress-vulns.txt"
 fi
 #
 # Log open ports
 ss -tulpn | grep -v "127.0.0.1" |\
-tee "$logDir/open-ports.txt"
+	tee "$logDir/open-ports.txt"
 #
 # Scan for Malicious PAM Hooks
 grep -r "pam_exec.so" /etc/pam.d/ |\
-tee "$logDir/possible-pam-hooks.txt"
+	tee "$logDir/possible-pam-hooks.txt"
 #
 # Lynis System Audit
 lynis audit system |\
-tee "$logDir/lynis-audit.txt"
+	tee "$logDir/lynis-audit.txt"
 
 
 
@@ -98,17 +107,22 @@ find / -xdev -type f -print0 2>/dev/null |\
 #
 # Filesystem Integrity Auditing
 #
+# Install the scanning tools
+for pkg in "${scanPkgs[@]}"; do
+	secInstall "$pkg"
+done
+#
 # ClamAV malware scan
 clamscan / -ior |\
-tee "$logDir/clamscan-audit.txt"
+	tee "$logDir/clamscan-audit.txt"
 #
 # Chkrootkit rootkit scan
 chkrootkit |\
-tee "$logDir/chkrootkit-audit.txt"
+	tee "$logDir/chkrootkit-audit.txt"
 #
 # DebSums binary integrity check
 debsums -s 2>&1 |\
-tee "$logDir/integrity-fails.txt"
+	tee "$logDir/integrity-fails.txt"
 #
 # Unidentified binary finder
 echo "🚧: Scanning for binaries not recognized by APT..."
@@ -120,7 +134,7 @@ for dir in "${PATHS[@]}"; do
 			#
 			# Search the dpkg database for the file
 			dpkg-query -S "$file" 2>/dev/null |\
-			tee -a "$logDir/binaries-not-owned-by-apt.txt"
+				tee -a "$logDir/binaries-not-owned-by-apt.txt"
 		done
 	fi
 done
