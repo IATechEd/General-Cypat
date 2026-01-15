@@ -141,6 +141,8 @@ placeholderConfigFiles=(
 	/etc/audit/rules.d/audit.rules
 	/etc/sudoers
 	/etc/pam.d/common-password
+	/etc/cron.allow
+	/etc/at.allow
 )
 #
 # The ID to count down from for each demoted/changed UID/GID

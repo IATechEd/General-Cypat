@@ -15,10 +15,7 @@
 options=("Remove" "Restore")
 response=$(checklist "Action Required" "radiolist" "${options[@]}")
 if [ "$response" == "Remove" ]; then
-	echo "
-		ℹ️: Finding and removing restrictions from files...
-		ℹ️: This is required.
-		ℹ️: This may take a moment..."
+	echo "ℹ️: This'll take a moment, please wait a moment."
 	#
 	# Finds and removes immutable (i) attributes
 	find / -xdev -type f -exec lsattr -d {} + 2>/dev/null |\
@@ -32,16 +29,10 @@ if [ "$response" == "Remove" ]; then
 		xargs -r chattr -a 2>/dev/null >>\
 		"./logs/append-only-files.txt"
 else
-	if [ -s ./logs/immutable-files.txt ]; then
-		cat ./logs/immutable-files.txt | while IFS= read -r filePath; do
-			chattr +i "$filePath" &&\
-			echo "✅: Restored immutable for ($filePath)"
-		done
-	fi
-	if [ -s ./logs/append-only-files.txt ]; then
-		cat ./logs/append-only-files.txt | while IFS= read -r filePath; do
-			chattr +a "$filePath" &&\
-			echo "✅: Restored append-only for ($filePath)"
-		done
-	fi
+	cat ./logs/immutable-files.txt | while IFS= read -r filePath; do
+		chattr +i "$filePath" && echo "✅: Restored immutable for ($filePath)"
+	done
+	cat ./logs/append-only-files.txt | while IFS= read -r filePath; do
+		chattr +a "$filePath" && echo "✅: Restored append-only for ($filePath)"
+	done
 fi

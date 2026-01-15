@@ -366,32 +366,66 @@ find / -xdev -xtype l -exec rm {} +
 # Password file permission remediation
 chown root:root /etc/passwd /etc/group /etc/sudoers
 chown root:shadow /etc/shadow /etc/gshadow
-chmod 640 /etc/shadow /etc/gshadow
+if grep -q "^shadow:" /etc/group; then
+	chown root:shadow /etc/shadow /etc/gshadow
+	chmod 640 /etc/shadow /etc/gshadow
+else
+	chown root:root /etc/shadow /etc/gshadow
+	chmod 600 /etc/shadow /etc/gshadow
+fi
 chmod 644 /etc/passwd /etc/group
 chmod 440 /etc/sudoers
 #
 # Ensure only root can read the bootloader config
-chown root:root /boot/grub/grub.cfg ||\
-chown root:root /boot/grub2/grub.cfg
-chmod 600 /boot/grub/grub.cfg ||\
-chmod 600 /boot/grub2/grub.cfg
+chown root:root /boot/grub/grub.cfg || chown root:root /boot/grub2/grub.cfg
+chmod 700 /boot
+chmod 600 /boot/grub/grub.cfg || chmod 600 /boot/grub2/grub.cfg
 chmod o-rx /boot
 #
 # Secure cron tabs and directories
-chown root:root \
-	/etc/crontab /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/cron.d
+chown root:root /etc/crontab /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/cron.d /etc/cron.allow /etc/at.allow
 chmod 600 /etc/crontab
-chmod 700 \
-	/etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/cron.d
+chmod 700 /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/cron.d
 #
 # Prevent non-root users from viewing kernel symbol maps
 chmod 600 /boot/System.map-*
 #
-# Secure SSH host keys and directory
-chown -R root:root /etc/ssh /etc/ssh/sshd_config
-chmod 700 /etc/ssh
-chmod 600 /etc/ssh/*_key /etc/ssh/sshd_config
+# Secure sudoers configuration
+chown -R root:root /etc/sudoers.d
+chmod 750 /etc/sudoers.d
+chmod 440 /etc/sudoers.d/*
+#
+# Secure SSH configurations
+chown -R root:root /etc/ssh /etc/ssh/sshd_config  /etc/ssh/sshd_config.d
+chmod 700 /etc/ssh /etc/ssh/sshd_config.d
+chmod 600 /etc/ssh/*_key /etc/ssh/sshd_config /etc/cron.allow /etc/at.allow /etc/ssh/sshd_config.d/*.conf
 chmod 644 /etc/ssh/*.pub
+#
+# Secure MOTD/banners are secured
+chown root:root /etc/issue /etc/issue.net /etc/motd
+chmod 644 /etc/issue /etc/issue.net /etc/motd
+#
+# Ensure log files are secured
+chown root:root /var/log
+chmod 750 /var/log
+#
+# Secure rsyslog or syslog-ng configs
+chown root:root /etc/rsyslog.conf /etc/rsyslog.d/* 2>/dev/null
+chmod 640 /etc/rsyslog.conf /etc/rsyslog.d/* 2>/dev/null
+#
+# Secure Auditd logs and configs
+chown root:root /etc/audit/audit.rules /etc/audit/auditd.conf
+chmod 640 /etc/audit/audit.rules /etc/audit/auditd.conf
+#
+# Restrict dmesg access
+chmod 700 /bin/dmesg || chmod 700 /usr/bin/dmesg
+#
+# Secure existing home directories (non-recursive to avoid breaking apps)
+chmod 700 /home/*
+#
+# Secure global shell profiles
+chown root:root /etc/profile /etc/bashrc /etc/bash.bashrc /etc/profile.d/*
+chmod 644 /etc/profile /etc/bashrc /etc/bash.bashrc /etc/profile.d/*
 #
 # Ensure sticky-bit on world-writable dirs
 chmod +t /tmp /var/tmp /dev/shm

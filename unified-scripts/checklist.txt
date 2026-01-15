@@ -1,6 +1,10 @@
-Update repositories
-Upgrade packages
-Upgrade snaps and flatpaks if applicable
+Software Updates
+- Use best-suited APT repositories, by your judgement.
+- Update repositories
+- Upgrade packages
+- Upgrade snaps and flatpaks (if applicable)
+- Remove unpermitted software as directed by your scenario/documentation
+- Ensure there are no unfamiliar/unnecessary scripts being ran via crontabs, cron, or SystemD unit files.
 
 Ensure your shell isn't compromised
 - Backslash escape, quote, or use absolute paths to binaries for important commands
@@ -17,15 +21,19 @@ Check users, user groups, shells, passwords and user IDs.
 - Ensure only root has UID 0
 - Ensure only recognized users are on the systemctl
 - Ensure passwords are as documented
-- Ensure all passwords are secure
+- Ensure passwords (including MySQL/MariaDB/PostgreSQL user passwords) are secure and not in wordlists like rockyou.txt or can be cracked with a dictionary attack
 - Ensure ALL password hashes are in /etc/shadow and NOT /etc/passwd
 
-Set UMASK in /etc/login.defs to 027
-- Set to 022 if 027 is, by your judgement, too strict. (027 - by default, no permissions for other users that aren't the owning group or owning user)
+/etc/login.defs secure configurations
+- Set UMASK to 027 (022 if 027 is too strict by your judgement)
+- Set ENCRYPT_METHOD to yescrypt or SHA-512 if yescrypt isn't available
 
 Ensure all directories and files have correct permissions
 - /boot is read-only
 - preferably /usr is mounted as read-only (AFTER UPDATES.)
+- /etc/shadow and /etc/gshadow are 600 and owned by root:shadow
+- /etc/passwd, /etc/group and /etc/sshd_config are 644 and owned by root:root
+- /etc/ssh/sshd_config.d should be 700 and owned by root:root
 
 Check the firewall
 - Ensure it is enabled
@@ -38,19 +46,18 @@ Check /etc/ssh/sshd_config for secure configurations
 - Disable X11 forwarding
 - In competition environments its preferable to keep PasswordAuthentication on, however, realistically you should use GPG keys and keep PasswordAuthentication off.
 
-Disable verbose output/version info if info is being sent to a client/user
-- i.e. nginx version/OS version, following file symlinks in nginx, displaying file trees in nginx, etc.
-
-Does the web application have user input? Ensure proper text santization.
-- Is there a password field? Test it for common injections
-
-Disable PHP file parsing on your webserver if not needed
+Webserver vulns
+- Is there a password field, or a commenting function? Test it for common injection vulns
+- Disable PHP file parsing on your webserver if not needed
+- Ensure the webserver does NOT show a file tree and/or enumerate files in a directory when there no index.html
+- Ensure the webserver does not leak software versions
+- Ensure the webserver does not follow symlinks
+- Update WordPress themes and external plugins (if applicable)
 
 Restrict systemd service units with only the neccessary permissions
-See (https://docs.rockylinux.org/9/guides/security/systemd_hardening) for more info
+- Just apply sandboxing in general.
+- See (https://docs.rockylinux.org/9/guides/security/systemd_hardening) for more info
 
-Ensure PAM is not hooked with a malicious module / malicious pam_exec.so script
-
-Ensure there are no unfamiliar/unnecessary scripts being ran via crontabs, cron, or SystemD unit files.
-
-Ensure passwords (including MySQL/MariaDB/PostgreSQL user passwords) are secure and not in wordlists like rockyou.txt or can be cracked with a dictionary attack
+PAM configuration
+- Ensure PAM uses proper password quality checks, i.e. cannot reuse the past 3 passwords, has to have (x) amount of symbols/numbers/capitals/lowercases, etc.
+- Ensure PAM is not hooked with a malicious module / malicious pam_exec.so script
