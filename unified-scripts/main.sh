@@ -71,8 +71,7 @@ if confirm "
 	#
 	# Create empty/default configuration files for binaries
 	for fullFilePath in "${placeholderConfigFiles[@]}"; do
-		touch "$fullFilePath" &&\
-		echo "✅: Created empty ($fullFilePath)."
+		touch "$fullFilePath" && echo "✅: Created empty ($fullFilePath)."
 	done
 	#
 	# Update flatpaks and snap packages respectively
@@ -108,13 +107,13 @@ if confirm "
 	#
 	# Stage Configurations
 	echo "🚧: Staging configurations to /etc/sysctl.d/99-security.conf"
-	install -m 0640 -o root -g root -D ./general-confs/kernel.conf /etc/sysctl.d/99-security.conf &&\
-	echo "✅: Staged settings to /etc/sysctl.d/99-security.conf"
+	install -m 0640 -o root -g root \
+		-D ./general-confs/kernel.conf /etc/sysctl.d/99-security.conf &&\
+		echo "✅: Staged settings to /etc/sysctl.d/99-security.conf"
 	#
 	# Apply Configurations
 	echo "🚧: Applying kernel parameters..."
-	sysctl -p /etc/sysctl.d/99-security.conf && sysctl --system &&\
-	echo "✅: System kernel parameters updated successfully."
+	sysctl -p /etc/sysctl.d/99-security.conf && sysctl --system && echo "✅: System kernel parameters updated successfully."
 fi
 
 
@@ -150,9 +149,7 @@ if confirm "Configure user & authentication management"; then
 		#
 		# Delete unauthorized users
 		if [ "$found" == false ]; then
-			userdel -r "$user" &&\
-			echo "✅: Deleted unauthorized user ($user)"
-
+			userdel -r "$user" && echo "✅: Deleted unauthorized user ($user)"
 			continue
 		fi
 		#
@@ -166,8 +163,7 @@ if confirm "Configure user & authentication management"; then
 		if [ "$isAdmin" == false ]; then
 			echo "🚧: Removing administrator groups from ($user)"
 			for group in "${adminGroups[@]}"; do
-				gpasswd -d "$user" "$group" &&\
-				echo "✅: Removed group ($group) from non-admin user ($user)"
+				gpasswd -d "$user" "$group" && echo "✅: Removed group ($group) from non-admin user ($user)"
 			done
 		fi
 	done
@@ -176,8 +172,7 @@ if confirm "Configure user & authentication management"; then
 	clear
 	if confirm "Delete crontabs for all users (to remove persistent backdoors)"; then
 		for user in $(getent passwd | cut -d: -f1); do
-			crontab -ru "$user" 2>/dev/null &&\
-			echo "✅: Removed crontab for user ($user)"
+			crontab -ru "$user" 2>/dev/null && echo "✅: Removed crontab for user ($user)"
 		done
 	fi
 	#
@@ -185,9 +180,7 @@ if confirm "Configure user & authentication management"; then
 	clear
 	for rootAccount in $(getent passwd | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
 		if ! confirm "Should ($rootAccount) have UID 0 (aka root privileges)?"; then
-			usermod -u "$tempID" "$rootAccount" &&\
-			echo "✅: Demoted user ($rootAccount) from UID 0 to UID $tempID."
-
+			usermod -u "$tempID" "$rootAccount" && echo "✅: Demoted user ($rootAccount) from UID 0 to UID $tempID."
 			(( tempID-- ))
 		fi
 	done
@@ -195,9 +188,7 @@ if confirm "Configure user & authentication management"; then
 	# Demote groups with GID 0 that aren't named root
 	clear
 	for rootGroup in $(getent group | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
-		groupmod -g "$tempID" "$rootGroup" &&\
-		echo "✅: Demoted group ($rootGroup) from UID 0 to UID $tempID."
-
+		groupmod -g "$tempID" "$rootGroup" && echo "✅: Demoted group ($rootGroup) from UID 0 to UID $tempID."
 		(( tempID-- ))
 	done
 fi
@@ -236,8 +227,7 @@ if confirm "
 		[ "$user" == "$(logname)" ] && continue
 		#
 		# Apply the password age restrictions to the user
-		chage -m 7 -M 90 -W 14 "$user" &&\
-		echo "✅: Changed age restrictions for password for user ($user)"
+		chage -m 7 -M 90 -W 14 "$user" && echo "✅: Changed age restrictions for password for user ($user)"
 	done
 	#
 	# Apply global defaults via login.defs
@@ -297,9 +287,7 @@ echo "
 # Disable/mask insecure services
 echo "🚧: Disabling insecure services (${insecServices[*]})"
 for service in "${insecServices[@]}"; do
-	decommission "$service" &&\
-	echo "✅: Disabled and masked ($service)." ||\
-	echo "❌: Couldn't disable/mask ($service)."
+	decommission "$service" || echo "❌: Couldn't disable/mask ($service)."
 done
 #
 # Uninstall insecure packages
@@ -344,7 +332,8 @@ for service in "${services[@]}"; do
 			apache2)
 				sysdpatch "apache2"
 				mkdir /etc/apache2/conf-enabled
-				install -m 0640 -o root -g root -D ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
+				install -m 0640 -o root -g root \
+					-D ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
 			;;
 		esac
 	fi
@@ -363,7 +352,7 @@ systemctl daemon-reload
 
 
 #
-# Filesystem and Permission Tweaks
+# Filesystem & Permission Tweaks
 #
 # Add Sticky Bit to world-writable directories
 find / -xdev -type d -perm -0002 ! -perm -1000 -exec chmod +t {} +
@@ -375,12 +364,37 @@ find / -xdev \( -nouser -o -nogroup \) -exec chown -h root:root {} +
 find / -xdev -xtype l -exec rm {} +
 #
 # Password file permission remediation
-chown root:root /etc/passwd /etc/sudoers
+chown root:root /etc/passwd /etc/group /etc/sudoers
 chown root:shadow /etc/shadow /etc/gshadow
 chmod 640 /etc/shadow /etc/gshadow
 chmod 644 /etc/passwd /etc/group
 chmod 440 /etc/sudoers
-
+#
+# Ensure only root can read the bootloader config
+chown root:root /boot/grub/grub.cfg ||\
+chown root:root /boot/grub2/grub.cfg
+chmod 600 /boot/grub/grub.cfg ||\
+chmod 600 /boot/grub2/grub.cfg
+chmod o-rx /boot
+#
+# Secure cron tabs and directories
+chown root:root \
+	/etc/crontab /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/cron.d
+chmod 600 /etc/crontab
+chmod 700 \
+	/etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/cron.d
+#
+# Prevent non-root users from viewing kernel symbol maps
+chmod 600 /boot/System.map-*
+#
+# Secure SSH host keys and directory
+chown -R root:root /etc/ssh /etc/ssh/sshd_config
+chmod 700 /etc/ssh
+chmod 600 /etc/ssh/*_key /etc/ssh/sshd_config
+chmod 644 /etc/ssh/*.pub
+#
+# Ensure sticky-bit on world-writable dirs
+chmod +t /tmp /var/tmp /dev/shm
 
 
 
@@ -397,9 +411,12 @@ if confirm "
 		Enable account lockout policies via faillock
 	"; then
 	echo "🚧: Enabling account lockout policies"
-	install -m 0640 -o root -g root -D ./general-confs/faillock /usr/share/pam-configs/faillock
-	install -m 0640 -o root -g root -D ./general-confs/faillock_reset /usr/share/pam-configs/faillock_reset
-	install -m 0640 -o root -g root -D ./general-confs/faillock_notify /usr/share/pam-configs/faillock_notify
+	install -m 0640 -o root -g root \
+		-D ./general-confs/faillock /usr/share/pam-configs/faillock
+	install -m 0640 -o root -g root \
+		-D ./general-confs/faillock_reset /usr/share/pam-configs/faillock_reset
+	install -m 0640 -o root -g root \
+		-D ./general-confs/faillock_notify /usr/share/pam-configs/faillock_notify
 	pam-auth-update --package
 	# Disable guest log on with lightdm
 	sed -Ei "s/^# allow-guest.*/allow-guest=false/" /etc/lightdm/lightdm.conf

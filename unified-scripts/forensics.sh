@@ -61,27 +61,35 @@ tee "$logDir/lynis-audit.txt"
 #
 # File Permission/Content Auditing
 #
-# Log world-writable files
-find / -xdev -type f -perm -o+w -not -path "/tmp/*" 2>/dev/null >"$logDir/world-writable-files.txt"
+# Log world-writable files and directories which lack a sticky-bit and aren't one of the 3 usual directories
+find / -xdev -type d \( -perm -0002 -a ! -perm -1000 \) \
+	-not -path "/tmp*" -not -path "/var/tmp*" -not -path "/dev/shm*" \
+	>"$logDir/world-writables.txt"
 #
 # Log world-readable files
-find / -xdev -type f -perm -o+r -not -path "/tmp/*" 2>/dev/null >"$logDir/world-readable-files.txt"
+find / -xdev -type f -perm -o+r \
+	-not -path "/tmp/*" -not -path "/var/tmp/*" -not -path "/dev/shm/*" 2>/dev/null \
+	>"$logDir/world-readable-files.txt"
 #
 # Scan for media files in home directories
 find /home -xdev -type f -exec file --mime-type {} + |\
-grep -iE 'audio/|video/' |\
-tee "$logDir/media-files.txt"
+	grep -iE 'audio/|video/' |\
+	tee "$logDir/media-files.txt"
 #
 # Log SUID binaries
 find / -xdev -type f -perm -4000 -ls 2>/dev/null |\
-tee "$logDir/suid-binaries.txt"
+	tee "$logDir/suid-binaries.txt"
+#
+# Log SGID binaries
+find / -xdev -type f -perm -2000 -ls 2>/dev/null |\
+	tee "$logDir/sgid-binaries.txt"
 #
 # Scans files for keywords indicative of exfiltration or malicious intent
 find / -xdev -type f -print0 2>/dev/null |\
-xargs -0 file |\
-grep "\bscript\b" |\
-cut -d: -f1 |\
-xargs grep -lE "$flaggedRegex" >>"$logDir/suspect-scripts.txt"
+	xargs -0 file |\
+	grep "\bscript\b" |\
+	cut -d: -f1 |\
+	xargs grep -lE "$flaggedRegex" >>"$logDir/suspect-scripts.txt"
 
 
 
