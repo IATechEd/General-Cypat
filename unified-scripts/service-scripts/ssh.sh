@@ -117,8 +117,8 @@ read -rp "What's the SSH port for this machine? (Enter nothing for default): " p
 if [[ $port =~ $numberCheck ]]; then
 	ufw allow in "$port"/tcp && echo "✅: Exempted port ($port/tcp)"
 else
-	echo "❌: No valid port number provided, exempting default SSH port (20/tcp)"
-	ufw allow in 20/tcp
+	echo "❌: No valid port number provided, exempting default SSH port (22/tcp)"
+	ufw allow in 22/tcp
 fi
 
 
