@@ -229,12 +229,14 @@ if confirm "
 	chainer "sed -i~ s/\s*nullok//g /usr/share/pam-configs/unix"
 	#
 	# Enforce Password Age Policies (Applies exclusively to non-system users (UID >= 1000))
-	for user in $(getent passwd | awk -F: '$3 >= 1000 { print $1 }'); do 
-		# Skip user if user is the user running the script
-		[ "$user" == "$SUDO_USER" ] && continue
-		#
+	for user in $(getent passwd | awk -F: '$3 >= 1000 { print $1 }'); do
+		# Skips the iterated user if they're the user running the script
 		# Apply the password age restrictions to the user
-		chainer "chage -m 7 -M 90 -W 14 $user"
+		# Sets the date they last changed their password to right now to avoid accidental lockouts
+		chainer\
+			"[ $user != $SUDO_USER ]"\
+			"chage -m 7 -M 90 -W 14 $user"\
+			"chage -d $(date +%Y-%m-%d) $user"
 	done
 	#
 	# Apply global defaults via login.defs
