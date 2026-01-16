@@ -37,18 +37,18 @@ echo "...and don't forget to put the section title in (Title Case)"
 
 
 #
-# No Empty Comment After the Title
+# 1 Empty Comment Between and the Command (Except Between the Header and the First Line)
 #
-# Like so
+# This comment belongs to the command below
 echo ':3'
 #
-# But add an empty comment after the first command
+# Get it yet?
 echo 'Like that!'
 #
 # Helps clarify whether comments are for the line below or above, anyway...
 echo "
 	I do beg you to please use actual tabs to indent your scripts-
-	instead of using 4-space indents; just to keep it consisent.
+	instead of using 4-space indents; just so individual people can decide if they want it to visually be 4-space, 3-space, 2-space, wtv.
 	Don't be afraid to indent the text inside echo like this, there's an echo wrapper to trim excess whitespace :D
 	.
 	Although might be an issue if you want an empty newline to space things, sorry.
