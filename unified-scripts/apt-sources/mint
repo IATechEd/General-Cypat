@@ -1,0 +1,4 @@
+deb http://packages.linuxmint.com __CODENAME__ main upstream import backport
+deb http://archive.ubuntu.com/ubuntu __UBUNTU_BASE__ main restricted universe multiverse
+deb http://archive.ubuntu.com/ubuntu __UBUNTU_BASE__-updates main restricted universe multiverse
+deb http://security.ubuntu.com/ubuntu __UBUNTU_BASE__-security main restricted universe multiverse

@@ -1,0 +1,3 @@
+deb http://deb.debian.org/debian/ __CODENAME__ main contrib non-free non-free-firmware
+deb http://deb.debian.org/debian/ __CODENAME__-updates main contrib non-free non-free-firmware
+deb http://deb.debian.org/debian-security/ __CODENAME__-security main contrib non-free non-free-firmware

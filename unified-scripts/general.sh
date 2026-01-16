@@ -42,6 +42,36 @@ fi
 
 
 #
+# APT Repository Reset
+#
+chainer \
+	"confirm 'Would you like to factory reset the APT repositories?'"\
+	"mv /etc/apt/sources.list /etc/apt/sources.list~" \
+	"mv /etc/apt/sources.list.d /etc/apt/sources.list.d~ || true" \
+	"mkdir -p /etc/apt/sources.list.d" \
+	"
+		case $distro in
+			ubuntu)
+				sed s/__CODENAME__/$codename/g $repoTemplateDir/ubuntu.list > /etc/apt/sources.list
+			;;
+			linuxmint)
+				sed -e s/__CODENAME__/$codename/g -e s/__UBUNTU_BASE__/$ubuntuBase/g $repoTemplateDir/mint.list > /etc/apt/sources.list
+			;;
+			kali)
+				echo 'deb http://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware' > /etc/apt/sources.list
+			;;
+			debian|*)
+				[ \"$distro\" != \"debian\" ] && echo Unknown distro ($distro), defaulting to Debian templates.
+				sed s/__CODENAME__/$codename/g $repoTemplateDir/debian.list > /etc/apt/sources.list
+			;;
+		esac
+	"
+
+
+
+
+
+#
 # Dependency Installation & Critical package Reinstallation
 #
 # Update and force-reinstall critical packages
@@ -87,7 +117,7 @@ if confirm "
 fi
 #
 # Uninstall hacking packages
-if confirm "Remove recon tools from the system (i.e. johntheripper, aircrack-ng, etc.)"; then 
+if confirm "Remove reconissance tools from the system (i.e. johntheripper, aircrack-ng, etc.)"; then 
 	chainer \
 		"dpkg --purge --force-depends ${reconPkgs[*]}"\
 		"apt-get autoremove"
@@ -462,12 +492,17 @@ if confirm "
 fi
 #
 # Disable guest and automatic logon in lightdm (and backup the original lightdm.conf as needed)
-if confirm "Are you using llightdm"; then
+if confirm "Are you using lightdm"; then
 	sed -Ei~ "s/^# allow-guest.*/allow-guest=false/" /etc/lightdm/lightdm.conf
 	sed -Ei "s/^# AutomaticLogin.*/AutomaticLogin=false/" /etc/lightdm/lightdm.conf
 fi
-
-
+#
+# Apply a strong MOTD
+chainer\
+	"confirm 'Apply a strong MOTD'"\
+	"install -m 640 -o root -g root -D ./general-confs/motd /etc/motd"\
+	"install -m 640 -o root -g root -D ./general-confs/motd /etc/issue"\
+	"install -m 640 -o root -g root -D ./general-confs/motd /etc/issue.net"
 
 
 
@@ -475,7 +510,6 @@ fi
 #
 # Exit
 #
-# Clear terminal, print summary, and exit with code 0.
+# Clear terminal & exit successfully
 clear
-echo "$exitSummary"
 exit 0

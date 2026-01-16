@@ -159,6 +159,9 @@ tempID=99999
 # The file to post kernel-hardening parameters to
 sysctlConf="/etc/sysctl.d/99-security.conf"
 #
+# The directory which APT repository templates are stored at
+repoTemplateDir="./apt-sources"
+#
 # All the users on the system
 allUsers=$(getent passwd | awk -F: '{ print $1 }')
 #
