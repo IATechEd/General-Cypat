@@ -213,29 +213,25 @@ promptCheck
 #
 # Environment Setup
 #
-# Disable case-sensitivity for script user input
-shopt -s nocasematch && echo "ℹ️: Responses are case insensitive."
+# Include hidden directories when globbing, try to avoid errors when globbing results in nothing, and set case insensitivity for responses.
+shopt -s dotglob nullglob nocasematch
 #
-# Include hidden directories when globbing
-shopt -s dotglob
-#
-# Avoid erroring if a directory is empty when globbing
-shopt -s nullglob
-#
-# Disable alias expansion
-shopt -u expand_aliases 2>/dev/null || true
-unalias -a 2>/dev/null || true
-echo "
-	ℹ️: Disabled alias expansion.
-	ℹ️: Using wrapped functions to prevent possible malicious aliases.
-"
+# Remove aliases and disable alias expansion
+unalias -a
+shopt -u expand_aliases
 #
 # Make a pipeline's exit code the exit code of the last failed command of the pipelines
 set -o pipefail
 #
-# Directory to store logs
-logDir="$(pwd)/logs/$(date +%Y.%m.%d-%H.%M.%S)"
+# Make directory to store logs
+logDir="/var/log/hiaudit/$(date +%Y.%m.%d-%H.%M.%S)"
 mkdir -p "$logDir"
+#
+# Make a symlink to the latest log for easy access
+ln -sfn "$logDir" /var/log/hiaudit/latest
+#
+# Log the terminal session to a unique log file
+exec > >(tee -a "$logDir/$(basename "$0")-script-master-log.txt") 2>&1
 #
 # A summary provided to the user at the end of the runtime of the script informing them of where to look for more info
 exitSummary="

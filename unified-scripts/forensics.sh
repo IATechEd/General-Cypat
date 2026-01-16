@@ -25,6 +25,13 @@ scanPkgs=(
 	chkrootkit
 	rkhunter
 )
+#
+# Packages used to build wpscan (wordpress-scan)
+wpscanPkgs=(
+	ruby-full
+	build-essential
+	libcurl4-openssl-dev
+)
 
 
 
@@ -36,18 +43,20 @@ scanPkgs=(
 # Wordpress Scanning
 if confirm "Is there a webserver and does it use Wordpress"; then
 	# Install Ruby and dev tools
-	secInstall wordpress ruby-full build-essential libcurl4-openssl-dev -y
+	secInstall "${wpscanPkgs[*]}"
 	#
 	# Install WPScan as a system tool
 	gem install wpscan
 	#
 	# Remove building dependencies
-	apt-get remove build-essential libcurl4-openssl-dev -y
+	apt-get remove --purge -y "${wpscanPkgs[*]}"
 	apt-get autoremove
 	#
 	# Run the scan
 	read -rp "What port is the webserver with Wordpress on?: " port
-	wpscan --url "http://127.0.0.1:$port" --enumerate p >"$logDir/wordpress-vulns.txt"
+	chainer\
+		"[ $port =~ $numberCheck ]"\
+		"wpscan --url http://127.0.0.1:$port --enumerate p >$logDir/wordpress-vulns.txt"
 fi
 #
 # Log open ports
@@ -67,32 +76,38 @@ lynis audit system >"$logDir/lynis-audit.txt"
 # File Permission/Content Auditing
 #
 # Log world-writable files and directories which lack a sticky-bit and aren't one of the 3 usual directories
+echo "🚧: Scanning for world-writale files..."
 find / -xdev -type d \( -perm -0002 -a ! -perm -1000 \)\
 	-not -path "/tmp*" -not -path "/var/tmp*" -not -path "/dev/shm*"\
 	>"$logDir/world-writables.txt"
 #
 # Log world-readable files
+echo "🚧: Scanning for world-readable files..."
 find / -xdev -type f -perm -o+r\
 	-not -path "/tmp/*" -not -path "/var/tmp/*" -not -path "/dev/shm/*" 2>/dev/null\
 	>"$logDir/world-readable-files.txt"
 #
 # Scan for media files in home directories
+echo "🚧: Scanning for media files in home directories..."
 find /home -xdev -type f -exec file --mime-type {} + |\
 	grep -iE 'audio/|video/'\
 	>"$logDir/media-files.txt"
 #
 # Log SUID binaries
+echo "🚧: Scanning for SUID binaries..."
 find / -xdev -type f -perm -4000 -ls 2>/dev/null\
 	>"$logDir/suid-binaries.txt"
 #
 # Log SGID binaries
+echo "🚧: Scanning for SGID binaries..."
 find / -xdev -type f -perm -2000 -ls 2>/dev/null\
 	>"$logDir/sgid-binaries.txt"
 #
 # Scans files for keywords indicative of exfiltration or malicious intent
+echo "🚧: Scanning for suspicious scripts..."
 find / -xdev -type f -print0 2>/dev/null |\
 	xargs -0 file |\
-	grep "\bscript\b" |\
+	grep -E "(shell script|python)" |\
 	cut -d: -f1 |\
 	xargs grep -lE "$flaggedRegex"\
 	>"$logDir/suspect-scripts.txt"
@@ -105,29 +120,32 @@ find / -xdev -type f -print0 2>/dev/null |\
 # Filesystem Integrity Auditing
 #
 # Install the scanning tools
-for pkg in "${scanPkgs[@]}"; do
-	secInstall "$pkg"
-done
+echo "🚧: Installing required tools..."
+secInstall "${scanPkgs[*]}"
 #
 # ClamAV malware scan
-clamscan / -ior >"$logDir/clamscan-audit.txt"
+echo "🚧: Scanning for malware..."
+clamscan\
+	/ -ior --cross-fs=no --follow-dir-symlinks=0 --follow-file-symlinks=0\
+	>"$logDir/clamscan-audit.txt"
 #
 # Chkrootkit rootkit scan
+echo "🚧: Scanning for rootkits..."
 chkrootkit >"$logDir/chkrootkit-audit.txt"
 #
 # DebSums binary integrity check
+echo "🚧: Scanning for suspicious binaries"
 debsums -s >"$logDir/integrity-fails.txt"
 #
 # Unidentified binary finder
 echo "🚧: Scanning for binaries not recognized by APT..."
 for dir in "${PATHS[@]}"; do
 	if [ -d "$dir" ]; then
-		for file in "$dir"/*; do
-			# Skip if it's a directory
-			[ -d "$file" ] && continue
-			#
-			# Search the dpkg database for the file
-			dpkg-query -S "$file" 2>/dev/null >"$logDir/binaries-not-owned-by-apt.txt"
+		for path in "$dir"/*; do
+			# If the path is a directory, don't query it
+			chainer\
+				"[ -f $path ]"\
+				"dpkg-query -S $path 2>/dev/null >>$logDir/binaries-not-owned-by-apt.txt"
 		done
 	fi
 done
