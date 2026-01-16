@@ -2,7 +2,7 @@
 #
 # Setup
 #
-"source" ../dealias.sh
+"source" ../.allrc
 apacheMainConf="/etc/apache2/apache2.conf"
 apacheHardeningConf="/etc/apache2/conf-enabled/99-apache-security.conf"
 #

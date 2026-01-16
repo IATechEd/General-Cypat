@@ -1,6 +1,6 @@
 #!/bin/bash
 # You'll notice commands used here that don't exist;
-# Check ./dealias.sh for custom commands
+# Check ./.allrc for custom commands
 
 
 
@@ -9,10 +9,10 @@
 # Environment Setup & Logging
 #
 # Source alias-masking functions for security & convenience
-"source" ./dealias.sh
+"source" ./.allrc
 #
 # Source important environment variables
-source ./vars.sh
+source ./.generalrc
 
 
 

@@ -3,7 +3,7 @@
 # Environment Setup & Logging
 #
 # Source alias-masking functions for security & convenience
-"source" ./dealias.sh
+"source" ./.allrc
 #
 # The Regex to compare against for potential suspicious scripts
 flaggedRegex="(\bcurl\b|\bwget\b|\bbase64\b|\bchpasswd\b|\bnetcat\b|\bln\b|\bnc\b)"

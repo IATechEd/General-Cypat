@@ -6,7 +6,7 @@
 set -euo pipefail
 #
 # Variables and helper functions
-"source" ../dealias.sh
+"source" ../.allrc
 sshConfig="/etc/ssh/sshd_config"
 backupConfig="/etc/ssh/sshd_config~"
 #

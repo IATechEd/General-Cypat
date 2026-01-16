@@ -3,7 +3,7 @@
 # Environment Setup & Logging
 #
 # Source alias-masking functions for security & convenience
-"source" ./dealias.sh
+"source" ./.allrc
 
 
 

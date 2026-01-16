@@ -3,7 +3,7 @@
 # Setup
 #
 # Script variables
-"source" ../dealias.sh
+"source" ../.allrc
 nginxConfig="/etc/nginx/nginx.conf"
 defaultWebsite="/etc/nginx/sites-available/default"
 backupDir="/etc/nginx/backup"
