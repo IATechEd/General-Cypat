@@ -145,7 +145,7 @@ placeholderConfigFiles=(
 	/etc/at.allow
 )
 #
-#
+# Shell resource files
 shellRCs=(
 	/etc/bash.bashrc
 	~/.bashrc
@@ -173,12 +173,4 @@ function safeAdd() {
 	
 	sed -i "/^$key\s/d" "$file"
 	echo -e "$key\t$value" >>"$file"
-}
-# 
-# Quick service decomissioning
-function decommission {
-	# Disable, stop and mask the service immediately
-	systemctl disable --now "$1" &&\
-		systemctl mask "$1" &&\
-		echo "✅: $1 disabled and masked."
 }

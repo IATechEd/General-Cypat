@@ -87,7 +87,7 @@ if confirm "
 fi
 #
 # Uninstall hacking packages
-if confirm "Remove \"hacker tools\" from the system (i.e. johntheripper, aircrack-ng, etc.)"; then 
+if confirm "Remove recon tools from the system (i.e. johntheripper, aircrack-ng, etc.)"; then 
 	chainer \
 		"dpkg --purge --force-depends ${reconPkgs[*]}"\
 		"apt-get autoremove"
@@ -462,7 +462,7 @@ if confirm "
 fi
 #
 # Disable guest and automatic logon in lightdm (and backup the original lightdm.conf as needed)
-if confirm "Are you using lightdm"; then
+if confirm "Are you using llightdm"; then
 	sed -Ei~ "s/^# allow-guest.*/allow-guest=false/" /etc/lightdm/lightdm.conf
 	sed -Ei "s/^# AutomaticLogin.*/AutomaticLogin=false/" /etc/lightdm/lightdm.conf
 fi

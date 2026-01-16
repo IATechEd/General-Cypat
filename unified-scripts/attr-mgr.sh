@@ -21,13 +21,13 @@ if [ "$response" == "Remove" ]; then
 	find / -xdev -type f -exec lsattr -d {} + 2>/dev/null |\
 		awk '$1 ~ /i/ { print $2 }' |\
 		xargs -r chattr -i 2>/dev/null >>\
-		"./logs/immutable-files.txt"
+		"$logDir/logs/immutable-files.txt"
 	#
 	# Finds and removes append-only (a) attributes
 	find / -xdev -type f -exec lsattr -d {} + 2>/dev/null |\
 		awk '$1 ~ /a/ { print $2 }' |\
 		xargs -r chattr -a 2>/dev/null >>\
-		"./logs/append-only-files.txt"
+		"$logDir/append-only-files.txt"
 else
 	cat ./logs/immutable-files.txt | while IFS= read -r filePath; do
 		chattr +i "$filePath" && echo "✅: Restored immutable for ($filePath)"
