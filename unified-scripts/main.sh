@@ -143,7 +143,7 @@ if confirm "Configure user & authentication management"; then
 	clear
 	for user in $(getent passwd | awk -F: '($3 >= 1000) && ($1 != "root") && ($7 !~ /(nologin|false)$/) { print $1 }'); do
 		# Skip user if user is the user running the script
-		[ "$user" == "$(logname)" ] && continue
+		[ "$user" == "$SUDO_USER" ] && continue
 		#
 		# Break the loop if any of the required variables are missing
 		[[ -z "$authorizedUsers" || -z "$admins" || -z "$adminGroups" ]] && break
@@ -231,7 +231,7 @@ if confirm "
 	# Enforce Password Age Policies (Applies exclusively to non-system users (UID >= 1000))
 	for user in $(getent passwd | awk -F: '$3 >= 1000 { print $1 }'); do 
 		# Skip user if user is the user running the script
-		[ "$user" == "$(logname)" ] && continue
+		[ "$user" == "$SUDO_USER" ] && continue
 		#
 		# Apply the password age restrictions to the user
 		chainer "chage -m 7 -M 90 -W 14 $user"
