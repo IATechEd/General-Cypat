@@ -73,7 +73,7 @@ function checklist() {
 		done
 		#
 		# Swapping outputs: 3 becomes 1 (stdout), 1 becomes 2 (stderr), 2 becomes 3 (old stderr)
-		whiptail --separate-output --"$2" "$title" 0 0 0\
+		whiptail --separate-output --"$2" "$title (SPACE to select, ENTER to confirm selections)" 0 0 0\
 			"${menuOptions[@]}" 3>&1 1>&2 2>&3
 		return "$?"
 	fi
