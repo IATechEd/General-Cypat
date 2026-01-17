@@ -69,3 +69,12 @@ PAM configuration
 - Ensure PAM uses proper password quality checks, i.e. cannot reuse the past 3 passwords, has to have (x) amount of symbols/numbers/capitals/lowercases, etc.
 - Ensure PAM is not hooked with a malicious module / malicious pam_exec.so script
 
+After running the script, here are some things to consider:
+====/etc/sysctl.d/99-hardening.conf====
+# set this to 0 if your machine is not used to host anything
+net.ipv4.ip_forward = 0
+# if IPv6 is not used at all, add these to completely disable it
+net.ipv6.conf.all.disable_ipv6 = 1
+net.ipv6.conf.default.disable_ipv6 = 1
+net.ipv6.conf.lo.disable_ipv6 = 1
+

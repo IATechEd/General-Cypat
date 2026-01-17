@@ -117,7 +117,7 @@ secInstall() {
 		env DEBIAN_FRONTEND=noninteractive apt-get install --fix-broken -yf --reinstall --no-install-recommends\
 			-o Dpkg::Options::=--force-confnew -o Dpkg::Options::=--force-confdef $*
 	"\
-	"dpkg --configure a" || exit 4
+	"dpkg --configure -a" || exit 4
 }
 #
 # Pause the execution of the script
