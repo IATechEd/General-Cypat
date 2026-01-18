@@ -193,7 +193,7 @@ function envCheck() {
 	elif [ "$(cat /proc/1/comm 2>/dev/null)" != "systemd" ]; then
 		echo "❌: System is not using SystemD which is the only system daemon supported by this script."
 		exit 3
-	elif command -v apt apt-get dpkg >/dev/null; then
+	elif ! command -v apt apt-get dpkg >/dev/null; then
 		echo "❌: This script only works with systems using the APT and DPKG package manager, which this system lacks."
 		exit 4
 	else
