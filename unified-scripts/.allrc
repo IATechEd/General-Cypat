@@ -123,9 +123,11 @@ function checklist() {
 #
 # Force-reinstall/install "$@", preffering new configurations over local changes
 secInstall() {
-	env DEBIAN_FRONTEND=noninteractive apt-get install --fix-broken -yf --reinstall --no-install-recommends\
-		-o Dpkg::Options::=--force-confnew -o Dpkg::Options::=--force-confdef "$*"
-	"dpkg --configure -a" || exit 5
+	for pkg in "$@"; do
+		env DEBIAN_FRONTEND=noninteractive apt-get install --fix-broken -yf --reinstall --no-install-recommends\
+			-o Dpkg::Options::=--force-confnew -o Dpkg::Options::=--force-confdef "$pkg"
+	done
+	dpkg --configure -a || exit 5
 }
 #
 # Pause the execution of the script

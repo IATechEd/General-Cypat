@@ -35,7 +35,10 @@ optionalPkgs=(
 	rsyslog
 	auditd
 	nano
+	vim
+	bat
 	needrestart
+	less
 )
 #
 # Packages used for recon/pen-testing which may not be needed

@@ -43,7 +43,7 @@ wpscanPkgs=(
 # Wordpress Scanning
 if confirm "Is there a webserver and does it use Wordpress"; then
 	# Install Ruby and dev tools
-	secInstall "${wpscanPkgs[*]}"
+	secInstall "${wpscanPkgs[*]}" || exit 6
 	#
 	# Install WPScan as a system tool
 	gem install wpscan
@@ -121,7 +121,7 @@ find / -xdev -type f -print0 2>/dev/null |\
 #
 # Install the scanning tools
 echo "🚧: Installing required tools..."
-secInstall "${scanPkgs[*]}"
+secInstall "${scanPkgs[*]}" || exit 6
 #
 # ClamAV malware scan
 echo "🚧: Scanning for malware..."

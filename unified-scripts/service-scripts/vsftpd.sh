@@ -35,7 +35,7 @@ echo "✅: Backed up VSFTPD confugrations to $backup"
 # Install/Verify Integrity of VSFTPD
 #
 echo "🚧: Installing/reinstalling VSFTPD..."
-secInstall vsftpd openssl
+secInstall vsftpd openssl || exit 6
 
 
 

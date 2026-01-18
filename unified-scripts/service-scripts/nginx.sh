@@ -23,29 +23,29 @@ mkdir -p "$backupDir"
 #
 # Nginx Setup
 #
-# Ensure Nginx is installed
+# Ensure Nginx is installed but keep it off until configurations are finished.
 echo "🚧: Refreshing Nginx..."
-secInstall nginx && echo "✅: Force installed/reinstalled Nginx"
-#
-# Enable Nginx, but dont start because we will restart after validating it
-systemctl enable nginx
-systemctl stop nginx
+chainer\
+	"secInstall nginx"\
+	"systemctl unmask nginx"\
+	"systemctl enable nginx"\
+	"systemctl stop nginx" ||\
+	exit 6
 #
 # Backup existing Nginx configurations
 cp -p "$nginxConfig" "$backupDir/nginx.conf" 2>/dev/null
 cp -p "$defaultWebsite" "$backupDir/default" 2>/dev/null
 echo "ℹ️: Configuration backups are saved under ($backupDir)."
 #
-# Add Secure Headers to out-going requests
+# Add secure headers to out-going requests
 mkdir -p /etc/nginx/snippets
 install -m 0640 -u root -g root "./general-confs/nginx-headers.conf" "$hardeningSnippets"
 #
-# General Reduction of info leak
+# General reduction of information leakage
 echo "🚧: Writing global hardening config..."
 install -m 0640 -u root -g root "./general-confs/99-hardening.conf" "$hardeningGlobal"
 #
 # Ensures it contains the conf.d include
-echo "🚧: Ensuring nginx.conf includes /etc/nginx/conf.d/*.conf and snippets are used"
 if ! grep -qE 'include\s+/etc/nginx/conf\.d/\*\.conf;' "$nginxConfig"; then
 	# Insert inside the http {} block right after it opens
 	sed -i~ '0,/http\s*{/s/http\s*{/http {\n\tinclude \/etc\/nginx\/conf.d\/\*\.conf;/' "$nginxConfig"

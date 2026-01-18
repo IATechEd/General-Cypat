@@ -33,13 +33,13 @@ setConfig() {
 #
 # SSH Setup/Integrity Verification
 #
-# Install and/or reinstall SSH
+# Install SSH, unmask, enable and start its daemon.
 echo "🚧: Install/reinstalling SSH..."
-secInstall openssh-server openssh-client
-#
-# Ensure the SSH + its daemon is enabled and running
-systemctl unmask sshd ssh
-systemctl enable --now sshd ssh
+chainer\
+	"secInstall openssh-server openssh-client"\
+	"systemctl unmask sshd ssh"\
+	"systemctl enable --now sshd ssh" ||\
+	exit 6
 
 
 
