@@ -13,27 +13,29 @@ loginDefConfigs=(
 	"USERGROUPS_ENAB yes"
 )
 #
-# Packages to install
-pkgs=(
-	psmisc
-	whiptail
+# Packages required to be install
+requiredPkgs=(
 	debconf
 	libpam-modules
 	bat
 	unattended-upgrades
 	sudo
 	ufw
-	rsyslog
 	systemd
-	needrestart
 	libpam-pwquality
 	sed
-	nano
-	auditd
 	bash
 	coreutils
 	ca-certificates
 	file
+)
+#
+# Packages heavily encouraged to have installed
+optionalPkgs=(
+	rsyslog
+	auditd
+	nano
+	needrestart
 )
 #
 # Packages used for recon/pen-testing which may not be needed

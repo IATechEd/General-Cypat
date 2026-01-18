@@ -93,8 +93,11 @@ if confirm "
 		"apt-get update"\
 		"apt-get full-upgrade --no-install-recommends -y"
 	#
-	# Reinstall/install specific binaries
-	chainer "secInstall ${pkgs[*]}"
+	# Install script dependencies
+	chainer "secInstall ${requiredPkgs[*]}" || exit 6
+	#
+	# Install packages heavily encouraged to have installed
+	chainer "secInstall ${optionalPkgs[*]}"
 	#
 	# Enable unattended upgrades
 	chainer "dpkg-reconfigure --priority=low unattended-upgrades"
