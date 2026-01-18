@@ -6,7 +6,7 @@
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 #
 # Remove possible masking functions/aliases
-"unset" fuser whiptail debconf dpkg groupmod local shift ps clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if "fi" continue "then" elif function while "do" "done" ssh-keygen pam-auth-update install
+"unset" fuser debconf groupmod dpkg apt apt-get local shift ps clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if "fi" continue "then" elif function while "do" "done" ssh-keygen pam-auth-update install
 
 
 
@@ -22,7 +22,7 @@ distro=$(lsb_release -is | tr '[:upper:]' '[:lower:]')
 codename=$(lsb_release -cs)
 ubuntuBase=$(grep "UBUNTU_CODENAME" /etc/os-release | cut -d= -f2)
 #
-# Echo wrapper to remove trailing and leading whitespaces/newlines
+# Echo wrapper to remove trailing and leading whitespaces/newlines via xargs
 function echo() {
 	# Read the message line-by-line to avoid flattening the text into 1 line
 	command echo -e "$@" | while read -r line; do
@@ -36,15 +36,43 @@ function exit() {
 		echo "$exitSummary"
 		command exit 0
 	else
-		command exit "$1"
+		command exit "$@"
 	fi
 }
 #
 # Print 25 newlines opposed to clearing to allow for scrolling
 function clear() {
-	command echo -e "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+	printf "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
 }
 #
+# When making a file using the touch command, make the directories its supposed to be in.
+function touch() {
+	local options=()
+	local files=()
+	#
+	# Separate options from file paths
+	for arg in "$@"; do
+		if [[ "$arg" == -* ]]; then
+			options+=("$arg")
+		else
+			files+=("$arg")
+		fi
+	done
+	#
+	# Process each file path
+	for file in "${files[@]}"; do
+		local dir
+		dir=$(dirname "$file")
+		#
+		# Create the directory if it's not the current directory
+		if [[ "$dir" != "." ]]; then
+			mkdir -p "$dir"
+		fi
+	done
+	#
+	# Pass everything back to the original touch command
+	command touch "${options[@]}" "${files[@]}"
+}
 #
 # Prompt the user with a yes/no question
 function confirm() {
@@ -56,32 +84,14 @@ function confirm() {
 #
 # Prompt with a checklist/radiolist
 function checklist() {
-	# Grab the title and type of checklist
+	# Grab the title, checklist type and the options for the checklist.
 	local title="$1"
 	local type="$2"
-	#
-	# Grab all arguments past $2 and use as the options for the checklist
 	shift 2
 	local items=("$@")
 	#
-	# Prompt with Whiplash
-	if command -v whiptail >/dev/null; then
-		# Parse the input into options for the user
-		local menuOptions=()
-		for item in "${items[@]}"; do
-			menuOptions+=("$item" "" "off")
-		done
-		#
-		# Swapping outputs: 3 becomes 1 (stdout), 1 becomes 2 (stderr), 2 becomes 3 (old stderr)
-		whiptail --separate-output --"$2" "$title (SPACE to select, ENTER to confirm selections)" 0 0 0\
-			"${menuOptions[@]}" 3>&1 1>&2 2>&3
-		return "$?"
-	fi
-	#
-	# Prompt with read command if whiplash isn't possible
-	clear
-	#
 	# Give the user their options
+	clear
 	echo "======> $title <======"
 	local i=0
 	for item in "${items[@]}"; do
@@ -89,23 +99,23 @@ function checklist() {
 		((i++))
 	done
 	#
-	# Prompt the user for their answer
-	echo
-	read -rp "Type numbers (comma-separated) or [ENTER] for none: " selection
-	[[ -z "$selection" ]] &&\
+	# Prompt the user for their answer via the read command
+	echo '
+		Type your selections in comma-seperated format.
+		(i.e. "1,4,6,9")
+		Press [ENTER] to confirm your selections.
+	'
+	read -r selections
+	[[ -z "$selections" ]] &&\
 	return 0
 	#
 	# Parse response - replace commas with spaces and load into an array
-	local selection="${selection//,/ }"
-	local selection=("$selection")
+	local selections="${selections//,/ }"
+	local selections=("$selections")
 	#
 	# Validate user choices and return the choices
-	for choice in "${selection[@]}"; do 
+	for choice in "${selections[@]}"; do 
 		if [[ "$choice" =~ $numberCheck ]] && (( choice >= 0 && choice <= ${#items[@]} )); then
-			# ^ Ensure the input is a number
-			#                                    ^ Ensure the number is above or equal to 0
-			#                                                   ^ Ensure the number is less than or equal to the amount of options available
-			# If the above is all OK, send the option selected back to the script to parse
 			echo "${items[$choice]}"
 		fi
 	done
@@ -117,14 +127,14 @@ secInstall() {
 		env DEBIAN_FRONTEND=noninteractive apt-get install --fix-broken -yf --reinstall --no-install-recommends\
 			-o Dpkg::Options::=--force-confnew -o Dpkg::Options::=--force-confdef $*
 	"\
-	"dpkg --configure -a" || exit 4
+	"dpkg --configure -a" || exit 5
 }
 #
 # Pause the execution of the script
 function pause() {
 	echo "
 		⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
-		    Press [ENTER] to resume the script.
+				Press [ENTER] to resume the script.
 		⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
 	"
 	read -r
@@ -172,7 +182,7 @@ function chainer() {
 # Check for root permissions, if the script is running in a Bash shell and if the system daemon is SystemD
 function envCheck() {
 	if [ -z "${BASH_SOURCE[0]}" ]; then
-		echo "❌: Shell must be Bash and script be NOT sourced"
+		echo "❌: Script must be ran by Bash intepreter and the script must NOT be sourced"
 		exit 1
 	elif [ "$EUID" -ne 0 ]; then
 		echo "
@@ -183,42 +193,18 @@ function envCheck() {
 	elif [ "$(cat /proc/1/comm 2>/dev/null)" != "systemd" ]; then
 		echo "❌: System is not using SystemD which is the only system daemon supported by this script."
 		exit 3
+	elif command -v apt apt-get dpkg >/dev/null; then
+		echo "❌: This script only works with systems using the APT and DPKG package manager, which this system lacks."
+		exit 4
+	else
+		echo "
+			✅: Script was ran with Bash shell
+			✅: Script has root permissions
+			✅: System is using the SystemD initialization system
+		"
 	fi
-	echo "
-		✅: Running script with root permissions
-		✅: Running script with Bash
-		✅: Running system with SystemD as the system daemon
-	"
 }
 envCheck
-#
-# Install whiplash if it isn't installed
-function promptCheck() {
-	# Ensure fuser exists before lock checks
-	if command -v fuser >/dev/null 2>&1; then
-		secInstall psmisc
-	fi
-	#
-	# Await for concurrent APT instances to close (up to 60s)
-	for i in {1..12}; do
-		# Check for APT lock files and stop checking if there are none
-		fuser\
-			/var/lib/dpkg/lock-frontend\
-			/var/lib/dpkg/lock\
-			/var/lib/apt/lists/lock\
-			>/dev/null 2>&1 ||\
-			break
-		#
-		# Pause for 5 seconds before checking again
-		echo "ℹ️: DPKG/APT is still in use—waiting for it to finish"
-		sleep 5
-	done
-	#
-	# Install whiptail
-	secInstall whiptail
-}
-promptCheck
-
 
 
 
@@ -251,26 +237,26 @@ exec > >(tee -a "$logDir/$(basename "$0")-script-master-log.txt") 2>&1
 exitSummary="
 	🟩🟩🟩🟩🟩 Script Succeeded 🟩🟩🟩🟩🟩
 	File checks:
-	-    $logDir/immutable-files.txt
-	-    $logDir/append-only-files.txt
-	-    $logDir/media-files.txt
-	-    $logDir/suspect-scripts.txt
+	-		$logDir/immutable-files.txt
+	-		$logDir/append-only-files.txt
+	-		$logDir/media-files.txt
+	-		$logDir/suspect-scripts.txt
 .
 	Possibly compromised binaries and risky file permissions
-	-    $logDir/clamscan-audit.txt
-	-    $logDir/integrity-fails.txt
-	-    $logDir/chkrootkit-audit.txt
-	-    $logDir/world-writable-files.txt
-	-    $logDir/world-readable-files.txt
-	-    $logDir/suid-binaries.txt
-	-    $logDir/sgid-binaries.txt
+	-		$logDir/clamscan-audit.txt
+	-		$logDir/integrity-fails.txt
+	-		$logDir/chkrootkit-audit.txt
+	-		$logDir/world-writable-files.txt
+	-		$logDir/world-readable-files.txt
+	-		$logDir/suid-binaries.txt
+	-		$logDir/sgid-binaries.txt
 .
 	Possible backdoors and general vulns
-	-    $logDir/possible-pam-hooks.txt
-	-    $logDir/lynis-audit.txt
-	-    $logDir/wordpress-vulns.txt
-	-    $logDir/open-ports.txt
+	-		$logDir/possible-pam-hooks.txt
+	-		$logDir/lynis-audit.txt
+	-		$logDir/wordpress-vulns.txt
+	-		$logDir/open-ports.txt
 .
 	Verify your firewall rules with:
-	-    sudo ufw list verbose
+	-		sudo ufw list verbose
 "
