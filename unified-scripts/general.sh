@@ -299,6 +299,7 @@ echo "
 	Next up - Default Firewall Rules (UFW)
 " && pause
 chainer\
+	"ufw reset"\
 	"ufw --force enable"\
 	"ufw default deny incoming"\
 	"ufw default allow outgoing" &&\
