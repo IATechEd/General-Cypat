@@ -4,6 +4,19 @@
 ***PLEASE*** ensure your APT repositories at /etc/apt/sources.list are set to expected values and working properly
 ***PLEASE*** run the forensics.sh script before the main script (`general.sh`) and the service-specifics scripts (`service-scripts/`) *AFTER* the main script.
 
+### After running the script, here are some things to consider:
+#### In /etc/sysctl.d/99-hardening.conf
+- Set this to 0 if your machine is not used to host anything
+```conf
+net.ipv4.ip_forward = 0
+```
+- If IPv6 is not used at all, add these to completely disable it
+```conf
+net.ipv6.conf.all.disable_ipv6 = 1
+net.ipv6.conf.default.disable_ipv6 = 1
+net.ipv6.conf.lo.disable_ipv6 = 1
+```
+
 ## Manual Checklist
 Software Updates
 - Ensure the APT repositories at /etc/apt/sources.list uses secure and expected repositories.
@@ -68,13 +81,3 @@ Restrict systemd service units with only the neccessary permissions
 PAM configuration
 - Ensure PAM uses proper password quality checks, i.e. cannot reuse the past 3 passwords, has to have (x) amount of symbols/numbers/capitals/lowercases, etc.
 - Ensure PAM is not hooked with a malicious module / malicious pam_exec.so script
-
-After running the script, here are some things to consider:
-====/etc/sysctl.d/99-hardening.conf====
-# set this to 0 if your machine is not used to host anything
-net.ipv4.ip_forward = 0
-# if IPv6 is not used at all, add these to completely disable it
-net.ipv6.conf.all.disable_ipv6 = 1
-net.ipv6.conf.default.disable_ipv6 = 1
-net.ipv6.conf.lo.disable_ipv6 = 1
-
