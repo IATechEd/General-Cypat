@@ -291,13 +291,22 @@ fi
 #
 # Default Firewall Rules (UFW)
 #
-# Default Rules
 echo "
 	Help Pages:
 	https://help.ubuntu.com/community/UFW
 
 	Next up - Default Firewall Rules (UFW)
 " && pause
+# Ensures necessary kernel modules are loaded
+for module in "${MODULES[@]}"; do
+if ! lsmod | grep -q "^${module}"; then
+		chainer "modprobe $module"
+	else
+		echo "$module is already loaded."
+	fi
+done
+#
+# Default Rules
 chainer\
 	"ufw reset"\
 	"ufw --force enable"\
@@ -305,8 +314,8 @@ chainer\
 	"ufw default allow outgoing" &&\
 	echo "
 		✅: Configured default UFW rules
-		-    Incoming ➡️🖳: ❌
-		-    Outgoing ⬅️🖳: ✅
+		-	Incoming ➡️🖳: ❌
+		-	Outgoing ⬅️🖳: ✅
 	"
 
 

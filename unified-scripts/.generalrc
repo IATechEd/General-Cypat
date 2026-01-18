@@ -162,6 +162,9 @@ sysctlConf="/etc/sysctl.d/99-security.conf"
 # The directory which APT repository templates are stored at
 repoTemplateDir="./apt-sources"
 #
+# The modules needed for UFW to work
+ufwKernelModules=("ip_tables" "iptable_filter" "iptable_nat")
+#
 # All the users on the system
 allUsers=$(getent passwd | awk -F: '{ print $1 }')
 #
