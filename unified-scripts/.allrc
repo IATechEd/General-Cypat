@@ -204,7 +204,15 @@ function envCheck() {
 		"
 	fi
 }
-envCheck
+#
+# Function to check for a valid, unused suffix for log files
+function suffixCheck() {
+	local num=1
+	while stat "$logDir/"*"$num" >/dev/null 2>&1; do
+		(( num++ ))
+	done
+	suffix="$num"
+}
 
 
 
@@ -224,39 +232,42 @@ shopt -u expand_aliases
 set -o pipefail
 #
 # Make directory to store logs
-logDir="/var/log/hiaudit/$(date +%Y.%m.%d-%H.%M.%S)"
+logDir="/var/log/hiaudit"
 mkdir -p "$logDir"
 #
-# Make a symlink to the latest log for easy access
-ln -sfn "$logDir" /var/log/hiaudit/latest
-#
 # Log the terminal session to a unique log file
-exec > >(tee -a "$logDir/$(basename "$0")-script-master-log.txt") 2>&1
+exec > >(tee -a "$logDir/$(basename "$0")-script-master-log-$suffix") 2>&1
 #
 # A summary provided to the user at the end of the runtime of the script informing them of where to look for more info
 exitSummary="
-    🟩🟩🟩🟩🟩 Script Succeeded 🟩🟩🟩🟩🟩
-    File checks:
-    -		$logDir/immutable-files.txt ($(stat -f%z "$logDir/immutable-files.txt" 2>/dev/null || echo "0") bytes)
-    -		$logDir/append-only-files.txt ($(stat -f%z "$logDir/append-only-files.txt" 2>/dev/null || echo "0") bytes)
-    -		$logDir/media-files.txt ($(stat -f%z "$logDir/media-files.txt" 2>/dev/null || echo "0") bytes)
-    -		$logDir/suspect-scripts.txt ($(stat -f%z "$logDir/suspect-scripts.txt" 2>/dev/null || echo "0") bytes)
-.
-    Possibly compromised binaries and risky file permissions
-    -		$logDir/clamscan-audit.txt ($(stat -f%z "$logDir/clamscan-audit.txt" 2>/dev/null || echo "0") bytes)
-    -		$logDir/integrity-fails.txt ($(stat -f%z "$logDir/integrity-fails.txt" 2>/dev/null || echo "0") bytes)
-    -		$logDir/chkrootkit-audit.txt ($(stat -f%z "$logDir/chkrootkit-audit.txt" 2>/dev/null || echo "0") bytes)
-    -		$logDir/world-writable-files.txt ($(stat -f%z "$logDir/world-writable-files.txt" 2>/dev/null || echo "0") bytes)
-    -		$logDir/world-readable-files.txt ($(stat -f%z "$logDir/world-readable-files.txt" 2>/dev/null || echo "0") bytes)
-    -		$logDir/suid-binaries.txt ($(stat -f%z "$logDir/suid-binaries.txt" 2>/dev/null || echo "0") bytes)
-    -		$logDir/sgid-binaries.txt ($(stat -f%z "$logDir/sgid-binaries.txt" 2>/dev/null || echo "0") bytes)
-.
-    Possible backdoors and general vulns
-    -		$logDir/possible-pam-hooks.txt ($(stat -f%z "$logDir/possible-pam-hooks.txt" 2>/dev/null || echo "0") bytes)
-    -		$logDir/lynis-audit.txt ($(stat -f%z "$logDir/lynis-audit.txt" 2>/dev/null || echo "0") bytes)
-    -		$logDir/wordpress-vulns.txt ($(stat -f%z "$logDir/wordpress-vulns.txt" 2>/dev/null || echo "0") bytes)
-    -		$logDir/open-ports.txt ($(stat -f%z "$logDir/open-ports.txt" 2>/dev/null || echo "0") bytes)
-.
-    Verify your firewall rules with:
-    -		sudo ufw list verbose
+	🟩🟩🟩🟩🟩 Script Succeeded 🟩🟩🟩🟩🟩
+	File checks:
+	-   $logDir/immutable-files*
+	-   $logDir/append-only-files*
+	-   $logDir/media-files*
+	-   $logDir/suspect-scripts*
+	.
+	Possibly compromised binaries and risky file permissions
+	-   $logDir/clamscan-audit*
+	-   $logDir/integrity-fails*
+	-   $logDir/chkrootkit-audit*
+	-   $logDir/world-writable-files*
+	-   $logDir/world-readable-files*
+	-   $logDir/suid-binaries*
+	-   $logDir/sgid-binaries*
+	.
+	Possible backdoors and general vulns
+	-   $logDir/possible-pam-hooks*
+	-   $logDir/lynis-audit*
+	-   $logDir/wordpress-vulns*
+	-   $logDir/open-ports*
+	.
+	Verify your firewall rules with:
+	-    sudo ufw list verbose
+	.
+	Note that '*' means there is a variable suffix at the end and that the provided file names aren't complete. You'll need to check $logDir for the full file names. 
 "
+#
+# Run the suffix & envCheck
+suffixCheck
+envCheck

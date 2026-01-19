@@ -506,10 +506,11 @@ fi
 #
 # Disable guest and automatic logon in lightdm (and backup the original lightdm.conf as needed)
 if confirm "
-	Run "systemctl status display-manager" if you're unsure. 
+	Tip:
+	Check your display manager using 'systemctl status display-manager'
 
-	Are you using lightdm"; then
-
+	Are you using lightdm
+	"; then
 	sed -Ei~ "s/^# allow-guest.*/allow-guest=false/" /etc/lightdm/lightdm.conf
 	sed -Ei "s/^# AutomaticLogin.*/AutomaticLogin=false/" /etc/lightdm/lightdm.conf
 fi

@@ -56,17 +56,17 @@ if confirm "Is there a webserver and does it use Wordpress"; then
 	read -rp "What port is the webserver with Wordpress on?: " port
 	chainer\
 		"[ $port =~ $numberCheck ]"\
-		"wpscan --url http://127.0.0.1:$port --enumerate p >$logDir/wordpress-vulns.txt"
+		"wpscan --url http://127.0.0.1:$port --enumerate p >$logDir/wordpress-vulns-$suffix"
 fi
 #
 # Log open ports
-ss -tulpn | grep -v "127.0.0.1" >"$logDir/open-ports.txt"
+ss -tulpn | grep -v "127.0.0.1" >"$logDir/open-ports-$suffix"
 #
 # Scan for Malicious PAM Hooks
-grep -r "pam_exec.so" /etc/pam.d/ >"$logDir/possible-pam-hooks.txt"
+grep -r "pam_exec.so" /etc/pam.d/ >"$logDir/possible-pam-hooks-$suffix"
 #
 # Lynis System Audit
-lynis audit system >"$logDir/lynis-audit.txt"
+lynis audit system >"$logDir/lynis-audit-$suffix"
 
 
 
@@ -79,29 +79,29 @@ lynis audit system >"$logDir/lynis-audit.txt"
 echo "🚧: Scanning for world-writale files..."
 find / -xdev -type d \( -perm -0002 -a ! -perm -1000 \)\
 	-not -path "/tmp*" -not -path "/var/tmp*" -not -path "/dev/shm*"\
-	>"$logDir/world-writables.txt"
+	>"$logDir/world-writables-$suffix"
 #
 # Log world-readable files
 echo "🚧: Scanning for world-readable files..."
 find / -xdev -type f -perm -o+r\
 	-not -path "/tmp/*" -not -path "/var/tmp/*" -not -path "/dev/shm/*" 2>/dev/null\
-	>"$logDir/world-readable-files.txt"
+	>"$logDir/world-readable-files-$suffix"
 #
 # Scan for media files in home directories
 echo "🚧: Scanning for media files in home directories..."
 find /home -xdev -type f -exec file --mime-type {} + |\
 	grep -iE 'audio/|video/'\
-	>"$logDir/media-files.txt"
+	>"$logDir/media-files-$suffix"
 #
 # Log SUID binaries
 echo "🚧: Scanning for SUID binaries..."
 find / -xdev -type f -perm -4000 -ls 2>/dev/null\
-	>"$logDir/suid-binaries.txt"
+	>"$logDir/suid-binaries-$suffix"
 #
 # Log SGID binaries
 echo "🚧: Scanning for SGID binaries..."
 find / -xdev -type f -perm -2000 -ls 2>/dev/null\
-	>"$logDir/sgid-binaries.txt"
+	>"$logDir/sgid-binaries-$suffix"
 #
 # Scans files for keywords indicative of exfiltration or malicious intent
 echo "🚧: Scanning for suspicious scripts..."
@@ -110,7 +110,7 @@ find / -xdev -type f -print0 2>/dev/null |\
 	grep -E "(shell script|python)" |\
 	cut -d: -f1 |\
 	xargs grep -lE "$flaggedRegex"\
-	>"$logDir/suspect-scripts.txt"
+	>"$logDir/suspect-scripts-$suffix"
 
 
 
@@ -127,15 +127,15 @@ secInstall "${scanPkgs[*]}" || exit 6
 echo "🚧: Scanning for malware..."
 clamscan\
 	/ -ior --cross-fs=no --follow-dir-symlinks=0 --follow-file-symlinks=0\
-	>"$logDir/clamscan-audit.txt"
+	>"$logDir/clamscan-audit-$suffix"
 #
 # Chkrootkit rootkit scan
 echo "🚧: Scanning for rootkits..."
-chkrootkit >"$logDir/chkrootkit-audit.txt"
+chkrootkit >"$logDir/chkrootkit-audit-$suffix"
 #
 # DebSums binary integrity check
 echo "🚧: Scanning for suspicious binaries"
-debsums -s >"$logDir/integrity-fails.txt"
+debsums -s >"$logDir/integrity-fails-$suffix"
 #
 # Unidentified binary finder
 echo "🚧: Scanning for binaries not recognized by APT..."
@@ -145,7 +145,7 @@ for dir in "${PATHS[@]}"; do
 			# If the path is a directory, don't query it
 			chainer\
 				"[ -f $path ]"\
-				"dpkg-query -S $path 2>/dev/null >>$logDir/binaries-not-owned-by-apt.txt"
+				"dpkg-query -S $path 2>/dev/null >>$logDir/binaries-not-owned-by-apt-$suffix"
 		done
 	fi
 done
