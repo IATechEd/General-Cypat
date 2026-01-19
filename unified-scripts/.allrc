@@ -242,30 +242,33 @@ exec > >(tee -a "$logDir/$(basename "$0")-script-master-log-$suffix") 2>&1
 exitSummary="
 	🟩🟩🟩🟩🟩 Script Succeeded 🟩🟩🟩🟩🟩
 	File checks:
-	-   $logDir/immutable-files*
-	-   $logDir/append-only-files*
-	-   $logDir/media-files*
-	-   $logDir/suspect-scripts*
+	-   $logDir/immutable-files-*
+	-   $logDir/append-only-files-*
+	-   $logDir/media-files-*
+	-   $logDir/suspect-scripts-*
 	.
 	Possibly compromised binaries and risky file permissions
-	-   $logDir/clamscan-audit*
-	-   $logDir/integrity-fails*
-	-   $logDir/chkrootkit-audit*
-	-   $logDir/world-writable-files*
-	-   $logDir/world-readable-files*
-	-   $logDir/suid-binaries*
-	-   $logDir/sgid-binaries*
+	-   $logDir/clamscan-audit-*
+	-   $logDir/integrity-fails-*
+	-   $logDir/chkrootkit-audit-*
+	-   $logDir/world-writable-files-*
+	-   $logDir/world-readable-files-*
+	-   $logDir/suid-binaries-*
+	-   $logDir/sgid-binaries-*
 	.
 	Possible backdoors and general vulns
-	-   $logDir/possible-pam-hooks*
-	-   $logDir/lynis-audit*
-	-   $logDir/wordpress-vulns*
-	-   $logDir/open-ports*
+	-   $logDir/possible-pam-hooks-*
+	-   $logDir/lynis-audit-*
+	-   $logDir/wordpress-vulns-*
+	-   $logDir/open-ports-*
+	.
+	Session log of script(s)
+	-   $logDir/*-script-master-log-*
 	.
 	Verify your firewall rules with:
 	-    sudo ufw list verbose
 	.
-	Note that '*' means there is a variable suffix at the end and that the provided file names aren't complete. You'll need to check $logDir for the full file names. 
+	Note that '*' means there is a variable in the file name, and that the provided file names aren't complete. You'll need to check $logDir for the full file names. 
 "
 #
 # Run the suffix & envCheck
