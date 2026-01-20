@@ -43,13 +43,17 @@ wpscanPkgs=(
 # Wordpress Scanning
 if confirm "Is there a webserver and does it use Wordpress"; then
 	# Install Ruby and dev tools
-	secInstall "${wpscanPkgs[*]}" || exit 6
+	for pkg in "${wpscanPkgs[@]}"; do
+		secInstall "$pkg" || exit 6
+	done
 	#
 	# Install WPScan as a system tool
 	gem install wpscan
 	#
 	# Remove building dependencies
-	apt-get remove --purge -y "${wpscanPkgs[*]}"
+	for pkg in "${wpscanPkgs[@]}"; do
+		apt-get remove --purge -y "$pkg"
+	done
 	apt-get autoremove
 	#
 	# Run the scan
@@ -121,7 +125,9 @@ find / -xdev -type f -print0 2>/dev/null |\
 #
 # Install the scanning tools
 echo "🚧: Installing required tools..."
-secInstall "${scanPkgs[*]}" || exit 6
+for pkg in "${scanPkgs[@]}"; do
+	secInstall "$pkg" || exit 6
+done
 #
 # ClamAV malware scan
 echo "🚧: Scanning for malware..."
@@ -142,10 +148,9 @@ echo "🚧: Scanning for binaries not recognized by APT..."
 for dir in "${PATHS[@]}"; do
 	if [ -d "$dir" ]; then
 		for path in "$dir"/*; do
-			# If the path is a directory, don't query it
 			chainer\
 				"[ -f $path ]"\
-				"dpkg-query -S $path 2>/dev/null >>$logDir/binaries-not-owned-by-apt-$suffix"
+				"dpkg-query -S $path >/dev/null 2>&1 || echo $path >> $logDir/binaries-not-owned-by-apt-$suffix"
 		done
 	fi
 done

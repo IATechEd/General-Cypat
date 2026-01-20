@@ -221,6 +221,10 @@ function suffixCheck() {
 #
 # Environment Setup
 #
+# Run the suffix & envCheck
+suffixCheck
+envCheck
+#
 # Include hidden directories when globbing, try to avoid errors when globbing results in nothing, and set case insensitivity for responses.
 shopt -s dotglob nullglob nocasematch
 #
@@ -270,7 +274,3 @@ exitSummary="
 	.
 	Note that '*' means there is a variable in the file name, and that the provided file names aren't complete. You'll need to check $logDir for the full file names. 
 "
-#
-# Run the suffix & envCheck
-suffixCheck
-envCheck
