@@ -9,10 +9,10 @@
 # Environment Setup & Logging
 #
 # Source alias-masking functions for security & convenience
-"source" ./.allrc
+"source" .allrc
 #
 # Source important environment variables
-source ./.generalrc
+source .generalrc
 
 
 
@@ -42,29 +42,27 @@ fi
 #
 # APT Repository Reset
 #
-chainer \
-	"confirm 'Would you like to factory reset the APT repositories?'"\
-	"mv /etc/apt/sources.list /etc/apt/sources.list~" \
-	"mv /etc/apt/sources.list.d /etc/apt/sources.list.d~ || true" \
-	"mkdir -p /etc/apt/sources.list.d" \
-	"
-		case $distro in
-			ubuntu)
-				sed s/__CODENAME__/$codename/g $repoTemplateDir/ubuntu.list > /etc/apt/sources.list
-			;;
-			linuxmint)
-				sed -e s/__CODENAME__/$codename/g -e s/__UBUNTU_BASE__/$ubuntuBase/g $repoTemplateDir/mint.list > /etc/apt/sources.list
-			;;
-			kali)
-				echo 'deb http://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware' > /etc/apt/sources.list
-			;;
-			debian|*)
-				[ \"$distro\" != \"debian\" ] && echo Unknown distro ($distro), defaulting to Debian templates.
-				sed s/__CODENAME__/$codename/g $repoTemplateDir/debian.list > /etc/apt/sources.list
-			;;
-		esac
-	"
-
+if confirm "Would you like to factory reset the APT repositories?"; then
+	chainer \
+		"mv /etc/apt/sources.list /etc/apt/sources.list~" \
+		"mv /etc/apt/sources.list.d /etc/apt/sources.list.d~ || true" \
+		"mkdir -p /etc/apt/sources.list.d"
+	case $distro in
+		ubuntu)
+			sed s/__CODENAME__/$codename/g $repoTemplateDir/ubuntu.list > /etc/apt/sources.list
+		;;
+		linuxmint)
+			sed -e s/__CODENAME__/$codename/g -e s/__UBUNTU_BASE__/$ubuntuBase/g $repoTemplateDir/mint.list > /etc/apt/sources.list
+		;;
+		kali)
+			echo "deb http://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware" > /etc/apt/sources.list
+		;;
+		debian|*)
+			[ \"$distro\" != \"debian\" ] && echo Unknown distro ($distro), defaulting to Debian templates.
+			sed s/__CODENAME__/$codename/g $repoTemplateDir/debian.list > /etc/apt/sources.list
+		;;
+	esac
+fi
 
 
 
@@ -81,7 +79,6 @@ echo "
 	https://en.wikipedia.org/wiki/Snap_(software)
 "
 if confirm "Reinstall/install ${pkgs[*]} and update all native binaries, flatpaks and snaps"; then
-	#
 	# Remove old configurations
 	chainer "rm -rf /etc/ssh /etc/ufw /etc/rsyslog.d /etc/rsyslog.conf"
 	#
@@ -163,7 +160,7 @@ fi
 #
 if confirm "Configure user & authentication management"; then
 	# Get authorized users and administrator users
-	echo "ℹ️: Comma-seperated entries only (i.e. \"john,jane,chris,lord_farquaad,hi123\")"
+	echo 'ℹ️: Comma-seperated entries only (i.e. "john,jane,chris")'
 	read -rp "Who is allowed on the system? (Include admins): " authorizedUsers
 	read -rp "Who are the admins?: " admins
 	read -rp "What are the groups exclusive to admins?: " adminGroups
@@ -504,18 +501,19 @@ if confirm "Enable account lockout policies via faillock"; then
 fi
 #
 # Disable guest and automatic logon in lightdm (and backup the original lightdm.conf as needed)
-echo "Tip: check your display manager using 'systemctl status display-manager'"
+echo 'ℹ️: Check your display manager using (systemctl status display-manager)'
 if confirm "Are you using lightdm"; then
 	sed -Ei~ "s/^# allow-guest.*/allow-guest=false/" /etc/lightdm/lightdm.conf
 	sed -Ei "s/^# AutomaticLogin.*/AutomaticLogin=false/" /etc/lightdm/lightdm.conf
 fi
 #
 # Apply a strong MOTD
-chainer\
-	"confirm 'Apply a strong MOTD'"\
-	"install -m 640 -o root -g root -D ./general-confs/motd /etc/motd"\
-	"install -m 640 -o root -g root -D ./general-confs/motd /etc/issue"\
-	"install -m 640 -o root -g root -D ./general-confs/motd /etc/issue.net"
+if confirm "Apply a strong MOTD"; then
+	chainer\
+		"install -m 640 -o root -g root -D ./general-confs/motd /etc/motd"\
+		"install -m 640 -o root -g root -D ./general-confs/motd /etc/issue"\
+		"install -m 640 -o root -g root -D ./general-confs/motd /etc/issue.net"
+fi
 
 
 
