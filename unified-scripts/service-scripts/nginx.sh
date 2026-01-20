@@ -47,8 +47,8 @@ install -m 0640 -u root -g root "./general-confs/99-hardening.conf" "$hardeningG
 #
 # Ensures it contains the conf.d include
 if ! grep -qE 'include\s+/etc/nginx/conf\.d/\*\.conf;' "$nginxConfig"; then
-    # Insert inside the http {} block right after it opens
-    sed -i~ '0,/http\s*{/s/http\s*{/http {\n\tinclude \/etc\/nginx\/conf.d\/\*\.conf;/' "$nginxConfig"
+	# Insert inside the http {} block right after it opens
+	sed -i~ '0,/http\s*{/s/http\s*{/http {\n\tinclude \/etc\/nginx\/conf.d\/\*\.conf;/' "$nginxConfig"
 fi
 #
 # Update the ./general-confs/default file with what is appropriate with your scenario
@@ -74,16 +74,16 @@ sed -i '/ssl_session_cache/d' $nginxConfig
 #
 echo "🚧: Testing Nginx configuration"
 if nginx -t; then
-    echo "✅: Nginx config is OK."
-    systemctl restart nginx
+	echo "✅: Nginx config is OK."
+	systemctl restart nginx
 else
-    echo -e "
+	echo -e "
 		❌: Nginx config test failed.
 		🚧: Reverting to backups...
-    "
-    cp -p "$backupDir/nginx.conf" "$nginxConfig" 2>/dev/null
-    cp -p "$backupDir/default" "$defaultWebsite" 2>/dev/null
-    exit 1
+	"
+	cp -p "$backupDir/nginx.conf" "$nginxConfig" 2>/dev/null
+	cp -p "$backupDir/default" "$defaultWebsite" 2>/dev/null
+	exit 1
 fi
 
 
@@ -97,11 +97,11 @@ fi
 echo "🚧: Adding UFW exception for default HTTP port"
 read -rp "What port(s) does your webserver use? (Type nothing for default to 80): " ports
 if [ -n "${ports:-}" ]; then
-    for port in $ports; do
-        ufw allow in "$port/tcp"
-    done
+	for port in $ports; do
+		ufw allow in "$port/tcp"
+	done
 else
-    ufw allow in 80/tcp
+	ufw allow in 80/tcp
 fi
 
 

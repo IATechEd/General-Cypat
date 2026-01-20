@@ -79,17 +79,17 @@ setSshConfig "PrintMotd" "no"
 #
 # SSH Group Check
 if getent group ssh &>/dev/null; then
-    members=$(getent group ssh | awk -F: '{print $3, $4}')
-    if [ -n "$members" ]; then
-        echo "
+	members=$(getent group ssh | awk -F: '{print $3, $4}')
+	if [ -n "$members" ]; then
+		echo "
 			The following users are in the SSH group and may be able to SSH into this machine:
 			$members
-        "
-    else
-        echo "ℹ️: Group \"ssh\" exists but has no members"
-    fi
+		"
+	else
+		echo "ℹ️: Group \"ssh\" exists but has no members"
+	fi
 else
-    echo "ℹ️: Group \"ssh\" doesn't exist in the group lists"
+	echo "ℹ️: Group \"ssh\" doesn't exist in the group lists"
 fi
 
 
@@ -102,16 +102,16 @@ fi
 # Validates configurations and restarts SSH
 echo "🚧: Validating configuration(s)..."
 if sshd -t ; then
-    systemctl restart ssh
-    echo "
+	systemctl restart ssh
+	echo "
 		✅: SSH configuration validated successfully
 		🚧: SSH service restarting
-    "
+	"
 else
-    echo "❌: Configuration validation failed. Reverting to backupConfigs..."
-    cp -p "$backupConfig" "$sshConfig"
-    systemctl restart ssh
-    exit 1
+	echo "❌: Configuration validation failed. Reverting to backupConfigs..."
+	cp -p "$backupConfig" "$sshConfig"
+	systemctl restart ssh
+	exit 1
 fi
 
 
@@ -123,10 +123,10 @@ fi
 #
 read -rp "What's the SSH port for this machine? (Enter nothing for default): " port
 if [[ $port =~ $numberCheck ]]; then
-    ufw allow in "$port"/tcp && echo "✅: Exempted port ($port/tcp)"
+	ufw allow in "$port"/tcp && echo "✅: Exempted port ($port/tcp)"
 else
-    echo "❌: No valid port number provided, exempting default SSH port (22/tcp)"
-    ufw allow in 22/tcp
+	echo "❌: No valid port number provided, exempting default SSH port (22/tcp)"
+	ufw allow in 22/tcp
 fi
 
 

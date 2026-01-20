@@ -4,158 +4,158 @@
 #
 # Define the settings to update
 loginDefConfigs=(
-    "PASS_MAX_DAYS 90"
-    "PASS_MIN_DAYS 7"
-    "PASS_WARN_AGE 14"
-    "ENCRYPT_METHOD YESCRYPT"
-    "UMASK 027"
-    "CREATE_HOME yes"
-    "USERGROUPS_ENAB yes"
+	"PASS_MAX_DAYS 90"
+	"PASS_MIN_DAYS 7"
+	"PASS_WARN_AGE 14"
+	"ENCRYPT_METHOD YESCRYPT"
+	"UMASK 027"
+	"CREATE_HOME yes"
+	"USERGROUPS_ENAB yes"
 )
 #
 # Packages required to be install
 requiredPkgs=(
-    debconf
-    libpam-modules
-    bat
-    unattended-upgrades
-    sudo
-    ufw
-    systemd
-    libpam-pwquality
-    sed
-    bash
-    coreutils
-    ca-certificates
-    file
+	debconf
+	libpam-modules
+	bat
+	unattended-upgrades
+	sudo
+	ufw
+	systemd
+	libpam-pwquality
+	sed
+	bash
+	coreutils
+	ca-certificates
+	file
 )
 #
 # Packages heavily encouraged to have installed
 optionalPkgs=(
-    rsyslog
-    auditd
-    nano
-    vim
-    bat
-    needrestart
-    less
+	rsyslog
+	auditd
+	nano
+	vim
+	bat
+	needrestart
+	less
 )
 #
 # Packages used for recon/pen-testing which may not be needed
 reconPkgs=(
-    doona
-    xprobe
-    arp-scan
-    wireshark
-    wireshark-qt
-    tcpdump
-    ettercap
-    nikto
-    gvm
-    bettercap
-    macchanger
-    openvas
-    burpsuite
-    sqlmap
-    ffuf
-    dirb
-    dirbuster
-    feroxbuster
-    netdiscover
-    masscan
-    johntheripper
-    john
-    hashcat
-    hydra
-    cewl
-    crunch
-    metasploit-framework
-    armitage
-    beef-xss
-    beef-xss-framework
-    searchsploit
-    powersploit
-    powershell-empire
-    aircrack-ng
-    kismet
-    reaver
-    cmospwd
-    cupp3
-    fcrackzip
+	doona
+	xprobe
+	arp-scan
+	wireshark
+	wireshark-qt
+	tcpdump
+	ettercap
+	nikto
+	gvm
+	bettercap
+	macchanger
+	openvas
+	burpsuite
+	sqlmap
+	ffuf
+	dirb
+	dirbuster
+	feroxbuster
+	netdiscover
+	masscan
+	johntheripper
+	john
+	hashcat
+	hydra
+	cewl
+	crunch
+	metasploit-framework
+	armitage
+	beef-xss
+	beef-xss-framework
+	searchsploit
+	powersploit
+	powershell-empire
+	aircrack-ng
+	kismet
+	reaver
+	cmospwd
+	cupp3
+	fcrackzip
 )
 #
 # Packages which have been superceded and should be replaced/removed
 insecPkgs=(
-    telnetd-ssl
-    inetutils-telnetd
-    rlogind
-    rsh-server
-    rsh-client
-    rexecd
-    rbootd
-    rstatd
-    rusersd
-    rwalld
-    rexd
-    finger
-    netcat-openbsd
-    tftpd
-    tftpd-hpa
-    snmp
-    routed
-    pppd
-    identd
-    sendmail
-    inn
-    ypbind
-    ypserv
+	telnetd-ssl
+	inetutils-telnetd
+	rlogind
+	rsh-server
+	rsh-client
+	rexecd
+	rbootd
+	rstatd
+	rusersd
+	rwalld
+	rexd
+	finger
+	netcat-openbsd
+	tftpd
+	tftpd-hpa
+	snmp
+	routed
+	pppd
+	identd
+	sendmail
+	inn
+	ypbind
+	ypserv
 )
 #
 # Services which have been superceded and should be disabled
 insecServices=(
-    telnet
-    rlogind
-    rshd
-    rcmd
-    rexecd
-    rbootd
-    rquotad
-    rstatd
-    rusersd
-    rwalld
-    rexd
-    fingerd
-    tftpd
-    snmp
-    netcat
-    nc
+	telnet
+	rlogind
+	rshd
+	rcmd
+	rexecd
+	rbootd
+	rquotad
+	rstatd
+	rusersd
+	rwalld
+	rexd
+	fingerd
+	tftpd
+	snmp
+	netcat
+	nc
 )
 #
 # Files to create to ensure programs run as expected
 placeholderConfigFiles=(
-    /etc/ufw/before.rules
-    /etc/ufw/before6.rules
-    /etc/ufw/after.rules
-    /etc/ufw/after6.rules
-    /etc/ufw/user.rules
-    /etc/ufw/user6.rules
-    /etc/ssh/sshd_config
-    /etc/rsyslog.conf
-    /etc/systemd/journald.conf
-    /etc/audit/auditd.conf
-    /etc/audit/rules.d/audit.rules
-    /etc/sudoers
-    /etc/pam.d/common-password
-    /etc/cron.allow
-    /etc/at.allow
+	/etc/ufw/before.rules
+	/etc/ufw/before6.rules
+	/etc/ufw/after.rules
+	/etc/ufw/after6.rules
+	/etc/ufw/user.rules
+	/etc/ufw/user6.rules
+	/etc/ssh/sshd_config
+	/etc/rsyslog.conf
+	/etc/systemd/journald.conf
+	/etc/audit/auditd.conf
+	/etc/audit/rules.d/audit.rules
+	/etc/sudoers
+	/etc/pam.d/common-password
+	/etc/cron.allow
+	/etc/at.allow
 )
 #
 # Shell resource files
 shellRCs=(
-    /etc/bash.bashrc
-    ~/.bashrc
-    /etc/zsh/zshrc
-    ~/.zshrc
+	/etc/bash.bashrc
+	~/.bashrc
+	/etc/zsh/zshrc
+	~/.zshrc
 )
 
 # TODO: Implement this function - Irene
@@ -185,10 +185,10 @@ services=("$(TERM=dumb systemctl list-unit-files --type=service --no-legend --pl
 #
 # Remove existing values for a configuration and add your own
 function safeAdd() {
-    key=$(echo "$1" | cut -d" " -f1)
-    value=$(echo "$1" | cut -d" " -f2)
-    file="$2"
-    
-    sed -i "/^$key\s/d" "$file"
-    echo -e "$key\t$value" >>"$file"
+	key=$(echo "$1" | cut -d" " -f1)
+	value=$(echo "$1" | cut -d" " -f2)
+	file="$2"
+	
+	sed -i "/^$key\s/d" "$file"
+	echo -e "$key\t$value" >>"$file"
 }

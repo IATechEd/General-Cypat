@@ -10,28 +10,28 @@ flaggedRegex="(\bcurl\b|\bwget\b|\bbase64\b|\bchpasswd\b|\bnetcat\b|\bln\b|\bnc\
 #
 # Locations to scan for binaries which aren't owned by an APT package
 PATHS=(
-    /bin
-    /sbin
-    /usr/bin
-    /usr/sbin
-    /usr/local/bin
+	/bin
+	/sbin
+	/usr/bin
+	/usr/sbin
+	/usr/local/bin
 )
 #
 # Packages used for forensics
 scanPkgs=(
-    debsums
-    lynis
-    clamav
-    clamav-daemon
-    chkrootkit
-    rkhunter
+	debsums
+	lynis
+	clamav
+	clamav-daemon
+	chkrootkit
+	rkhunter
 )
 #
 # Packages used to build wpscan (wordpress-scan)
 wpscanPkgs=(
-    ruby-full
-    build-essential
-    libcurl4-openssl-dev
+	ruby-full
+	build-essential
+	libcurl4-openssl-dev
 )
 
 
@@ -43,25 +43,25 @@ wpscanPkgs=(
 #
 # Wordpress Scanning
 if confirm "Is there a webserver and does it use Wordpress"; then
-    # Install Ruby and dev tools
-    for pkg in "${wpscanPkgs[@]}"; do
-        secInstall "$pkg" || exit 6
-    done
-    #
-    # Install WPScan as a system tool
-    gem install wpscan
-    #
-    # Remove building dependencies
-    for pkg in "${wpscanPkgs[@]}"; do
-        apt-get remove --purge -y "$pkg"
-    done
-    apt-get autoremove
-    #
-    # Run the scan
-    read -rp "What port is the webserver with Wordpress on?: " port
-    chainer \
-    "[ $port =~ $numberCheck ]"\
-    "wpscan --url http://127.0.0.1:$port --enumerate p >$logDir/wordpress-vulns-$suffix"
+	# Install Ruby and dev tools
+	for pkg in "${wpscanPkgs[@]}"; do
+		secInstall "$pkg" || exit 6
+	done
+	#
+	# Install WPScan as a system tool
+	gem install wpscan
+	#
+	# Remove building dependencies
+	for pkg in "${wpscanPkgs[@]}"; do
+		apt-get remove --purge -y "$pkg"
+	done
+	apt-get autoremove
+	#
+	# Run the scan
+	read -rp "What port is the webserver with Wordpress on?: " port
+	chainer \
+	"[ $port =~ $numberCheck ]"\
+	"wpscan --url http://127.0.0.1:$port --enumerate p >$logDir/wordpress-vulns-$suffix"
 fi
 #
 # Log open ports
@@ -127,13 +127,13 @@ xargs grep -lE "$flaggedRegex"\
 # Install the scanning tools
 echo "🚧: Installing required tools..."
 for pkg in "${scanPkgs[@]}"; do
-    secInstall "$pkg" || exit 6
+	secInstall "$pkg" || exit 6
 done
 #
 # ClamAV malware scan
 echo "⚠️: Really CPU, RAM and I/O intensive. May take a *WHILE*."
 if confirm "Use ClamAV to scan for viruses?"; then
-    clamdscan / --multiscan --fdpass -il "$logDir/clamscan-audit-$suffix"
+	clamdscan / --multiscan --fdpass -il "$logDir/clamscan-audit-$suffix"
 fi
 #
 # Chkrootkit rootkit scan
@@ -147,11 +147,11 @@ debsums -s >"$logDir/integrity-fails-$suffix"
 # Unidentified binary finder
 echo "🚧: Scanning for binaries not recognized by APT..."
 for dir in "${PATHS[@]}"; do
-    if [ -d "$dir" ]; then
-        for path in "$dir"/*; do
-            chainer\
-            "[ -f $path ]"\
-            "dpkg-query -S $path >/dev/null 2>&1 || echo $path >> $logDir/binaries-not-owned-by-apt-$suffix"
-        done
-    fi
+	if [ -d "$dir" ]; then
+		for path in "$dir"/*; do
+			chainer\
+			"[ -f $path ]"\
+			"dpkg-query -S $path >/dev/null 2>&1 || echo $path >> $logDir/binaries-not-owned-by-apt-$suffix"
+		done
+	fi
 done

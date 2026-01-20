@@ -269,7 +269,7 @@ exitSummary="
 	-   $logDir/*-script-master-log-*
 	.
 	Verify your firewall rules with:
-	-    sudo ufw status verbose
+	-	sudo ufw status verbose
 	.
 	Note that '*' means there is a variable in the file name, and that the provided file names aren't complete. You'll need to check $logDir for the full file names. 
 "
