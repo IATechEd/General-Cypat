@@ -49,10 +49,8 @@ if ! [ -f "$certFile" ]; then
 	openssl req -x509 -nodes -days 365 -newkey rsa:4096 -keyout "$certFile" -out "$certFile" -subj "/CN=FTP Server"
 	chmod 600 "$certFile"
 fi
-# Apply configurations
-echo "🚧: Applying secure VSFTPD configurations..."
-#
 # Disable anonymous access
+echo "🚧: Applying secure VSFTPD configurations..."
 setVsftpdConfig "anonymous_enable" "NO"
 #
 # Local users only
@@ -135,7 +133,6 @@ fi
 # UFW Exemption
 #
 echo "🚧: Adding UFW exemptions for VSFTPD..."
-ufw --force enable
 ufw allow in 20:21/tcp # Main VSFTPD ports
 ufw allow in 990/tcp # Implicit SSL
 ufw allow in 40000:40100/tcp # Passive VSFTPD ports
@@ -147,5 +144,4 @@ ufw allow in 40000:40100/tcp # Passive VSFTPD ports
 #
 # Exit
 #
-echo "✅: VSFTPD configurations complete"
 exit 0

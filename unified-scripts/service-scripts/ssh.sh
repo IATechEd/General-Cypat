@@ -12,7 +12,7 @@ backupConfig="/etc/ssh/sshd_config~"
 #
 # Backup configurations
 cp -p "$sshConfig" "$backupConfig"
-echo "ℹ️: Backups created at $backupConfig"
+echo "ℹ️: Backups created at ($backupConfig)"
 #
 # Helper function to safely set SSH configurations
 setSshConfig() {
@@ -42,11 +42,16 @@ setSshConfig() {
 # SSH Setup/Integrity Verification
 #
 # Install SSH, unmask, enable and start its daemon.
-echo "🚧: Install/reinstalling SSH..."
+echo "
+	Help Pages:
+	https://unix.stackexchange.com/questions/642824/ssh-fails-to-start-due-to-missing-host-keys
+
+	🚧: Installing and resetting SSH...
+"
 chainer "secInstall openssh-server openssh-client" || exit 6
 chainer "systemctl unmask sshd ssh" || exit 6
 chainer "systemctl enable --now sshd ssh" || exit 6
-chainer "ssh-keygen -A" || exit 6 # https://unix.stackexchange.com/questions/642824/ssh-fails-to-start-due-to-missing-host-keys
+chainer "ssh-keygen -A" || exit 6
 chainer "systemctl restart ssh" || exit 6
 
 

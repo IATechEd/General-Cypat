@@ -162,7 +162,6 @@ shellRCs=(
 function mapShellsToRcs() {
 	exit 0
 	local shells
-
 }
 #
 # The ID to count down from for each demoted/changed UID/GID
@@ -188,7 +187,8 @@ function safeAdd() {
 	key=$(echo "$1" | cut -d" " -f1)
 	value=$(echo "$1" | cut -d" " -f2)
 	file="$2"
-	
+	#
+	# Remove any existing keys and then add the new entry
 	sed -i "/^$key\s/d" "$file"
 	echo -e "$key\t$value" >>"$file"
 }

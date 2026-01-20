@@ -35,7 +35,8 @@ sed -i 's/^.*Options.*Indexes.*$/\tOptions None/g'
 echo "🚧: Disabling risky modules..."
 a2dismod -fq autoindex status info
 #
-# Hide Version Info
+# Hide version information
+echo "🚧: Preventing web server version leaks..."
 safeAdd "ServerTokens Prod"
 safeAdd "ServerSignature Off"
 #
@@ -109,5 +110,4 @@ done
 #
 # Exit
 #
-echo "✅: Nginx hardening finished."
 exit 0

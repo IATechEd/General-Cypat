@@ -312,8 +312,8 @@ chainer\
 	"ufw default allow outgoing" &&\
 	echo "
 		✅: Configured default UFW rules
-		-	Incoming ➡️🖳: ❌
-		-	Outgoing ⬅️🖳: ✅
+		-   Incoming ➡️🖳: ❌
+		-   Outgoing ⬅️🖳: ✅
 	"
 
 
@@ -333,15 +333,15 @@ echo "
 # Disable/mask insecure services
 echo "🚧: Disabling insecure services (${insecServices[*]})"
 for service in "${insecServices[@]}"; do
-	decommission "$service" || echo "❌: Couldn't disable/mask ($service)."
+	chainer "decommission $service"
 done
 #
 # Uninstall insecure packages
 if confirm "Remove insecure/legacy packages (e.g., telnetd, snmp, finger)"; then
 	for pkg in "${insecPkgs[@]}"; do
-		apt-get remove --purge -y "$pkg"
+		chainer "apt-get remove --purge -y $pkg"
 	done
-	apt-get autoremove --purge
+	chainer "apt-get autoremove --purge"
 fi
 #
 # Audit SystemD service units
@@ -500,7 +500,7 @@ fi
 #
 # Disable guest and automatic logon in lightdm (and backup the original lightdm.conf as needed)
 if [ -d "/etc/lightdm" ]; then
-	echo 'ℹ️: lightdm detected, modifying configuration'
+	echo "🚧: LightDM detected; disabling guest and automatic logon..."
 	sed -Ei~ "s/^# allow-guest.*/allow-guest=false/" /etc/lightdm/lightdm.conf
 	sed -Ei "s/^# AutomaticLogin.*/AutomaticLogin=false/" /etc/lightdm/lightdm.conf
 fi
