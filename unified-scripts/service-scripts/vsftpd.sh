@@ -12,15 +12,15 @@ certDir=/etc/ssl/private
 certFile="$certDir/vsftpd.pem"
 #
 # Helper function to apply VSFTPD configurations
-setConfig() {
-	local key="$1"
-	local value="$2"
-
-	if grep -qE "^#?\s*${key}=" "$vsftpdConfig"; then
-		sed -i "s|^\s*#\?\s*${key}=.*|${key}=${value}|" "$vsftpdConfig"
-	else
-		echo "${key}=${value}" >>"$vsftpdConfig"
-	fi
+setVsftpdConfig() {
+    local key="$1"
+    local value="$2"
+    
+    if grep -qE "^#?\s*${key}=" "$vsftpdConfig"; then
+        sed -i "s|^\s*#\?\s*${key}=.*|${key}=${value}|" "$vsftpdConfig"
+    else
+        echo "${key}=${value}" >>"$vsftpdConfig"
+    fi
 }
 #
 # Backup existing configurations
@@ -45,69 +45,69 @@ secInstall vsftpd openssl || exit 6
 # Harden VSFTPD
 #
 if ! [ -f "$certFile" ]; then
-	echo "🚧: Generating TLS certificate"
-	openssl req -x509 -nodes -days 365 -newkey rsa:4096 -keyout "$certFile" -out "$certFile" -subj "/CN=FTP Server"
-	chmod 600 "$certFile"
+    echo "🚧: Generating TLS certificate"
+    openssl req -x509 -nodes -days 365 -newkey rsa:4096 -keyout "$certFile" -out "$certFile" -subj "/CN=FTP Server"
+    chmod 600 "$certFile"
 fi
 # Apply configurations
 echo "🚧: Applying secure VSFTPD configurations..."
 #
 # Disable anonymous access
-setConfig "anonymous_enable" "NO"
+setVsftpdConfig "anonymous_enable" "NO"
 #
 # Local users only
-setConfig "local_enable" "YES"
-setConfig "write_enable" "YES"
+setVsftpdConfig "local_enable" "YES"
+setVsftpdConfig "write_enable" "YES"
 #
 # Chroot/anchor users to their home directories
-setConfig "chroot_local_user" "YES"
-setConfig "allow_writeable_chroot" "YES"
+setVsftpdConfig "chroot_local_user" "YES"
+setVsftpdConfig "allow_writeable_chroot" "YES"
 #
 # Restrict file permissions
-setConfig "local_umask" "022"
+setVsftpdConfig "local_umask" "022"
 #
 # Disable risky features
-setConfig "dirmessage_enable" "NO"
-setConfig "xferlog_enable" "YES"
-setConfig "port_enable" "NO"
+setVsftpdConfig "dirmessage_enable" "NO"
+setVsftpdConfig "xferlog_enable" "YES"
+setVsftpdConfig "port_enable" "NO"
 #
 # Enable Logging
-setConfig "log_ftp_protocol" "YES"
-setConfig "vsftpd_log_file" "/var/log/vsftpd.log"
+setVsftpdConfig "log_ftp_protocol" "YES"
+setVsftpdConfig "vsftpd_log_file" "/var/log/vsftpd.log"
 #
 # Connection limits (brute-force mitigation)
-setConfig "max_clients" "10"
-setConfig "max_per_ip" "3"
-setConfig "pasv_enable" "YES"
-setConfig "pasv_min_port" "40000"
-setConfig "pasv_max_port" "40100"
+setVsftpdConfig "max_clients" "10"
+setVsftpdConfig "max_per_ip" "3"
+setVsftpdConfig "pasv_enable" "YES"
+setVsftpdConfig "pasv_min_port" "40000"
+setVsftpdConfig "pasv_max_port" "40100"
 #
 # Banner
-setConfig "ftpd_banner" "Authorized access only."
+setVsftpdConfig "ftpd_banner" "Authorized access only."
 #
 # TLS Hardening
-setConfig "ssl_enable" "YES"
-setConfig "rsa_cert_file" "$certFile"
-setConfig "rsa_private_key_file" "$certFile"
+setVsftpdConfig "ssl_enable" "YES"
+setVsftpdConfig "rsa_cert_file" "$certFile"
+setVsftpdConfig "rsa_private_key_file" "$certFile"
 #
 # Force Encryption
-setConfig "force_local_logins_ssl" "YES"
-setConfig "force_local_data_ssl" "YES"
+setVsftpdConfig "force_local_logins_ssl" "YES"
+setVsftpdConfig "force_local_data_ssl" "YES"
 #
 # Disable Weak SSL
-setConfig "ssl_sslv2" "NO"
-setConfig "ssl_sslv3" "NO"
-setConfig "ssl_tlsv1" "NO"
-setConfig "ssl_tlsv1_1" "NO"
-setConfig "ssl_tlsv1_2" "YES"
+setVsftpdConfig "ssl_sslv2" "NO"
+setVsftpdConfig "ssl_sslv3" "NO"
+setVsftpdConfig "ssl_tlsv1" "NO"
+setVsftpdConfig "ssl_tlsv1_1" "NO"
+setVsftpdConfig "ssl_tlsv1_2" "YES"
 #
 # Strong ciphers
-setConfig "ssl_ciphers" "HIGH"
+setVsftpdConfig "ssl_ciphers" "HIGH"
 #
 # Hide users
-setConfig "userlist_enable" "YES"
-setConfig "userlist_deny" "NO"
-setConfig "require_ssl_reuse" "NO"
+setVsftpdConfig "userlist_enable" "YES"
+setVsftpdConfig "userlist_deny" "NO"
+setVsftpdConfig "require_ssl_reuse" "NO"
 
 
 
@@ -118,13 +118,13 @@ setConfig "require_ssl_reuse" "NO"
 #
 echo "🚧: Validating VSFTPD configuration..."
 if vsftpd "$vsftpdConfig" &>/dev/null; then
-	systemctl restart vsftpd
-	echo "✅: VSFTPD started securely"
+    systemctl restart vsftpd
+    echo "✅: VSFTPD started securely"
 else
-	echo "❌: Configuration validation error; reverting to backup(s)..."
-	cp -p "$backup" "$vsftpdConfig"
-	systemctl restart vsftpd
-	exit 1
+    echo "❌: Configuration validation error; reverting to backup(s)..."
+    cp -p "$backup" "$vsftpdConfig"
+    systemctl restart vsftpd
+    exit 1
 fi
 
 

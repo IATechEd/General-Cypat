@@ -11,8 +11,8 @@ touch "$apacheHardeningConf"
 #
 # Append a configuration if the configuration doesn't already exist; otherwise skip.
 function safeAdd() {
-	grep -qF -- "$1" "$apacheMainConf" ||\
-	echo "$1" >>"$apacheMainConf"
+    grep -qF -- "$1" "$apacheMainConf" ||\
+    echo "$1" >>"$apacheMainConf"
 }
 
 
@@ -24,9 +24,9 @@ function safeAdd() {
 #
 # Comment out Indexing commands in ALL config files (prevents the "Invalid command IndexIgnore" error)
 find /etc/apache2 -type f -name "*.conf"\
-	-exec sed -i~ "s/^\s*IndexIgnore/# IndexIgnore/g" {} +
+-exec sed -i~ "s/^\s*IndexIgnore/# IndexIgnore/g" {} +
 find /etc/apache2 -type f -name "*.conf"\
-	-exec sed -i "s/^\s*IndexOptions/# IndexOptions/g" {} +
+-exec sed -i "s/^\s*IndexOptions/# IndexOptions/g" {} +
 #
 # Fix the "Options" error in main config
 sed -i 's/^.*Options.*Indexes.*$/\tOptions None/g'
@@ -69,17 +69,17 @@ echo '
 echo "🚧: Verifying configuration syntax..."
 a2enmod headers
 if apache2ctl -t; then
-	echo "
+    echo "
 		✅: Syntax OK
 		🚧: Restarting Apache...
-	"
-	systemctl restart apache2
+    "
+    systemctl restart apache2
 else
-	echo "
+    echo "
 		❌: Syntax check failed
 		ℹ️: Run \"apache2ctl -t\" to see why.
-	"
-	exit 1
+    "
+    exit 1
 fi
 
 
@@ -93,13 +93,13 @@ fi
 echo "ℹ️: Space-seperated inputs required (i.e. 80 8080 4320)"
 read -rp "What port(s) does your webserver use? (Enter nothing for defaults): " ports
 for port in $ports; do
-	if [[ $port =~ $numberCheck ]]; then
-		ufw allow in "$port"/tcp && echo "✅: Exempting port ($port/tcp)"
-	else
-		echo "❌: Erroneous input (at \"$port\") so exempting default web server port (80/tcp)."
-		ufw allow in 80/tcp
-		continue
-	fi
+    if [[ $port =~ $numberCheck ]]; then
+        ufw allow in "$port"/tcp && echo "✅: Exempting port ($port/tcp)"
+    else
+        echo "❌: Erroneous input (at \"$port\") so exempting default web server port (80/tcp)."
+        ufw allow in 80/tcp
+        continue
+    fi
 done
 
 

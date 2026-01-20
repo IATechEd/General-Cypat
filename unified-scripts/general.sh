@@ -28,11 +28,11 @@ echo "
 	https://superuser.com/questions/144339/vimrc-screenrc-bashrc-kshrc-etc-what-does-the-rc-mean
 "
 if confirm "Backup and disable your shell RC files"; then
-	for file in "${shellRCs[@]}"; do
-		chainer\
-			"[ -f $file ]"
-			"mv $file $file~"
-	done
+    for file in "${shellRCs[@]}"; do
+        chainer \
+        "[ -f $file ]"
+        "mv $file $file~"
+    done
 fi
 
 
@@ -43,25 +43,25 @@ fi
 # APT Repository Reset
 #
 if confirm "Would you like to factory reset the APT repositories?"; then
-	chainer \
-		"mv /etc/apt/sources.list /etc/apt/sources.list~" \
-		"mv /etc/apt/sources.list.d /etc/apt/sources.list.d~ || true" \
-		"mkdir -p /etc/apt/sources.list.d"
-	case $distro in
-		ubuntu)
-			sed s/__CODENAME__/$codename/g $repoTemplateDir/ubuntu.list > /etc/apt/sources.list
-		;;
-		linuxmint)
-			sed -e s/__CODENAME__/$codename/g -e s/__UBUNTU_BASE__/$ubuntuBase/g $repoTemplateDir/mint.list > /etc/apt/sources.list
-		;;
-		kali)
-			echo "deb http://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware" > /etc/apt/sources.list
-		;;
-		debian|*)
-			[ \"$distro\" != \"debian\" ] && echo Unknown distro ($distro), defaulting to Debian templates.
-			sed s/__CODENAME__/$codename/g $repoTemplateDir/debian.list > /etc/apt/sources.list
-		;;
-	esac
+    chainer \
+    "mv /etc/apt/sources.list /etc/apt/sources.list~" \
+    "mv /etc/apt/sources.list.d /etc/apt/sources.list.d~ || true" \
+    "mkdir -p /etc/apt/sources.list.d"
+    case $distro in
+        ubuntu)
+            sed s/__CODENAME__/$codename/g $repoTemplateDir/ubuntu.list > /etc/apt/sources.list
+        ;;
+        linuxmint)
+            sed -e s/__CODENAME__/$codename/g -e s/__UBUNTU_BASE__/$ubuntuBase/g $repoTemplateDir/mint.list > /etc/apt/sources.list
+        ;;
+        kali)
+            echo "deb http://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware" > /etc/apt/sources.list
+        ;;
+        debian|*)
+            [ \"$distro\" != \"debian\" ] && echo Unknown distro \($distro\), defaulting to Debian templates.
+            sed s/__CODENAME__/$codename/g $repoTemplateDir/debian.list > /etc/apt/sources.list
+        ;;
+    esac
 fi
 
 
@@ -79,55 +79,55 @@ echo "
 	https://en.wikipedia.org/wiki/Snap_(software)
 "
 if confirm "Reinstall/install ${pkgs[*]} and update all native binaries, flatpaks and snaps"; then
-	# Remove old configurations
-	chainer "rm -rf /etc/ssh /etc/ufw /etc/rsyslog.d /etc/rsyslog.conf"
-	#
-	# Update all packages
-	chainer\
-		"apt-get update"\
-		"apt-get full-upgrade --no-install-recommends -y"
-	#
-	# Install script dependencies
-	for pkg in "${requiredPkgs[@]}"; do
-		chainer "secInstall $pkg" || exit 6
-	done
-	#
-	# Install packages heavily encouraged to have installed
-	for pkg in "${optionalPkgs[@]}"; do
-		chainer "secInstall $pkg"
-	done
-	#
-	# Enable unattended upgrades
-	chainer "dpkg-reconfigure --priority=low unattended-upgrades"
-	#
-	# Start auditd logging
-	chainer "systemctl restart auditd"
-	#
-	# Create empty/default configuration files for binaries
-	for fullFilePath in "${placeholderConfigFiles[@]}"; do
-		chainer "touch $fullFilePath"
-	done
-	#
-	# Update flatpaks and snap packages respectively
-	chainer \
-		"command -v flatpak >/dev/null 2>/dev/null"\
-		"flatpak update -y"
-	chainer \
-		"command -v snap >/dev/null 2>/dev/null"\
-		"snap refresh -y"
+    # Remove old configurations
+    chainer "rm -rf /etc/ssh /etc/rsyslog.d /etc/rsyslog.conf"
+    #
+    # Update all packages
+    chainer \
+    "apt-get update"\
+    "apt-get full-upgrade --no-install-recommends -y"
+    #
+    # Install script dependencies
+    for pkg in "${requiredPkgs[@]}"; do
+        chainer "secInstall $pkg" || exit 6
+    done
+    #
+    # Install packages heavily encouraged to have installed
+    for pkg in "${optionalPkgs[@]}"; do
+        chainer "secInstall $pkg"
+    done
+    #
+    # Enable unattended upgrades
+    chainer "dpkg-reconfigure --priority=low unattended-upgrades"
+    #
+    # Start auditd logging
+    chainer "systemctl restart auditd"
+    #
+    # Create empty/default configuration files for binaries
+    for fullFilePath in "${placeholderConfigFiles[@]}"; do
+        chainer "touch $fullFilePath"
+    done
+    #
+    # Update flatpaks and snap packages respectively
+    chainer \
+    "command -v flatpak >/dev/null 2>/dev/null"\
+    "flatpak update -y"
+    chainer \
+    "command -v snap >/dev/null 2>/dev/null"\
+    "snap refresh"
 fi
 #
 # Uninstall hacking packages
 if confirm "Remove reconissance tools from the system (i.e. johntheripper, aircrack-ng, etc.)"; then
-	for pkg in "${reconPkgs[@]}";
-		dpkg --purge --force-depends "$pkg"
-	done
-	apt-get autoremove --purge
+    for pkg in "${reconPkgs[@]}"; do
+    dpkg --purge --force-depends "$pkg"
+done
+apt-get autoremove --purge
 fi
 #
 # Remove netcat and nc binaries manually
-if confirm "Manually delete the netcat and nc binaries (to avoid breaking dependencies)"; then 
-	chainer "rm -f /usr/bin/nc /usr/bin/netcat"
+if confirm "Manually delete the netcat and nc binaries (to avoid breaking dependencies)"; then
+chainer "rm -f /usr/bin/nc /usr/bin/netcat"
 fi
 
 
@@ -143,12 +143,10 @@ echo "
 	https://www.tecmint.com/sysctl-command-examples/
 "
 if confirm "Apply hardened kernel configurations via sysctl"; then
-	#
 	# Stage and apply kernel configurations
-	chainer\
-		"install -m 0640 -o root -g root -D ./general-confs/kernel.conf /etc/sysctl.d/99-security.conf"\
-		"sysctl -p /etc/sysctl.d/99-security.conf"\
-		"sysctl --system"
+	chainer "install -m 0640 -o root -g root -D ./general-confs/kernel.conf /etc/sysctl.d/99-security.conf"
+	chainer "sysctl -p /etc/sysctl.d/99-security.conf"
+	chainer "sysctl --system"
 fi
 
 
@@ -159,13 +157,13 @@ fi
 # User & Group Auditing
 #
 if confirm "Configure user & authentication management"; then
-	# Get authorized users and administrator users
-	echo 'ℹ️: Comma-seperated entries only (i.e. "john,jane,chris")'
-	read -rp "Who is allowed on the system? (Include admins): " authorizedUsers
-	read -rp "Who are the admins?: " admins
-	read -rp "What are the groups exclusive to admins?: " adminGroups
-	#
-	# Parse provided user input into arrays
+# Get authorized users and administrator users
+echo 'ℹ️: Comma-seperated entries only (i.e. "john,jane,chris")'
+read -rp "Who is allowed on the system? (Include admins): " authorizedUsers
+read -rp "Who are the admins?: " admins
+read -rp "What are the groups exclusive to admins?: " adminGroups
+#
+# Parse provided user input into arrays
 	IFS=, read -rA authorizedUsers <<< "$authorizedUsers"
 	IFS=, read -rA admins <<< "$admins"
 	IFS=, read -rA adminGroups <<< "$adminGroups"
@@ -187,7 +185,7 @@ if confirm "Configure user & authentication management"; then
 		#
 		# Delete unauthorized users
 		if [ "$found" == false ]; then
-			chainer "userdel -r $user"
+			chainer "userdel $user"
 			continue
 		fi
 		#
@@ -218,7 +216,7 @@ if confirm "Configure user & authentication management"; then
 	clear
 	for rootAccount in $(getent passwd | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
 		if ! confirm "Should ($rootAccount) have UID 0 (aka root privileges)?"; then
-			chainer\
+			chainer \
 				"usermod -u $tempID $rootAccount"\
 				"(( tempID-- ))"
 		fi
@@ -228,7 +226,7 @@ if confirm "Configure user & authentication management"; then
 	clear
 	for rootGroup in $(getent group | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
 		if ! confirm "Should ($rootGroup) have GID 0 (which isn't as bad as a UID 0 user but still poses minor risk)"; then
-			chainer\
+			chainer \
 				"groupmod -g $tempID $rootGroup"\
 				"(( tempID-- ))"
 		fi
@@ -251,8 +249,8 @@ if confirm "Configure PAM and password quality/age policies to secure defaults";
 	mv /usr/share/pam-configs/pwquality{,.disabled} 2>/dev/null
 	#
 	# Insert our PAM pwquality template and pwquality configuration
-	chainer\
-		"install -m 0640 -o root -g root -D ./general-confs/pwquality /usr/share/pam-configs/pwquality"\
+	chainer \
+		"install -m 0640 -o root -g root -D ./general-confs/pwquality /usr/share/pam-configs/pwquality" \
 		"install -m 0640 -o root -g root -D ./general-confs/pwquality.conf /etc/security/pwquality.conf"
 	#
 	# Reject login requests for users with no password
@@ -263,7 +261,7 @@ if confirm "Configure PAM and password quality/age policies to secure defaults";
 		# Skips the iterated user if they're the user running the script
 		# Apply the password age restrictions to the user
 		# Sets the date they last changed their password to right now to avoid accidental lockouts
-		chainer\
+		chainer \
 			"[ $user != $SUDO_USER ]"\
 			"chage -m 7 -M 90 -W 14 $user"\
 			"chage -d $(date +%Y-%m-%d) $user"
@@ -307,7 +305,7 @@ if ! lsmod | grep -q "^${module}"; then
 done
 #
 # Default Rules
-chainer\
+chainer \
 	"ufw reset"\
 	"ufw --force enable"\
 	"ufw default deny incoming"\
@@ -493,7 +491,7 @@ echo "
 	https://linux.die.net/man/8/faillock
 "
 if confirm "Enable account lockout policies via faillock"; then
-	chainer\
+	chainer \
 		"install -m 0640 -o root -g root -D ./general-confs/faillock /usr/share/pam-configs/faillock"\
 		"install -m 0640 -o root -g root -D ./general-confs/faillock_reset /usr/share/pam-configs/faillock_reset"\
 		"install -m 0640 -o root -g root -D ./general-confs/faillock_notify /usr/share/pam-configs/faillock_notify"\
@@ -501,15 +499,15 @@ if confirm "Enable account lockout policies via faillock"; then
 fi
 #
 # Disable guest and automatic logon in lightdm (and backup the original lightdm.conf as needed)
-echo 'ℹ️: Check your display manager using (systemctl status display-manager)'
-if confirm "Are you using lightdm"; then
+if [ -d "/etc/lightdm" ]; then
+	echo 'ℹ️: lightdm detected, modifying configuration'
 	sed -Ei~ "s/^# allow-guest.*/allow-guest=false/" /etc/lightdm/lightdm.conf
 	sed -Ei "s/^# AutomaticLogin.*/AutomaticLogin=false/" /etc/lightdm/lightdm.conf
 fi
 #
 # Apply a strong MOTD
 if confirm "Apply a strong MOTD"; then
-	chainer\
+	chainer \
 		"install -m 640 -o root -g root -D ./general-confs/motd /etc/motd"\
 		"install -m 640 -o root -g root -D ./general-confs/motd /etc/issue"\
 		"install -m 640 -o root -g root -D ./general-confs/motd /etc/issue.net"
