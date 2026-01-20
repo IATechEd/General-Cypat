@@ -25,12 +25,12 @@ mkdir -p "$backupDir"
 #
 # Ensure Nginx is installed but keep it off until configurations are finished.
 echo "🚧: Refreshing Nginx..."
-chainer \
-"secInstall nginx"\
-"systemctl unmask nginx"\
-"systemctl enable nginx"\
-"systemctl stop nginx" ||\
-exit 6
+chainer\
+	"secInstall nginx"\
+	"systemctl unmask nginx"\
+	"systemctl enable nginx"\
+	"systemctl stop nginx" ||\
+	exit 6
 #
 # Backup existing Nginx configurations
 cp -p "$nginxConfig" "$backupDir/nginx.conf" 2>/dev/null

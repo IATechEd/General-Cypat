@@ -59,9 +59,9 @@ if confirm "Is there a webserver and does it use Wordpress"; then
 	#
 	# Run the scan
 	read -rp "What port is the webserver with Wordpress on?: " port
-	chainer \
-	"[ $port =~ $numberCheck ]"\
-	"wpscan --url http://127.0.0.1:$port --enumerate p >$logDir/wordpress-vulns-$suffix"
+	chainer\
+		"[ $port =~ $numberCheck ]"\
+		"wpscan --url http://127.0.0.1:$port --enumerate p >$logDir/wordpress-vulns-$suffix"
 fi
 #
 # Log open ports
@@ -150,8 +150,8 @@ for dir in "${PATHS[@]}"; do
 	if [ -d "$dir" ]; then
 		for path in "$dir"/*; do
 			chainer\
-			"[ -f $path ]"\
-			"dpkg-query -S $path >/dev/null 2>&1 || echo $path >> $logDir/binaries-not-owned-by-apt-$suffix"
+				"[ -f $path ]"\
+				"dpkg-query -S $path >/dev/null 2>&1 || echo $path >> $logDir/binaries-not-owned-by-apt-$suffix"
 		done
 	fi
 done

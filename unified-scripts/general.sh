@@ -29,9 +29,9 @@ echo "
 "
 if confirm "Backup and disable your shell RC files"; then
 	for file in "${shellRCs[@]}"; do
-		chainer \
-		"[ -f $file ]"
-		"mv $file $file~"
+		chainer\
+			"[ -f $file ]"
+			"mv $file $file~"
 	done
 fi
 
@@ -43,10 +43,10 @@ fi
 # APT Repository Reset
 #
 if confirm "Would you like to factory reset the APT repositories?"; then
-	chainer \
-	"mv /etc/apt/sources.list /etc/apt/sources.list~" \
-	"mv /etc/apt/sources.list.d /etc/apt/sources.list.d~ || true" \
-	"mkdir -p /etc/apt/sources.list.d"
+	chainer\
+		"mv /etc/apt/sources.list /etc/apt/sources.list~" \
+		"mv /etc/apt/sources.list.d /etc/apt/sources.list.d~ || true" \
+		"mkdir -p /etc/apt/sources.list.d"
 	case $distro in
 		ubuntu)
 			sed "s/__CODENAME__/$codename/g" "$repoTemplateDir/ubuntu.list" > /etc/apt/sources.list
@@ -109,10 +109,10 @@ if confirm "Reinstall/install ${pkgs[*]} and update all native binaries, flatpak
 	done
 	#
 	# Update flatpaks and snap packages respectively
-	chainer \
+	chainer\
 		"command -v flatpak >/dev/null 2>/dev/null"\
 		"flatpak update -y"
-	chainer \
+	chainer\
 		"command -v snap >/dev/null 2>/dev/null"\
 		"snap refresh -y"
 fi
@@ -216,7 +216,7 @@ read -rp "What are the groups exclusive to admins?: " adminGroups
 	clear
 	for rootAccount in $(getent passwd | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
 		if ! confirm "Should ($rootAccount) have UID 0 (aka root privileges)?"; then
-			chainer \
+			chainer\
 				"usermod -u $tempID $rootAccount"\
 				"(( tempID-- ))"
 		fi
@@ -226,7 +226,7 @@ read -rp "What are the groups exclusive to admins?: " adminGroups
 	clear
 	for rootGroup in $(getent group | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
 		if ! confirm "Should ($rootGroup) have GID 0 (which isn't as bad as a UID 0 user but still poses minor risk)"; then
-			chainer \
+			chainer\
 				"groupmod -g $tempID $rootGroup"\
 				"(( tempID-- ))"
 		fi
@@ -249,7 +249,7 @@ if confirm "Configure PAM and password quality/age policies to secure defaults";
 	mv /usr/share/pam-configs/pwquality{,.disabled} 2>/dev/null
 	#
 	# Insert our PAM pwquality template and pwquality configuration
-	chainer \
+	chainer\
 		"install -m 0640 -o root -g root -D ./general-confs/pwquality /usr/share/pam-configs/pwquality" \
 		"install -m 0640 -o root -g root -D ./general-confs/pwquality.conf /etc/security/pwquality.conf"
 	#
@@ -261,7 +261,7 @@ if confirm "Configure PAM and password quality/age policies to secure defaults";
 		# Skips the iterated user if they're the user running the script
 		# Apply the password age restrictions to the user
 		# Sets the date they last changed their password to right now to avoid accidental lockouts
-		chainer \
+		chainer\
 			"[ $user != $SUDO_USER ]"\
 			"chage -m 7 -M 90 -W 14 $user"\
 			"chage -d $(date +%Y-%m-%d) $user"
@@ -305,7 +305,7 @@ if ! lsmod | grep -q "^${module}"; then
 done
 #
 # Default Rules
-chainer \
+chainer\
 	"ufw reset"\
 	"ufw --force enable"\
 	"ufw default deny incoming"\
@@ -491,7 +491,7 @@ echo "
 	https://linux.die.net/man/8/faillock
 "
 if confirm "Enable account lockout policies via faillock"; then
-	chainer \
+	chainer\
 		"install -m 0640 -o root -g root -D ./general-confs/faillock /usr/share/pam-configs/faillock"\
 		"install -m 0640 -o root -g root -D ./general-confs/faillock_reset /usr/share/pam-configs/faillock_reset"\
 		"install -m 0640 -o root -g root -D ./general-confs/faillock_notify /usr/share/pam-configs/faillock_notify"\
@@ -507,7 +507,7 @@ fi
 #
 # Apply a strong MOTD
 if confirm "Apply a strong MOTD"; then
-	chainer \
+	chainer\
 		"install -m 640 -o root -g root -D ./general-confs/motd /etc/motd"\
 		"install -m 640 -o root -g root -D ./general-confs/motd /etc/issue"\
 		"install -m 640 -o root -g root -D ./general-confs/motd /etc/issue.net"
