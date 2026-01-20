@@ -23,13 +23,11 @@ source ./.generalrc
 #
 # Clear potentially compromised autoruns from shell startup
 clear
-if confirm "
-		Help Pages:
-		https://superuser.com/questions/144339/vimrc-screenrc-bashrc-kshrc-etc-what-does-the-rc-mean
-
-		Backup and disable your shell RC files
-	"; then
-
+echo "
+	Help Pages:
+	https://superuser.com/questions/144339/vimrc-screenrc-bashrc-kshrc-etc-what-does-the-rc-mean
+"
+if confirm "Backup and disable your shell RC files"; then
 	for file in "${shellRCs[@]}"; do
 		chainer\
 			"[ -f $file ]"
@@ -76,14 +74,13 @@ chainer \
 #
 # Update and force-reinstall critical packages
 clear
-if confirm "
-		Help Pages:
-		https://www.reddit.com/r/debian/comments/ok13mj/comment/h552i6a/
-		https://docs.flatpak.org/en/latest/introduction.html
-		https://en.wikipedia.org/wiki/Snap_(software)
-
-		Reinstall/install ${pkgs[*]} and update all native binaries, flatpaks and snaps
-	"; then
+echo "
+	Help Pages:
+	https://www.reddit.com/r/debian/comments/ok13mj/comment/h552i6a/
+	https://docs.flatpak.org/en/latest/introduction.html
+	https://en.wikipedia.org/wiki/Snap_(software)
+"
+if confirm "Reinstall/install ${pkgs[*]} and update all native binaries, flatpaks and snaps"; then
 	#
 	# Remove old configurations
 	chainer "rm -rf /etc/ssh /etc/ufw /etc/rsyslog.d /etc/rsyslog.conf"
@@ -94,10 +91,14 @@ if confirm "
 		"apt-get full-upgrade --no-install-recommends -y"
 	#
 	# Install script dependencies
-	chainer "secInstall ${requiredPkgs[*]}" || exit 6
+	for pkg in "${requiredPkgs[@]}"; do
+		chainer "secInstall $pkg" || exit 6
+	done
 	#
 	# Install packages heavily encouraged to have installed
-	chainer "secInstall ${optionalPkgs[*]}"
+	for pkg in "${optionalPkgs[@]}"; do
+		chainer "secInstall $pkg"
+	done
 	#
 	# Enable unattended upgrades
 	chainer "dpkg-reconfigure --priority=low unattended-upgrades"
@@ -120,10 +121,11 @@ if confirm "
 fi
 #
 # Uninstall hacking packages
-if confirm "Remove reconissance tools from the system (i.e. johntheripper, aircrack-ng, etc.)"; then 
-	chainer \
-		"dpkg --purge --force-depends ${reconPkgs[*]}"\
-		"apt-get autoremove"
+if confirm "Remove reconissance tools from the system (i.e. johntheripper, aircrack-ng, etc.)"; then
+	for pkg in "${reconPkgs[@]}";
+		dpkg --purge --force-depends "$pkg"
+	done
+	apt-get autoremove --purge
 fi
 #
 # Remove netcat and nc binaries manually
@@ -139,12 +141,11 @@ fi
 # Kernel Hardening
 #
 clear
-if confirm "
-		Help Pages:
-		https://www.tecmint.com/sysctl-command-examples/
-
-		Apply hardened kernel configurations via sysctl
-	"; then
+echo "
+	Help Pages:
+	https://www.tecmint.com/sysctl-command-examples/
+"
+if confirm "Apply hardened kernel configurations via sysctl"; then
 	#
 	# Stage and apply kernel configurations
 	chainer\
@@ -244,12 +245,11 @@ fi
 #
 # PAM, Password Quality & Password Security
 #
-if confirm "
-		Help Pages:
-		https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/6/html/managing_smart_cards/pam_configuration_files
-
-		Configure PAM and password quality/age policies to secure defaults
-	"; then
+echo "
+	Help Pages:
+	https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/6/html/managing_smart_cards/pam_configuration_files
+"
+if confirm "Configure PAM and password quality/age policies to secure defaults"; then
 	# Backup existing PAM pwquality template
 	mv /usr/share/pam-configs/pwquality{,.disabled} 2>/dev/null
 	#
@@ -343,9 +343,10 @@ done
 #
 # Uninstall insecure packages
 if confirm "Remove insecure/legacy packages (e.g., telnetd, snmp, finger)"; then
-	chainer\
-		"apt-get remove --purge -y ${insecPkgs[*]}"\
-		"apt-get autoremove"
+	for pkg in "${insecPkgs[@]}"; do
+		apt-get remove --purge -y "$pkg"
+	done
+	apt-get autoremove --purge
 fi
 #
 # Audit SystemD service units
@@ -490,13 +491,11 @@ chainer "chmod -f +t /tmp /var/tmp /dev/shm"
 #
 # Lock out an account temporarily with 3 consecutive bad passwords
 clear
-if confirm "
-		Help Pages:
-		https://linux.die.net/man/8/faillock
-
-		Enable account lockout policies via faillock
-	"; then
-	echo "🚧: Enabling account lockout policies"
+echo "
+	Help Pages:
+	https://linux.die.net/man/8/faillock
+"
+if confirm "Enable account lockout policies via faillock"; then
 	chainer\
 		"install -m 0640 -o root -g root -D ./general-confs/faillock /usr/share/pam-configs/faillock"\
 		"install -m 0640 -o root -g root -D ./general-confs/faillock_reset /usr/share/pam-configs/faillock_reset"\
@@ -505,12 +504,8 @@ if confirm "
 fi
 #
 # Disable guest and automatic logon in lightdm (and backup the original lightdm.conf as needed)
-if confirm "
-	Tip:
-	Check your display manager using 'systemctl status display-manager'
-
-	Are you using lightdm
-	"; then
+echo "Tip: check your display manager using 'systemctl status display-manager'"
+if confirm "Are you using lightdm"; then
 	sed -Ei~ "s/^# allow-guest.*/allow-guest=false/" /etc/lightdm/lightdm.conf
 	sed -Ei "s/^# AutomaticLogin.*/AutomaticLogin=false/" /etc/lightdm/lightdm.conf
 fi

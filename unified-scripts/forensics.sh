@@ -133,7 +133,7 @@ done
 # ClamAV malware scan
 echo "⚠️: Really CPU, RAM and I/O intensive. May take a *WHILE*."
 if confirm "Use ClamAV to scan for viruses?"; then
-	clamdscan --multiscan --fdpass -i -l "$logDir/clamscan-audit-$suffix" /
+	clamdscan / --multiscan --fdpass -il "$logDir/clamscan-audit-$suffix"
 fi
 #
 # Chkrootkit rootkit scan
