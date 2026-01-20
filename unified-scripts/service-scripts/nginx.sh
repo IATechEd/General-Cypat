@@ -111,4 +111,5 @@ fi
 #
 # Exit
 #
+clear
 exit 0

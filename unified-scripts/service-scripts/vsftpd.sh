@@ -144,4 +144,5 @@ ufw allow in 40000:40100/tcp # Passive VSFTPD ports
 #
 # Exit
 #
+clear
 exit 0

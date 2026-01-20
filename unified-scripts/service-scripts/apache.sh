@@ -110,4 +110,5 @@ done
 #
 # Exit
 #
+clear
 exit 0

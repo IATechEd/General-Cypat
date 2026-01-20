@@ -243,6 +243,7 @@ fi
 echo "
 	Help Pages:
 	https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/6/html/managing_smart_cards/pam_configuration_files
+	https://unix.stackexchange.com/questions/461022/answer/461025
 "
 if confirm "Configure PAM and password quality/age policies to secure defaults"; then
 	# Backup existing PAM pwquality template
@@ -328,64 +329,62 @@ echo "
 	https://serverfault.com/questions/840999
 
 	Next up - Service Management
-" && pause
+"
 #
-# Disable/mask insecure services
-echo "🚧: Disabling insecure services (${insecServices[*]})"
-for service in "${insecServices[@]}"; do
-	chainer "decommission $service"
-done
-#
-# Uninstall insecure packages
-if confirm "Remove insecure/legacy packages (e.g., telnetd, snmp, finger)"; then
+# Uninstall insecure packages/services
+if confirm "Remove insecure/legacy packages and services (e.g., telnetd, snmp, finger)"; then
 	for pkg in "${insecPkgs[@]}"; do
 		chainer "apt-get remove --purge -y $pkg"
 	done
+	for service in "${insecServices[@]}"; do
+	chainer "decommission $service"
+done
 	chainer "apt-get autoremove --purge"
 fi
 #
-# Audit SystemD service units
 # Ask for services which are to be removed
-removedServices=$(checklist "Choose services to REMOVE" "checklist" "${services[@]}")
-for service in "${services[@]}"; do
-	# Mark any service that was selected to be removed, to be removed.
-	isDel=
-	for keptService in $removedServices; do
-		[ "$service" == "$keptService" ] && isDel=true && break
-	done
-	#
-	# If service was marked to be removed, uninstall if possible; if not, fallback to disable and masking.
-	if [ "$isDel" = "true" ]; then
-		unitFilePath=$(systemctl show -p FragmentPath --value "$service")
-		if [ -f "$unitFilePath" ]; then
-			servicePkg=$(dpkg -S "$unitFilePath" | cut -d: -f1)
-			chainer "apt-get remove --purge -y $servicePkg || decommission $service"
+if confirm "Would you like to audit every service on the system"; then
+	removedServices=$(checklist "Choose services to REMOVE" "checklist" "${services[@]}")
+	for service in "${services[@]}"; do
+		# Mark any service that was selected to be removed, to be removed.
+		isDel=
+		for keptService in $removedServices; do
+			[ "$service" == "$keptService" ] && isDel=true && break
+		done
+		#
+		# If service was marked to be removed, uninstall if possible; if not, fallback to disable and masking.
+		if [ "$isDel" = "true" ]; then
+			unitFilePath=$(systemctl show -p FragmentPath --value "$service")
+			if [ -f "$unitFilePath" ]; then
+				servicePkg=$(dpkg -S "$unitFilePath" | cut -d: -f1)
+				chainer "apt-get remove --purge -y $servicePkg || decommission $service"
+			fi
+		else
+			# If not removed/disabled, configure some small patches if patches for the service exists.
+			case "$service" in
+				ssh*)
+					# Regenerate SSH keys
+					ssh-keygen -A && ssh-keygen -f /root/.ssh/known_hosts -R localhost
+				;;
+				mysql*)
+					sysdpatch mysql
+				;;
+				mariadb*)
+					sysdpatch mariadb
+				;;
+				postgresql*)
+					sysdpatch postgresql
+				;;
+				apache2)
+					sysdpatch "apache2"
+					mkdir /etc/apache2/conf-enabled
+					install -m 0640 -o root -g root\
+						-D ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
+				;;
+			esac
 		fi
-	else
-		# If not removed/disabled, run some small patches on it if patches for service exists.
-		case "$service" in
-			ssh*)
-				# Regenerate SSH keys
-				ssh-keygen -A && ssh-keygen -f /root/.ssh/known_hosts -R localhost
-			;;
-			mysql*)
-				sysdpatch mysql
-			;;
-			mariadb*)
-				sysdpatch mariadb
-			;;
-			postgresql*)
-				sysdpatch postgresql
-			;;
-			apache2)
-				sysdpatch "apache2"
-				mkdir /etc/apache2/conf-enabled
-				install -m 0640 -o root -g root\
-					-D ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
-			;;
-		esac
-	fi
-done
+	done
+fi
 #
 # Apply SystemD drop-ins for misc. services
 sysdpatch cron
@@ -401,6 +400,11 @@ systemctl daemon-reload
 
 #
 # Filesystem & Permission Tweaks
+#
+echo "
+	Help Pages:
+	https://www.redhat.com/en/blog/linux-file-permissions-explained
+"
 #
 # Add Sticky Bit to world-writable directories
 find / -xdev -type d -perm -0002 ! -perm -1000 -exec chmod -f +t {} +
