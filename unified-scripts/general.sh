@@ -79,42 +79,42 @@ echo "
 	https://en.wikipedia.org/wiki/Snap_(software)
 "
 if confirm "Reinstall/install ${pkgs[*]} and update all native binaries, flatpaks and snaps"; then
-    # Remove old configurations
-    chainer "rm -rf /etc/ssh /etc/rsyslog.d /etc/rsyslog.conf"
-    #
-    # Update all packages
-    chainer \
-    "apt-get update"\
-    "apt-get full-upgrade --no-install-recommends -y"
-    #
-    # Install script dependencies
-    for pkg in "${requiredPkgs[@]}"; do
-        chainer "secInstall $pkg" || exit 6
-    done
-    #
-    # Install packages heavily encouraged to have installed
-    for pkg in "${optionalPkgs[@]}"; do
-        chainer "secInstall $pkg"
-    done
-    #
-    # Enable unattended upgrades
-    chainer "dpkg-reconfigure --priority=low unattended-upgrades"
-    #
-    # Start auditd logging
-    chainer "systemctl restart auditd"
-    #
-    # Create empty/default configuration files for binaries
-    for fullFilePath in "${placeholderConfigFiles[@]}"; do
-        chainer "touch $fullFilePath"
-    done
-    #
-    # Update flatpaks and snap packages respectively
-    chainer \
-    "command -v flatpak >/dev/null 2>/dev/null"\
-    "flatpak update -y"
-    chainer \
-    "command -v snap >/dev/null 2>/dev/null"\
-    "snap refresh"
+	# Remove old configurations
+	chainer "rm -rf /etc/ssh /etc/rsyslog.d /etc/rsyslog.conf"
+	#
+	# Update all packages
+	chainer\
+		"apt-get update"\
+		"apt-get full-upgrade --no-install-recommends -y"
+	#
+	# Install script dependencies
+	for pkg in "${requiredPkgs[@]}"; do
+		chainer "secInstall $pkg" || exit 6
+	done
+	#
+	# Install packages heavily encouraged to have installed
+	for pkg in "${optionalPkgs[@]}"; do
+		chainer "secInstall $pkg"
+	done
+	#
+	# Enable unattended upgrades
+	chainer "dpkg-reconfigure --priority=low unattended-upgrades"
+	#
+	# Start auditd logging
+	chainer "systemctl restart auditd"
+	#
+	# Create empty/default configuration files for binaries
+	for fullFilePath in "${placeholderConfigFiles[@]}"; do
+		chainer "touch $fullFilePath"
+	done
+	#
+	# Update flatpaks and snap packages respectively
+	chainer \
+		"command -v flatpak >/dev/null 2>/dev/null"\
+		"flatpak update -y"
+	chainer \
+		"command -v snap >/dev/null 2>/dev/null"\
+		"snap refresh -y"
 fi
 #
 # Uninstall hacking packages
