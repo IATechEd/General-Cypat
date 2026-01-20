@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Environment Setup & Logging
+# Environment Setup
 #
 # Source alias-masking functions for security & convenience
 "source" ./.allrc
@@ -22,6 +22,7 @@ scanPkgs=(
 	debsums
 	lynis
 	clamav
+	clamav-daemon
 	chkrootkit
 	rkhunter
 )
@@ -130,17 +131,17 @@ for pkg in "${scanPkgs[@]}"; do
 done
 #
 # ClamAV malware scan
-echo "🚧: Scanning for malware..."
-clamscan\
-	/ -ior --cross-fs=no --follow-dir-symlinks=0 --follow-file-symlinks=0\
-	>"$logDir/clamscan-audit-$suffix"
+echo "⚠️: Really CPU, RAM and I/O intensive. May take a *WHILE*."
+if confirm "Use ClamAV to scan for viruses?"; then
+	clamdscan --multiscan --fdpass -i -l "$logDir/clamscan-audit-$suffix" /
+fi
 #
 # Chkrootkit rootkit scan
-echo "🚧: Scanning for rootkits..."
+echo "🚧: Scanning for rootkits via chkrootkit..."
 chkrootkit >"$logDir/chkrootkit-audit-$suffix"
 #
 # DebSums binary integrity check
-echo "🚧: Scanning for suspicious binaries"
+echo "🚧: Scanning for suspicious binaries via debsums..."
 debsums -s >"$logDir/integrity-fails-$suffix"
 #
 # Unidentified binary finder
