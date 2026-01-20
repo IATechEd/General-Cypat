@@ -28,11 +28,11 @@ echo "
 	https://superuser.com/questions/144339/vimrc-screenrc-bashrc-kshrc-etc-what-does-the-rc-mean
 "
 if confirm "Backup and disable your shell RC files"; then
-    for file in "${shellRCs[@]}"; do
-        chainer \
-        "[ -f $file ]"
-        "mv $file $file~"
-    done
+	for file in "${shellRCs[@]}"; do
+		chainer \
+		"[ -f $file ]"
+		"mv $file $file~"
+	done
 fi
 
 
@@ -43,25 +43,25 @@ fi
 # APT Repository Reset
 #
 if confirm "Would you like to factory reset the APT repositories?"; then
-    chainer \
-    "mv /etc/apt/sources.list /etc/apt/sources.list~" \
-    "mv /etc/apt/sources.list.d /etc/apt/sources.list.d~ || true" \
-    "mkdir -p /etc/apt/sources.list.d"
-    case $distro in
-        ubuntu)
-            sed s/__CODENAME__/$codename/g $repoTemplateDir/ubuntu.list > /etc/apt/sources.list
-        ;;
-        linuxmint)
-            sed -e s/__CODENAME__/$codename/g -e s/__UBUNTU_BASE__/$ubuntuBase/g $repoTemplateDir/mint.list > /etc/apt/sources.list
-        ;;
-        kali)
-            echo "deb http://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware" > /etc/apt/sources.list
-        ;;
-        debian|*)
-            [ \"$distro\" != \"debian\" ] && echo Unknown distro \($distro\), defaulting to Debian templates.
-            sed s/__CODENAME__/$codename/g $repoTemplateDir/debian.list > /etc/apt/sources.list
-        ;;
-    esac
+	chainer \
+	"mv /etc/apt/sources.list /etc/apt/sources.list~" \
+	"mv /etc/apt/sources.list.d /etc/apt/sources.list.d~ || true" \
+	"mkdir -p /etc/apt/sources.list.d"
+	case $distro in
+		ubuntu)
+			sed "s/__CODENAME__/$codename/g" "$repoTemplateDir/ubuntu.list" > /etc/apt/sources.list
+		;;
+		linuxmint)
+			sed -e "s/__CODENAME__/$codename/g" -e "s/__UBUNTU_BASE__/$ubuntuBase/g" "$repoTemplateDir/mint.list" > /etc/apt/sources.list
+		;;
+		kali)
+			echo "deb http://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware" > /etc/apt/sources.list
+		;;
+		debian|*)
+			[ \"$distro\" != \"debian\" ] && echo "Unknown distro \($distro\), defaulting to Debian templates."
+			sed "s/__CODENAME__/$codename/g" "$repoTemplateDir/debian.list" > /etc/apt/sources.list
+		;;
+	esac
 fi
 
 
@@ -119,8 +119,8 @@ fi
 #
 # Uninstall hacking packages
 if confirm "Remove reconissance tools from the system (i.e. johntheripper, aircrack-ng, etc.)"; then
-    for pkg in "${reconPkgs[@]}"; do
-    dpkg --purge --force-depends "$pkg"
+	for pkg in "${reconPkgs[@]}"; do
+	dpkg --purge --force-depends "$pkg"
 done
 apt-get autoremove --purge
 fi
