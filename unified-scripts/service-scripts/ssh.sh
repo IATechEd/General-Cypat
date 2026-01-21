@@ -50,7 +50,7 @@ echo "
 "
 chainer "secInstall openssh-server openssh-client" || exit 6
 chainer "systemctl unmask sshd ssh" || exit 6
-chainer "systemctl enable --now sshd ssh" || exit 6
+chainer "systemctl enable --now ssh" || exit 6
 chainer "ssh-keygen -A" || exit 6
 chainer "systemctl restart ssh" || exit 6
 

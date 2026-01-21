@@ -69,10 +69,6 @@ ss -tulpn | grep -v "127.0.0.1" >"$logDir/open-ports-$suffix"
 #
 # Scan for Malicious PAM Hooks
 grep -r "pam_exec.so" /etc/pam.d/ >"$logDir/possible-pam-hooks-$suffix"
-#
-# Lynis System Audit
-lynis audit system >"$logDir/lynis-audit-$suffix"
-
 
 
 
@@ -128,6 +124,10 @@ find / -xdev -type f -print0 2>/dev/null |\
 echo "🚧: Installing required tools..."
 for pkg in "${scanPkgs[@]}"; do
 	secInstall "$pkg" || exit 6
+
+	if ! command -v "$pkg"; then
+		echo "⚠️: Unable to install "$pkg", expect errors below"
+	fi
 done
 #
 # ClamAV malware scan
@@ -154,3 +154,7 @@ for dir in "${PATHS[@]}"; do
 		done
 	fi
 done
+#
+# Lynis System Audit
+echo "🚧: Running lynis audit"
+lynis audit system >"$logDir/lynis-audit-$suffix"

@@ -198,11 +198,18 @@ function envCheck() {
 	elif ! command -v apt apt-get dpkg >/dev/null; then
 		echo "❌: This script only works with systems using the APT and DPKG package manager, which this system lacks."
 		exit 4
+	elif apt-get update 2>&1 | grep -qEi "W: Failed to fetch|failed to download"; then
+		echo "❌: You lack a proper connection to APT. 
+			Make sure you have fully connectivity before running
+			"
+		exit 1
 	else
 		echo "
 			✅: Script was ran with Bash shell
 			✅: Script has root permissions
 			✅: System is using the SystemD initialization system
+			✅: System has APT and DPKG package manager installed
+			✅: System can communicate with APT
 		"
 	fi
 }

@@ -179,6 +179,12 @@ ufwKernelModules=("ip_tables" "iptable_filter" "iptable_nat")
 # All the users on the system
 allUsers=$(getent passwd | awk -F: '{ print $1 }')
 #
+# Groups *no one* should be in
+protectedGroups=(
+	"shadow"
+)
+
+#
 # All services on the system
 services=("$(TERM=dumb systemctl list-unit-files --type=service --no-legend --plain | awk '{ print $1 }')")
 #

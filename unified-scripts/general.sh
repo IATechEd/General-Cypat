@@ -114,7 +114,7 @@ if confirm "Reinstall/install ${pkgs[*]} and update all native binaries, flatpak
 		"flatpak update -y"
 	chainer\
 		"command -v snap >/dev/null 2>/dev/null"\
-		"snap refresh -y"
+		"snap refresh"
 fi
 #
 # Uninstall hacking packages
@@ -164,18 +164,21 @@ read -rp "Who are the admins?: " admins
 read -rp "What are the groups exclusive to admins?: " adminGroups
 #
 # Parse provided user input into arrays
-	IFS=, read -rA authorizedUsers <<< "$authorizedUsers"
-	IFS=, read -rA admins <<< "$admins"
-	IFS=, read -rA adminGroups <<< "$adminGroups"
+	IFS=, read -ra authorizedUsers <<< "$authorizedUsers"
+	IFS=, read -ra admins <<< "$admins"
+	IFS=, read -ra adminGroups <<< "$adminGroups"
 	#
 	# Audit users & their groups
 	clear
-	for user in $(getent passwd | awk -F: '($3 >= 1000) && ($1 != "root") && ($7 !~ /(nologin|false)$/) { print $1 }'); do
+	for user in $(getent passwd | awk -F: '($1 != "root") && ($7 !~ /(nologin|false)$/) { print $1 }'); do
 		# Skip user if user is the user running the script
 		[ "$user" == "$SUDO_USER" ] && continue
 		#
+		# Sync is a known false-postiive
+		[ "$user" == "sync" ] && continue
+		#
 		# Break the loop if any of the required variables are missing
-		[[ -z "$authorizedUsers" || -z "$admins" || -z "$adminGroups" ]] && break
+		[[ -z "$authorizedUsers" || -z "$admins" || -z "$adminGroups" ]] && echo "Unable to handle input for user management" && break
 		#
 		# Check if user is authorized or an admin
 		found=false
@@ -185,7 +188,9 @@ read -rp "What are the groups exclusive to admins?: " adminGroups
 		#
 		# Delete unauthorized users
 		if [ "$found" == false ]; then
-			chainer "userdel $user"
+			if confirm "Do you want to delete $user"; then
+				chainer "userdel $user"
+			fi
 			continue
 		fi
 		#
@@ -202,6 +207,11 @@ read -rp "What are the groups exclusive to admins?: " adminGroups
 				chainer "gpasswd -d $user $group"
 			done
 		fi
+		#
+		# No one should be in these groups
+		for group in "${protectedGroups[@]}"; do
+			chainer "gpasswd -d $user $group"
+		done
 	done
 	#
 	# Purge Crontabs
