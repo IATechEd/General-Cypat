@@ -1,31 +1,45 @@
 # Checklist
+
 ## Script Checklist
+
 ***PLEASE*** read the README of your scenario before anything else.
+
 ***PLEASE*** ensure your APT repositories at /etc/apt/sources.list are set to expected values and working properly
+
 ### Execution flow
 	`forensics.sh`
+
 	Review `forensic.sh`'s log file
+
 	`attr-mgr.sh` (select remove mode)
+
 	`general.sh`
+
 	Run scripts inside `./service-scripts` where applicable
+
 	`attr-mgr.sh` (select restore mode)
+
 	`forensics.sh`
+
 	Review `forensic.sh`'s log file (again)
 
 ### After running the script, here are some things to consider:
-#### In (/etc/sysctl.d/99-hardening.conf)
+...in (/etc/sysctl.d/99-hardening.conf)
+
 - If IPv6 is not used at all, add these to completely disable it
 ```conf
 net.ipv6.conf.all.disable_ipv6 = 1
 net.ipv6.conf.default.disable_ipv6 = 1
 net.ipv6.conf.lo.disable_ipv6 = 1
 ```
+
 - Set this to 0 if your machine is not used to host anything
 ```conf
 net.ipv4.ip_forward = 0
 ```
 
 ## Manual Checklist
+
 Software Updates
 - Ensure the APT repositories at `/etc/apt/sources.list` uses secure and expected repositories.
 - Update repositories
