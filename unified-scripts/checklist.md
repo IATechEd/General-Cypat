@@ -24,7 +24,7 @@
 	Review `forensic.sh`'s log file (again)
 
 ### After running the script, here are some things to consider:
-...in (/etc/sysctl.d/99-hardening.conf)
+...in `/etc/sysctl.d/99-hardening.conf`
 
 - If IPv6 is not used at all, add these to completely disable it
 ```conf
