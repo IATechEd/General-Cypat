@@ -37,7 +37,7 @@ cp -p "$nginxConfig" "$backupDir/nginx.conf" 2>/dev/null
 cp -p "$defaultWebsite" "$backupDir/default" 2>/dev/null
 echo "ℹ️: Configuration backups are saved under ($backupDir)."
 #
-# Add secure headers to out-going requests
+# Add secure headers to outgoing requests
 mkdir -p /etc/nginx/snippets
 install -m 0640 -u root -g root "./general-confs/nginx-headers.conf" "$hardeningSnippets"
 #

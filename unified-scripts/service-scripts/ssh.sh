@@ -91,10 +91,10 @@ if getent group ssh &>/dev/null; then
 			$members
 		"
 	else
-		echo "ℹ️: Group \"ssh\" exists but has no members"
+		echo "ℹ️: Group (ssh) exists but has no members."
 	fi
 else
-	echo "ℹ️: Group \"ssh\" doesn't exist in the group lists"
+	echo "ℹ️: Group (ssh) doesn't exist in the group lists."
 fi
 
 
@@ -107,15 +107,15 @@ fi
 # Validates configurations and restarts SSH
 echo "🚧: Validating configuration(s)..."
 if sshd -t ; then
-	systemctl restart ssh
 	echo "
-		✅: SSH configuration validated successfully
-		🚧: SSH service restarting
+		✅: SSH configuration is OK.
+		🚧: SSH service restarting...
 	"
+	systemctl restart ssh
 else
 	echo "❌: Configuration validation failed. Reverting to backupConfigs..."
 	cp -p "$backupConfig" "$sshConfig"
-	systemctl restart ssh
+	chainer "systemctl restart ssh"
 	exit 1
 fi
 
@@ -128,10 +128,10 @@ fi
 #
 read -rp "What's the SSH port for this machine? (Enter nothing for default): " port
 if [[ $port =~ $numberCheck ]]; then
-	ufw allow in "$port"/tcp && echo "✅: Exempted port ($port/tcp)"
+	chainer "ufw allow in $port/tcp"
 else
 	echo "❌: No valid port number provided, exempting default SSH port (22/tcp)"
-	ufw allow in 22/tcp
+	chainer "ufw allow in 22/tcp"
 fi
 
 

@@ -1,17 +1,11 @@
 #!/bin/bash
-# You'll notice commands used here that don't exist;
-# Check ./.allrc for custom commands
-
-
-
-
 #
 # Environment Setup & Logging
 #
 # Source alias-masking functions for security & convenience
 "source" .allrc
 #
-# Source important environment variables
+# Source variables and functions exclusive to this general script
 source .generalrc
 
 
@@ -21,7 +15,7 @@ source .generalrc
 #
 # Shell Sweep
 #
-# Clear potentially compromised autoruns from shell startup
+# Clear potentially compromised autorun commands from shell startup
 clear
 echo "
 	Help Pages:
@@ -30,7 +24,7 @@ echo "
 if confirm "Backup and disable your shell RC files"; then
 	for file in "${shellRCs[@]}"; do
 		chainer\
-			"[ -f $file ]"
+			"[ -f $file ]"\
 			"mv $file $file~"
 	done
 fi
@@ -58,7 +52,7 @@ if confirm "Would you like to factory reset the APT repositories?"; then
 			echo "deb http://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware" > /etc/apt/sources.list
 		;;
 		debian|*)
-			[ \"$distro\" != \"debian\" ] && echo "Unknown distro \($distro\), defaulting to Debian templates."
+			[ \"$distro\" != \"debian\" ] && echo "Unknown distro ($distro), defaulting to Debian templates."
 			sed "s/__CODENAME__/$codename/g" "$repoTemplateDir/debian.list" > /etc/apt/sources.list
 		;;
 	esac

@@ -97,7 +97,7 @@ for port in $ports; do
 	if [[ $port =~ $numberCheck ]]; then
 		ufw allow in "$port"/tcp && echo "✅: Exempting port ($port/tcp)"
 	else
-		echo "❌: Erroneous input (at \"$port\") so exempting default web server port (80/tcp)."
+		echo "❌: Erroneous input at ($port) so exempting default web server port (80/tcp)."
 		ufw allow in 80/tcp
 		continue
 	fi
