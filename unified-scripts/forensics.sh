@@ -129,7 +129,7 @@ done
 #
 # ClamAV malware scan
 echo "⚠️: Really CPU, RAM and I/O intensive. May take a *WHILE*."
-if confirm "Use ClamAV to scan for viruses?"; then
+if confirm "Use ClamAV to scan for viruses"; then
 	systemctl unmask clamav-daemon
 	systemctl enable --now clamav-daemon
 	clamdscan / --multiscan --fdpass -il "$logDir/clamscan-audit-$suffix"
