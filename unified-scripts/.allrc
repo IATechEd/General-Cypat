@@ -125,6 +125,7 @@ function checklist() {
 #
 # Force-reinstall/install "$@", preffering new configurations over local changes
 secInstall() {
+	apt-get update --error-on=any || exit 5
 	for pkg in "$@"; do
 		env DEBIAN_FRONTEND=noninteractive apt-get install --fix-broken -yf --reinstall --no-install-recommends\
 			-o Dpkg::Options::=--force-confnew -o Dpkg::Options::=--force-confdef "$pkg"
@@ -136,8 +137,7 @@ secInstall() {
 function pause() {
 	echo "
 		⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
-				Press [ENTER] to resume the script.
-		⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
+		Press [ENTER] to resume the script.
 	"
 	read -r
 	echo "✅: Script unpaused."

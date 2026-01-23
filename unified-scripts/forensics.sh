@@ -45,7 +45,7 @@ wpscanPkgs=(
 if confirm "Is there a webserver and does it use Wordpress"; then
 	# Install Ruby and dev tools
 	for pkg in "${wpscanPkgs[@]}"; do
-		secInstall "$pkg" || exit 6
+		secInstall "$pkg"
 	done
 	#
 	# Install WPScan as a system tool
@@ -124,15 +124,13 @@ find / -xdev -type f -print0 2>/dev/null |\
 echo "🚧: Installing required tools..."
 for pkg in "${scanPkgs[@]}"; do
 	secInstall "$pkg" || exit 6
-
-	if ! command -v "$pkg"; then
-		echo "⚠️: Unable to install "$pkg", expect errors below"
-	fi
 done
 #
 # ClamAV malware scan
 echo "⚠️: Really CPU, RAM and I/O intensive. May take a *WHILE*."
 if confirm "Use ClamAV to scan for viruses?"; then
+	systemctl unmask clamav-daemon
+	systemctl enable --now clamav-daemon
 	clamdscan / --multiscan --fdpass -il "$logDir/clamscan-audit-$suffix"
 fi
 #

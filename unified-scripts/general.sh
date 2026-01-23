@@ -83,12 +83,12 @@ if confirm "Reinstall/install ${pkgs[*]} and update all native binaries, flatpak
 	#
 	# Install script dependencies
 	for pkg in "${requiredPkgs[@]}"; do
-		chainer "secInstall $pkg" || exit 6
+		secInstall "$pkg" || exit 6
 	done
 	#
 	# Install packages heavily encouraged to have installed
 	for pkg in "${optionalPkgs[@]}"; do
-		chainer "secInstall $pkg"
+		secInstall "$pkg"
 	done
 	#
 	# Enable unattended upgrades
