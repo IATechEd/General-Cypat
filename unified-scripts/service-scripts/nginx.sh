@@ -37,7 +37,7 @@ cp -p "$nginxConfig" "$backupDir/nginx.conf" 2>/dev/null
 cp -p "$defaultWebsite" "$backupDir/default" 2>/dev/null
 echo "ℹ️: Configuration backups are saved under ($backupDir)."
 #
-# Add secure headers to out-going requests
+# Add secure headers to outgoing requests
 mkdir -p /etc/nginx/snippets
 install -m 0640 -u root -g root "./general-confs/nginx-headers.conf" "$hardeningSnippets"
 #
@@ -54,8 +54,8 @@ fi
 # Update the ./general-confs/default file with what is appropriate with your scenario
 echo "🚧: Replacing default site with secure defaults..."
 cat ./general-confs/default >/etc/nginx/sites-available/default
-
-# Making sure settings in 99-hardening don't overlap with settings in nginx.conf
+#
+# Remove overlapping configuration values from nginx.conf
 sed -i '/server_tokens/d' $nginxConfig
 sed -i '/client_body_buffer_size/d' $nginxConfig
 sed -i '/client_header_buffer_size/d' $nginxConfig
@@ -81,8 +81,8 @@ else
 		❌: Nginx config test failed.
 		🚧: Reverting to backups...
 	"
-	cp -p "$backupDir/nginx.conf" "$nginxConfig" 2>/dev/null
-	cp -p "$backupDir/default" "$defaultWebsite" 2>/dev/null
+	cp -p "$backupDir/nginx.conf" "$nginxConfig"
+	cp -p "$backupDir/default" "$defaultWebsite"
 	exit 1
 fi
 
@@ -111,5 +111,5 @@ fi
 #
 # Exit
 #
-echo "✅: Nginx hardening finished."
+clear
 exit 0

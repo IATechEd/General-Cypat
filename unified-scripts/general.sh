@@ -1,18 +1,12 @@
 #!/bin/bash
-# You'll notice commands used here that don't exist;
-# Check ./.allrc for custom commands
-
-
-
-
 #
 # Environment Setup & Logging
 #
 # Source alias-masking functions for security & convenience
-"source" ./.allrc
+"source" .allrc
 #
-# Source important environment variables
-source ./.generalrc
+# Source variables and functions exclusive to this general script
+source .generalrc
 
 
 
@@ -21,18 +15,16 @@ source ./.generalrc
 #
 # Shell Sweep
 #
-# Clear potentially compromised autoruns from shell startup
+# Clear potentially compromised autorun commands from shell startup
 clear
-if confirm "
-		Help Pages:
-		https://superuser.com/questions/144339/vimrc-screenrc-bashrc-kshrc-etc-what-does-the-rc-mean
-
-		Backup and disable your shell RC files
-	"; then
-
+echo "
+	Help Pages:
+	https://superuser.com/questions/144339/vimrc-screenrc-bashrc-kshrc-etc-what-does-the-rc-mean
+"
+if confirm "Backup and disable your shell RC files"; then
 	for file in "${shellRCs[@]}"; do
 		chainer\
-			"[ -f $file ]"
+			"[ -f $file ]"\
 			"mv $file $file~"
 	done
 fi
@@ -44,29 +36,27 @@ fi
 #
 # APT Repository Reset
 #
-chainer \
-	"confirm 'Would you like to factory reset the APT repositories?'"\
-	"mv /etc/apt/sources.list /etc/apt/sources.list~" \
-	"mv /etc/apt/sources.list.d /etc/apt/sources.list.d~ || true" \
-	"mkdir -p /etc/apt/sources.list.d" \
-	"
-		case $distro in
-			ubuntu)
-				sed s/__CODENAME__/$codename/g $repoTemplateDir/ubuntu.list > /etc/apt/sources.list
-			;;
-			linuxmint)
-				sed -e s/__CODENAME__/$codename/g -e s/__UBUNTU_BASE__/$ubuntuBase/g $repoTemplateDir/mint.list > /etc/apt/sources.list
-			;;
-			kali)
-				echo 'deb http://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware' > /etc/apt/sources.list
-			;;
-			debian|*)
-				[ \"$distro\" != \"debian\" ] && echo Unknown distro ($distro), defaulting to Debian templates.
-				sed s/__CODENAME__/$codename/g $repoTemplateDir/debian.list > /etc/apt/sources.list
-			;;
-		esac
-	"
-
+if confirm "Would you like to factory reset the APT repositories?"; then
+	chainer\
+		"mv /etc/apt/sources.list /etc/apt/sources.list~" \
+		"mv /etc/apt/sources.list.d /etc/apt/sources.list.d~ || true" \
+		"mkdir -p /etc/apt/sources.list.d"
+	case $distro in
+		ubuntu)
+			sed "s/__CODENAME__/$codename/g" "$repoTemplateDir/ubuntu.list" > /etc/apt/sources.list
+		;;
+		linuxmint)
+			sed -e "s/__CODENAME__/$codename/g" -e "s/__UBUNTU_BASE__/$ubuntuBase/g" "$repoTemplateDir/mint.list" > /etc/apt/sources.list
+		;;
+		kali)
+			echo "deb http://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware" > /etc/apt/sources.list
+		;;
+		debian|*)
+			[ \"$distro\" != \"debian\" ] && echo "Unknown distro ($distro), defaulting to Debian templates."
+			sed "s/__CODENAME__/$codename/g" "$repoTemplateDir/debian.list" > /etc/apt/sources.list
+		;;
+	esac
+fi
 
 
 
@@ -76,28 +66,27 @@ chainer \
 #
 # Update and force-reinstall critical packages
 clear
-if confirm "
-		Help Pages:
-		https://www.reddit.com/r/debian/comments/ok13mj/comment/h552i6a/
-		https://docs.flatpak.org/en/latest/introduction.html
-		https://en.wikipedia.org/wiki/Snap_(software)
-
-		Reinstall/install ${pkgs[*]} and update all native binaries, flatpaks and snaps
-	"; then
-	#
+echo "
+	Help Pages:
+	https://www.reddit.com/r/debian/comments/ok13mj/comment/h552i6a/
+	https://docs.flatpak.org/en/latest/introduction.html
+	https://en.wikipedia.org/wiki/Snap_(software)
+"
+if confirm "Reinstall/install ${pkgs[*]} and update all native binaries, flatpaks and snaps"; then
 	# Remove old configurations
-	chainer "rm -rf /etc/ssh /etc/ufw /etc/rsyslog.d /etc/rsyslog.conf"
+	chainer "rm -rf /etc/ssh /etc/rsyslog.d /etc/rsyslog.conf"
 	#
 	# Update all packages
-	chainer\
-		"apt-get update"\
-		"apt-get full-upgrade --no-install-recommends -y"
+	apt-get update --error-on=any || exit 5
+	apt-get full-upgrade --no-install-recommends -y
 	#
 	# Install script dependencies
-	chainer "secInstall ${requiredPkgs[*]}" || exit 6
+	secInstall "${requiredPkgs[@]}" || exit 6
 	#
 	# Install packages heavily encouraged to have installed
-	chainer "secInstall ${optionalPkgs[*]}"
+	for pkg in "${optionalPkgs[@]}"; do
+		secInstall "$pkg"
+	done
 	#
 	# Enable unattended upgrades
 	chainer "dpkg-reconfigure --priority=low unattended-upgrades"
@@ -111,24 +100,25 @@ if confirm "
 	done
 	#
 	# Update flatpaks and snap packages respectively
-	chainer \
+	chainer\
 		"command -v flatpak >/dev/null 2>/dev/null"\
 		"flatpak update -y"
-	chainer \
+	chainer\
 		"command -v snap >/dev/null 2>/dev/null"\
-		"snap refresh -y"
+		"snap refresh"
 fi
 #
 # Uninstall hacking packages
-if confirm "Remove reconissance tools from the system (i.e. johntheripper, aircrack-ng, etc.)"; then 
-	chainer \
-		"dpkg --purge --force-depends ${reconPkgs[*]}"\
-		"apt-get autoremove"
+if confirm "Remove reconissance tools from the system (i.e. johntheripper, aircrack-ng, etc.)"; then
+	for pkg in "${reconPkgs[@]}"; do
+	dpkg --purge --force-depends "$pkg"
+done
+apt-get autoremove --purge
 fi
 #
 # Remove netcat and nc binaries manually
-if confirm "Manually delete the netcat and nc binaries (to avoid breaking dependencies)"; then 
-	chainer "rm -f /usr/bin/nc /usr/bin/netcat"
+if confirm "Manually delete the netcat and nc binaries (to avoid breaking dependencies)"; then
+chainer "rm -f /usr/bin/nc /usr/bin/netcat"
 fi
 
 
@@ -139,18 +129,15 @@ fi
 # Kernel Hardening
 #
 clear
-if confirm "
-		Help Pages:
-		https://www.tecmint.com/sysctl-command-examples/
-
-		Apply hardened kernel configurations via sysctl
-	"; then
-	#
+echo "
+	Help Pages:
+	https://www.tecmint.com/sysctl-command-examples/
+"
+if confirm "Apply hardened kernel configurations via sysctl"; then
 	# Stage and apply kernel configurations
-	chainer\
-		"install -m 0640 -o root -g root -D ./general-confs/kernel.conf /etc/sysctl.d/99-security.conf"\
-		"sysctl -p /etc/sysctl.d/99-security.conf"\
-		"sysctl --system"
+	chainer "install -m 0640 -o root -g root -D ./general-confs/kernel.conf /etc/sysctl.d/99-security.conf"
+	chainer "sysctl -p /etc/sysctl.d/99-security.conf"
+	chainer "sysctl --system"
 fi
 
 
@@ -161,25 +148,28 @@ fi
 # User & Group Auditing
 #
 if confirm "Configure user & authentication management"; then
-	# Get authorized users and administrator users
-	echo "ℹ️: Comma-seperated entries only (i.e. \"john,jane,chris,lord_farquaad,hi123\")"
-	read -rp "Who is allowed on the system? (Include admins): " authorizedUsers
-	read -rp "Who are the admins?: " admins
-	read -rp "What are the groups exclusive to admins?: " adminGroups
-	#
-	# Parse provided user input into arrays
-	IFS=, read -rA authorizedUsers <<< "$authorizedUsers"
-	IFS=, read -rA admins <<< "$admins"
-	IFS=, read -rA adminGroups <<< "$adminGroups"
+# Get authorized users and administrator users
+echo 'ℹ️: Comma-seperated entries only (i.e. "john,jane,chris")'
+read -rp "Who is allowed on the system? (Include admins): " authorizedUsers
+read -rp "Who are the admins?: " admins
+read -rp "What are the groups exclusive to admins?: " adminGroups
+#
+# Parse provided user input into arrays
+	IFS=, read -ra authorizedUsers <<< "$authorizedUsers"
+	IFS=, read -ra admins <<< "$admins"
+	IFS=, read -ra adminGroups <<< "$adminGroups"
 	#
 	# Audit users & their groups
 	clear
-	for user in $(getent passwd | awk -F: '($3 >= 1000) && ($1 != "root") && ($7 !~ /(nologin|false)$/) { print $1 }'); do
+	for user in $(getent passwd | awk -F: '($1 != "root") && ($7 !~ /(nologin|false)$/) { print $1 }'); do
 		# Skip user if user is the user running the script
 		[ "$user" == "$SUDO_USER" ] && continue
 		#
+		# Sync is a known false-postiive
+		[ "$user" == "sync" ] && continue
+		#
 		# Break the loop if any of the required variables are missing
-		[[ -z "$authorizedUsers" || -z "$admins" || -z "$adminGroups" ]] && break
+		[[ -z "$authorizedUsers" || -z "$admins" || -z "$adminGroups" ]] && echo "Unable to handle input for user management" && break
 		#
 		# Check if user is authorized or an admin
 		found=false
@@ -189,7 +179,9 @@ if confirm "Configure user & authentication management"; then
 		#
 		# Delete unauthorized users
 		if [ "$found" == false ]; then
-			chainer "userdel -r $user"
+			if confirm "Do you want to delete $user"; then
+				chainer "userdel $user"
+			fi
 			continue
 		fi
 		#
@@ -206,6 +198,11 @@ if confirm "Configure user & authentication management"; then
 				chainer "gpasswd -d $user $group"
 			done
 		fi
+		#
+		# No one should be in these groups
+		for group in "${protectedGroups[@]}"; do
+			chainer "gpasswd -d $user $group"
+		done
 	done
 	#
 	# Purge Crontabs
@@ -244,18 +241,18 @@ fi
 #
 # PAM, Password Quality & Password Security
 #
-if confirm "
-		Help Pages:
-		https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/6/html/managing_smart_cards/pam_configuration_files
-
-		Configure PAM and password quality/age policies to secure defaults
-	"; then
+echo "
+	Help Pages:
+	https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/6/html/managing_smart_cards/pam_configuration_files
+	https://unix.stackexchange.com/questions/461022/answer/461025
+"
+if confirm "Configure PAM and password quality/age policies to secure defaults"; then
 	# Backup existing PAM pwquality template
 	mv /usr/share/pam-configs/pwquality{,.disabled} 2>/dev/null
 	#
 	# Insert our PAM pwquality template and pwquality configuration
 	chainer\
-		"install -m 0640 -o root -g root -D ./general-confs/pwquality /usr/share/pam-configs/pwquality"\
+		"install -m 0640 -o root -g root -D ./general-confs/pwquality /usr/share/pam-configs/pwquality" \
 		"install -m 0640 -o root -g root -D ./general-confs/pwquality.conf /etc/security/pwquality.conf"
 	#
 	# Reject login requests for users with no password
@@ -302,11 +299,7 @@ echo "
 " && pause
 # Ensures necessary kernel modules are loaded
 for module in "${MODULES[@]}"; do
-if ! lsmod | grep -q "^${module}"; then
-		chainer "modprobe $module"
-	else
-		echo "$module is already loaded."
-	fi
+	lsmod | grep -q "^${module}" || chainer "modprobe $module"
 done
 #
 # Default Rules
@@ -317,8 +310,8 @@ chainer\
 	"ufw default allow outgoing" &&\
 	echo "
 		✅: Configured default UFW rules
-		-	Incoming ➡️🖳: ❌
-		-	Outgoing ⬅️🖳: ✅
+		-   Incoming ➡️🖳: ❌
+		-   Outgoing ⬅️🖳: ✅
 	"
 
 
@@ -333,63 +326,61 @@ echo "
 	https://serverfault.com/questions/840999
 
 	Next up - Service Management
-" && pause
+"
 #
-# Disable/mask insecure services
-echo "🚧: Disabling insecure services (${insecServices[*]})"
-for service in "${insecServices[@]}"; do
-	decommission "$service" || echo "❌: Couldn't disable/mask ($service)."
-done
-#
-# Uninstall insecure packages
-if confirm "Remove insecure/legacy packages (e.g., telnetd, snmp, finger)"; then
+# Uninstall insecure packages/services
+if confirm "Remove insecure/legacy packages and services (e.g., telnetd, snmp, finger)"; then
 	chainer\
-		"apt-get remove --purge -y ${insecPkgs[*]}"\
-		"apt-get autoremove"
+		"apt-get remove --purge -y ${insecPkgs[@]}"\
+		"apt-get autoremove --purge"
+	for service in "${insecServices[@]}"; do
+		chainer "decommission $service"
+	done
 fi
 #
-# Audit SystemD service units
 # Ask for services which are to be removed
-removedServices=$(checklist "Choose services to REMOVE" "checklist" "${services[@]}")
-for service in "${services[@]}"; do
-	# Mark any service that was selected to be removed, to be removed.
-	isDel=
-	for keptService in $removedServices; do
-		[ "$service" == "$keptService" ] && isDel=true && break
-	done
-	#
-	# If service was marked to be removed, uninstall if possible; if not, fallback to disable and masking.
-	if [ "$isDel" = "true" ]; then
-		unitFilePath=$(systemctl show -p FragmentPath --value "$service")
-		if [ -f "$unitFilePath" ]; then
-			servicePkg=$(dpkg -S "$unitFilePath" | cut -d: -f1)
-			chainer "apt-get remove --purge -y $servicePkg || decommission $service"
+if confirm "Would you like to audit every service on the system"; then
+	removedServices=$(checklist "Choose services to REMOVE" "checklist" "${services[@]}")
+	for service in "${services[@]}"; do
+		# Mark any service that was selected to be removed, to be removed.
+		isDel=
+		for keptService in $removedServices; do
+			[ "$service" == "$keptService" ] && isDel=true && break
+		done
+		#
+		# If service was marked to be removed, uninstall if possible; if not, fallback to disable and masking.
+		if [ "$isDel" = "true" ]; then
+			unitFilePath=$(systemctl show -p FragmentPath --value "$service")
+			if [ -f "$unitFilePath" ]; then
+				servicePkg=$(dpkg -S "$unitFilePath" | cut -d: -f1)
+				chainer "apt-get remove --purge -y $servicePkg || decommission $service"
+			fi
+		else
+			# If not removed/disabled, configure some small patches if patches for the service exists.
+			case "$service" in
+				ssh*)
+					# Regenerate SSH keys
+					ssh-keygen -A && ssh-keygen -f /root/.ssh/known_hosts -R localhost
+				;;
+				mysql*)
+					sysdpatch mysql
+				;;
+				mariadb*)
+					sysdpatch mariadb
+				;;
+				postgresql*)
+					sysdpatch postgresql
+				;;
+				apache2)
+					sysdpatch "apache2"
+					mkdir /etc/apache2/conf-enabled
+					install -m 0640 -o root -g root\
+						-D ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
+				;;
+			esac
 		fi
-	else
-		# If not removed/disabled, run some small patches on it if patches for service exists.
-		case "$service" in
-			ssh*)
-				# Regenerate SSH keys
-				ssh-keygen -A && ssh-keygen -f /root/.ssh/known_hosts -R localhost
-			;;
-			mysql*)
-				sysdpatch mysql
-			;;
-			mariadb*)
-				sysdpatch mariadb
-			;;
-			postgresql*)
-				sysdpatch postgresql
-			;;
-			apache2)
-				sysdpatch "apache2"
-				mkdir /etc/apache2/conf-enabled
-				install -m 0640 -o root -g root\
-					-D ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
-			;;
-		esac
-	fi
-done
+	done
+fi
 #
 # Apply SystemD drop-ins for misc. services
 sysdpatch cron
@@ -405,6 +396,11 @@ systemctl daemon-reload
 
 #
 # Filesystem & Permission Tweaks
+#
+echo "
+	Help Pages:
+	https://www.redhat.com/en/blog/linux-file-permissions-explained
+"
 #
 # Add Sticky Bit to world-writable directories
 find / -xdev -type d -perm -0002 ! -perm -1000 -exec chmod -f +t {} +
@@ -490,13 +486,11 @@ chainer "chmod -f +t /tmp /var/tmp /dev/shm"
 #
 # Lock out an account temporarily with 3 consecutive bad passwords
 clear
-if confirm "
-		Help Pages:
-		https://linux.die.net/man/8/faillock
-
-		Enable account lockout policies via faillock
-	"; then
-	echo "🚧: Enabling account lockout policies"
+echo "
+	Help Pages:
+	https://linux.die.net/man/8/faillock
+"
+if confirm "Enable account lockout policies via faillock"; then
 	chainer\
 		"install -m 0640 -o root -g root -D ./general-confs/faillock /usr/share/pam-configs/faillock"\
 		"install -m 0640 -o root -g root -D ./general-confs/faillock_reset /usr/share/pam-configs/faillock_reset"\
@@ -505,22 +499,19 @@ if confirm "
 fi
 #
 # Disable guest and automatic logon in lightdm (and backup the original lightdm.conf as needed)
-if confirm "
-	Tip:
-	Check your display manager using 'systemctl status display-manager'
-
-	Are you using lightdm
-	"; then
+if [ -d "/etc/lightdm" ]; then
+	echo "🚧: LightDM detected; disabling guest and automatic logon..."
 	sed -Ei~ "s/^# allow-guest.*/allow-guest=false/" /etc/lightdm/lightdm.conf
 	sed -Ei "s/^# AutomaticLogin.*/AutomaticLogin=false/" /etc/lightdm/lightdm.conf
 fi
 #
 # Apply a strong MOTD
-chainer\
-	"confirm 'Apply a strong MOTD'"\
-	"install -m 640 -o root -g root -D ./general-confs/motd /etc/motd"\
-	"install -m 640 -o root -g root -D ./general-confs/motd /etc/issue"\
-	"install -m 640 -o root -g root -D ./general-confs/motd /etc/issue.net"
+if confirm "Apply a strong MOTD"; then
+	chainer\
+		"install -m 640 -o root -g root -D ./general-confs/motd /etc/motd"\
+		"install -m 640 -o root -g root -D ./general-confs/motd /etc/issue"\
+		"install -m 640 -o root -g root -D ./general-confs/motd /etc/issue.net"
+fi
 
 
 

@@ -6,9 +6,11 @@
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 #
 # Remove possible masking functions/aliases
-"unset" fuser debconf groupmod dpkg apt apt-get local shift ps clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if "fi" continue "then" elif function while "do" "done" ssh-keygen pam-auth-update install
+"unset" modprobe insmod fuser debconf groupmod dpkg apt apt-get local shift ps clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if "fi" continue "then" elif function while "do" "done" ssh-keygen pam-auth-update install
 
-
+# Make directory to store logs
+logDir="/var/log/hiaudit"
+mkdir -p "$logDir"
 
 
 #
@@ -78,7 +80,7 @@ function touch() {
 function confirm() {
 	local prompt="$1"
 	echo "$prompt?"
-	read -rp "[Y/N]: " answer
+	read -rp "[y/N]: " answer
 	[[ "$answer" =~ ^[Yy]$ ]]
 }
 #
@@ -92,7 +94,7 @@ function checklist() {
 	#
 	# Give the user their options
 	clear
-	echo "======> $title <======"
+	echo "============> $title <============"
 	local i=0
 	for item in "${items[@]}"; do
 		echo ">	$i) $item"
@@ -100,17 +102,32 @@ function checklist() {
 	done
 	#
 	# Prompt the user for their answer via the read command
-	echo '
-		Type your selections in comma-seperated format.
-		(i.e. "1,4,6,9")
-		Press [ENTER] to confirm your selections.
-	'
+	if [ "$type" == "checklist" ]; then
+		echo '
+			Type your selections in comma-seperated format--no spaces.
+			(i.e. "1,4,6,9")
+		'
+	elif [ "$type" == "radiolist" ]; then
+		echo '
+			Type your selection (ONE INPUT ONLY)
+			(i.e. "5")
+		'
+	else
+		echo "
+			Incorrect usage of the checklist function;
+			'$type' was given as the 2nd argument, but the only valid options are 'checklist' OR 'radiolist'.
+		"
+		exit 7;
+	fi
+	echo "Press [ENTER] to confirm your selection(s)."
 	read -r selections
 	[[ -z "$selections" ]] &&\
 	return 0
 	#
-	# Parse response - replace commas with spaces and load into an array
+	# Replace commas with spaces
 	local selections="${selections//,/ }"
+	#
+	# Load response into an array
 	local selections=("$selections")
 	#
 	# Validate user choices and return the choices
@@ -123,8 +140,10 @@ function checklist() {
 #
 # Force-reinstall/install "$@", preffering new configurations over local changes
 secInstall() {
+	apt-get update --error-on=any || exit 5
 	for pkg in "$@"; do
-		env DEBIAN_FRONTEND=noninteractive apt-get install --fix-broken -yf --reinstall --no-install-recommends\
+		env DEBIAN_FRONTEND=noninteractive\
+			apt-get install --fix-broken -yf --reinstall --no-install-recommends\
 			-o Dpkg::Options::=--force-confnew -o Dpkg::Options::=--force-confdef "$pkg"
 	done
 	dpkg --configure -a || exit 5
@@ -134,8 +153,7 @@ secInstall() {
 function pause() {
 	echo "
 		⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
-				Press [ENTER] to resume the script.
-		⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
+		Press [ENTER] to resume the script.
 	"
 	read -r
 	echo "✅: Script unpaused."
@@ -196,11 +214,18 @@ function envCheck() {
 	elif ! command -v apt apt-get dpkg >/dev/null; then
 		echo "❌: This script only works with systems using the APT and DPKG package manager, which this system lacks."
 		exit 4
+	elif apt-get update 2>&1 | grep -qEi "W: Failed to fetch|failed to download"; then
+		echo "❌: You lack a proper connection to APT. 
+			Make sure you have fully connectivity before running
+			"
+		exit 1
 	else
 		echo "
 			✅: Script was ran with Bash shell
 			✅: Script has root permissions
 			✅: System is using the SystemD initialization system
+			✅: System has APT and DPKG package manager installed
+			✅: System can communicate with APT
 		"
 	fi
 }
@@ -221,6 +246,10 @@ function suffixCheck() {
 #
 # Environment Setup
 #
+# Run the suffix & envCheck
+suffixCheck
+envCheck
+#
 # Include hidden directories when globbing, try to avoid errors when globbing results in nothing, and set case insensitivity for responses.
 shopt -s dotglob nullglob nocasematch
 #
@@ -231,9 +260,6 @@ shopt -u expand_aliases
 # Make a pipeline's exit code the exit code of the last failed command of the pipelines
 set -o pipefail
 #
-# Make directory to store logs
-logDir="/var/log/hiaudit"
-mkdir -p "$logDir"
 #
 # Log the terminal session to a unique log file
 exec > >(tee -a "$logDir/$(basename "$0")-script-master-log-$suffix") 2>&1
@@ -266,11 +292,7 @@ exitSummary="
 	-   $logDir/*-script-master-log-*
 	.
 	Verify your firewall rules with:
-	-    sudo ufw list verbose
+	-	sudo ufw status verbose
 	.
 	Note that '*' means there is a variable in the file name, and that the provided file names aren't complete. You'll need to check $logDir for the full file names. 
 "
-#
-# Run the suffix & envCheck
-suffixCheck
-envCheck

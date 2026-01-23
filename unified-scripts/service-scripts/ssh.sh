@@ -12,17 +12,25 @@ backupConfig="/etc/ssh/sshd_config~"
 #
 # Backup configurations
 cp -p "$sshConfig" "$backupConfig"
-echo "ℹ️: Backups created at $backupConfig"
+echo "ℹ️: Backups created at ($backupConfig)"
 #
 # Helper function to safely set SSH configurations
-setConfig() {
+setSshConfig() {
 	local key="$1"
 	local value="$2"
-
+	
 	if grep -qE "^#?\s*${key}\s+" "$sshConfig"; then
 		sed -i "s|^\s*#\?\s*${key}\s\+.*|${key} ${value}|" "$sshConfig"
 	else
 		echo "${key} ${value}" >>"$sshConfig"
+	fi
+
+	# Verify the setting was applied correctly
+	if sshd -T | grep -qi "^${key} ${value}$"; then
+		echo "✅: $key set to $value"
+	else
+		echo "❌: Failed to set $key to $value"
+		return 1
 	fi
 }
 
@@ -34,11 +42,18 @@ setConfig() {
 # SSH Setup/Integrity Verification
 #
 # Install SSH, unmask, enable and start its daemon.
-echo "🚧: Install/reinstalling SSH..."
+echo "
+	Help Pages:
+	https://unix.stackexchange.com/questions/642824/ssh-fails-to-start-due-to-missing-host-keys
+
+	🚧: Installing and resetting SSH...
+"
 chainer\
 	"secInstall openssh-server openssh-client"\
 	"systemctl unmask sshd ssh"\
-	"systemctl enable --now sshd ssh" ||\
+	"systemctl enable --now ssh"\
+	"ssh-keygen -A"\
+	"systemctl restart ssh" ||\
 	exit 6
 
 
@@ -50,24 +65,24 @@ chainer\
 #
 # Authentication (no keys, all password)
 echo "🚧: Applying SSH setting configurations"
-setConfig "PermitRootLogin" "no"
-setConfig "PasswordAuthentication" "yes"
-setConfig "PubkeyAuthentication" "no"
-setConfig "PermitEmptyPasswords" "no"
-setConfig "ChallengeResponseAuthentication" "no"
-setConfig "UsePAM" "yes"
+setSshConfig "PermitRootLogin" "no"
+setSshConfig "PasswordAuthentication" "yes"
+setSshConfig "PubkeyAuthentication" "no"
+setSshConfig "PermitEmptyPasswords" "no"
+setSshConfig "ChallengeResponseAuthentication" "no"
+setSshConfig "UsePAM" "yes"
 #
 # Connection hardening
-setConfig "StrictModes" "yes"
-setConfig "MaxAuthTries" "3"
-setConfig "LoginGraceTime" "30"
-setConfig "ClientAliveInterval" "300"
-setConfig "ClientAliveCountMax" "2"
+setSshConfig "StrictModes" "yes"
+setSshConfig "MaxAuthTries" "3"
+setSshConfig "LoginGraceTime" "30"
+setSshConfig "ClientAliveInterval" "300"
+setSshConfig "ClientAliveCountMax" "2"
 #
 # Feature lockdown
-setConfig "X11Forwarding" "no"
-setConfig "AllowTcpForwarding" "no"
-setConfig "PrintMotd" "no"
+setSshConfig "X11Forwarding" "no"
+setSshConfig "AllowTcpForwarding" "no"
+setSshConfig "PrintMotd" "no"
 #
 # SSH Group Check
 if getent group ssh &>/dev/null; then
@@ -77,11 +92,7 @@ if getent group ssh &>/dev/null; then
 			The following users are in the SSH group and may be able to SSH into this machine:
 			$members
 		"
-	else
-		echo "ℹ️: Group \"ssh\" exists but has no members"
 	fi
-else
-	echo "ℹ️: Group \"ssh\" doesn't exist in the group lists"
 fi
 
 
@@ -94,15 +105,15 @@ fi
 # Validates configurations and restarts SSH
 echo "🚧: Validating configuration(s)..."
 if sshd -t ; then
-	systemctl restart ssh
 	echo "
-		✅: SSH configuration validated successfully
-		🚧: SSH service restarting
+		✅: SSH configuration is OK.
+		🚧: SSH service restarting...
 	"
-else   
+	systemctl restart ssh
+else
 	echo "❌: Configuration validation failed. Reverting to backupConfigs..."
 	cp -p "$backupConfig" "$sshConfig"
-	systemctl restart ssh
+	chainer "systemctl restart ssh"
 	exit 1
 fi
 
@@ -115,10 +126,10 @@ fi
 #
 read -rp "What's the SSH port for this machine? (Enter nothing for default): " port
 if [[ $port =~ $numberCheck ]]; then
-	ufw allow in "$port"/tcp && echo "✅: Exempted port ($port/tcp)"
+	chainer "ufw allow in $port/tcp"
 else
 	echo "❌: No valid port number provided, exempting default SSH port (22/tcp)"
-	ufw allow in 22/tcp
+	chainer "ufw allow in 22/tcp"
 fi
 
 
@@ -128,4 +139,5 @@ fi
 #
 # Exit
 #
+clear
 exit 0

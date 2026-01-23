@@ -24,9 +24,9 @@ function safeAdd() {
 #
 # Comment out Indexing commands in ALL config files (prevents the "Invalid command IndexIgnore" error)
 find /etc/apache2 -type f -name "*.conf"\
-	-exec sed -i~ "s/^\s*IndexIgnore/# IndexIgnore/g" {} +
+-exec sed -i~ "s/^\s*IndexIgnore/# IndexIgnore/g" {} +
 find /etc/apache2 -type f -name "*.conf"\
-	-exec sed -i "s/^\s*IndexOptions/# IndexOptions/g" {} +
+-exec sed -i "s/^\s*IndexOptions/# IndexOptions/g" {} +
 #
 # Fix the "Options" error in main config
 sed -i 's/^.*Options.*Indexes.*$/\tOptions None/g'
@@ -35,7 +35,8 @@ sed -i 's/^.*Options.*Indexes.*$/\tOptions None/g'
 echo "🚧: Disabling risky modules..."
 a2dismod -fq autoindex status info
 #
-# Hide Version Info
+# Hide version information
+echo "🚧: Preventing web server version leaks..."
 safeAdd "ServerTokens Prod"
 safeAdd "ServerSignature Off"
 #
@@ -95,7 +96,7 @@ for port in $ports; do
 	if [[ $port =~ $numberCheck ]]; then
 		ufw allow in "$port"/tcp && echo "✅: Exempting port ($port/tcp)"
 	else
-		echo "❌: Erroneous input (at \"$port\") so exempting default web server port (80/tcp)."
+		echo "❌: Erroneous input at ($port) so exempting default web server port (80/tcp)."
 		ufw allow in 80/tcp
 		continue
 	fi
@@ -108,5 +109,5 @@ done
 #
 # Exit
 #
-echo "✅: Nginx hardening finished."
+clear
 exit 0
