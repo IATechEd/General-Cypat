@@ -124,8 +124,10 @@ function checklist() {
 	[[ -z "$selections" ]] &&\
 	return 0
 	#
-	# Parse response - replace commas with spaces and load into an array
+	# Replace commas with spaces
 	local selections="${selections//,/ }"
+	#
+	# Load response into an array
 	local selections=("$selections")
 	#
 	# Validate user choices and return the choices
