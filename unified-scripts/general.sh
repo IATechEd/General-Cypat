@@ -77,12 +77,11 @@ if confirm "Reinstall/install ${pkgs[*]} and update all native binaries, flatpak
 	chainer "rm -rf /etc/ssh /etc/rsyslog.d /etc/rsyslog.conf"
 	#
 	# Update all packages
-	chainer\
-		"apt-get update"\
-		"apt-get full-upgrade --no-install-recommends -y"
+	apt-get update --error-on=any || exit 5
+	apt-get full-upgrade --no-install-recommends -y
 	#
 	# Install script dependencies
-	chainer "secInstall ${requiredPkgs[@]}" || exit 6
+	secInstall "${requiredPkgs[@]}" || exit 6
 	#
 	# Install packages heavily encouraged to have installed
 	for pkg in "${optionalPkgs[@]}"; do
