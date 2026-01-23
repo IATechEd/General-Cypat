@@ -52,10 +52,9 @@ sed -Ei~ '
 echo "🚧: Adding Security Headers..."
 echo '
 	<IfModule mod_headers.c>
-		Header always set X-Frame-Options "SAMEORIGIN"
-		Header always set X-Content-Type-Options "nosniff"
-		Header always set X-XSS-Protection "1; mode=block"
-		Header always set Content-Security-Policy "default-src "self";
+    	Header always set X-Frame-Options "SAMEORIGIN"
+    	Header always set X-Content-Type-Options "nosniff"
+    	Header set X-XSS-Protection "1"
 	</IfModule>
 ' >>"$apacheMainConf"
 
