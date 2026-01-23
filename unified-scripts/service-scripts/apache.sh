@@ -48,6 +48,7 @@ sed -Ei~ '
 		s/^\s*AllowOverride.*/\tAllowOverride None/
 	}
 ' "$apacheMainConf"
+# if service goes down, try AllowOverride AuthConfig or AllowOverride All
 #
 # Header Configuration
 echo "🚧: Adding Security Headers..."
