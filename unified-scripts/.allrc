@@ -94,7 +94,7 @@ function checklist() {
 	#
 	# Give the user their options
 	clear
-	echo "======> $title <======"
+	echo "============> $title <============"
 	local i=0
 	for item in "${items[@]}"; do
 		echo ">	$i) $item"
@@ -102,11 +102,24 @@ function checklist() {
 	done
 	#
 	# Prompt the user for their answer via the read command
-	echo '
-		Type your selections in comma-seperated format.
-		(i.e. "1,4,6,9")
-		Press [ENTER] to confirm your selections.
-	'
+	if [ "$type" == "checklist" ]; then
+		echo '
+			Type your selections in comma-seperated format--no spaces.
+			(i.e. "1,4,6,9")
+		'
+	elif [ "$type" == "radiolist" ];
+		echo '
+			Type your selection (ONE INPUT ONLY)
+			(i.e. "5")
+		'
+	else
+		echo "
+			Incorrect usage of the checklist function;
+			'$type' was given as the 2nd argument, but the only valid options are 'checklist' OR 'radiolist'.
+		"
+		exit 7;
+	fi
+	echo "Press [ENTER] to confirm your selection(s)."
 	read -r selections
 	[[ -z "$selections" ]] &&\
 	return 0

@@ -48,11 +48,13 @@ echo "
 
 	🚧: Installing and resetting SSH...
 "
-chainer "secInstall openssh-server openssh-client" || exit 6
-chainer "systemctl unmask sshd ssh" || exit 6
-chainer "systemctl enable --now ssh" || exit 6
-chainer "ssh-keygen -A" || exit 6
-chainer "systemctl restart ssh" || exit 6
+chainer\
+	"secInstall openssh-server openssh-client"\
+	"systemctl unmask sshd ssh"\
+	"systemctl enable --now ssh"\
+	"ssh-keygen -A"\
+	"systemctl restart ssh" ||\
+	exit 6
 
 
 
@@ -90,11 +92,7 @@ if getent group ssh &>/dev/null; then
 			The following users are in the SSH group and may be able to SSH into this machine:
 			$members
 		"
-	else
-		echo "ℹ️: Group (ssh) exists but has no members."
 	fi
-else
-	echo "ℹ️: Group (ssh) doesn't exist in the group lists."
 fi
 
 

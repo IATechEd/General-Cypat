@@ -186,7 +186,7 @@ protectedGroups=(
 
 #
 # All services on the system
-services=("$(TERM=dumb systemctl list-unit-files --type=service --no-legend --plain | awk '{ print $1 }')")
+services=($(TERM=dumb systemctl list-unit-files --type=service --no-legend --plain | awk '{ print $1 }'))
 #
 # Remove existing values for a configuration and add your own
 function safeAdd() {

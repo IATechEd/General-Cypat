@@ -82,7 +82,7 @@ if confirm "Reinstall/install ${pkgs[*]} and update all native binaries, flatpak
 		"apt-get full-upgrade --no-install-recommends -y"
 	#
 	# Install script dependencies
-	secInstall "${requiredPkgs[@]}" || exit 6
+	chainer "secInstall ${requiredPkgs[@]}" || exit 6
 	#
 	# Install packages heavily encouraged to have installed
 	for pkg in "${optionalPkgs[@]}"; do
@@ -300,11 +300,7 @@ echo "
 " && pause
 # Ensures necessary kernel modules are loaded
 for module in "${MODULES[@]}"; do
-if ! lsmod | grep -q "^${module}"; then
-		chainer "modprobe $module"
-	else
-		echo "$module is already loaded."
-	fi
+	lsmod | grep -q "^${module}" || chainer "modprobe $module"
 done
 #
 # Default Rules
@@ -335,13 +331,12 @@ echo "
 #
 # Uninstall insecure packages/services
 if confirm "Remove insecure/legacy packages and services (e.g., telnetd, snmp, finger)"; then
-	for pkg in "${insecPkgs[@]}"; do
-		chainer "apt-get remove --purge -y $pkg"
-	done
+	chainer\
+		"apt-get remove --purge -y ${insecPkgs[@]}"\
+		"apt-get autoremove --purge"
 	for service in "${insecServices[@]}"; do
-	chainer "decommission $service"
-done
-	chainer "apt-get autoremove --purge"
+		chainer "decommission $service"
+	done
 fi
 #
 # Ask for services which are to be removed
