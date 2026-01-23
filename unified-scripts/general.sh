@@ -82,9 +82,7 @@ if confirm "Reinstall/install ${pkgs[*]} and update all native binaries, flatpak
 		"apt-get full-upgrade --no-install-recommends -y"
 	#
 	# Install script dependencies
-	for pkg in "${requiredPkgs[@]}"; do
-		secInstall "$pkg" || exit 6
-	done
+	secInstall "${requiredPkgs[@]}" || exit 6
 	#
 	# Install packages heavily encouraged to have installed
 	for pkg in "${optionalPkgs[@]}"; do

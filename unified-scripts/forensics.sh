@@ -44,29 +44,27 @@ wpscanPkgs=(
 #
 # Wordpress Scanning
 if confirm "Is there a webserver and does it use Wordpress"; then
-	# Install Ruby and build tools
-	for pkg in "${wpscanPkgs[@]}"; do
-		secInstall "$pkg"
+	for dummy in "loop"; do
+		# Install Ruby and build tools
+		secInstall "${wpscanPkgs[@]}" || break
+		#
+		# Install WPScan as a system tool
+		gem install wpscan
+		#
+		# Remove building dependencies
+		apt-get remove --purge -y "${wpscanPkgs[@]}"
+		apt-get autoremove --purge
+		#
+		# Run the scan
+		read -rp "What port is the webserver with Wordpress on?: " port
+		[[ $port =~ $numberCheck ]] &&\
+			wpscan --url "http://127.0.0.1:$port" --enumerate p |\
+			tee -a "$logDir/wordpress-vulns-$suffix"
 	done
-	#
-	# Install WPScan as a system tool
-	gem install wpscan
-	#
-	# Remove building dependencies
-	for pkg in "${wpscanPkgs[@]}"; do
-		apt-get remove --purge -y "$pkg"
-	done
-	apt-get autoremove
-	#
-	# Run the scan
-	read -rp "What port is the webserver with Wordpress on?: " port
-	[ $port =~ $numberCheck ] &&\
-		wpscan --url "http://127.0.0.1:$port" --enumerate p |\
-		tee -a "$logDir/wordpress-vulns-$suffix"
 fi
 #
 # Log open ports
-ss -tulpn | grep -v "127.0.0.1" >"$logDir/open-ports-$suffix"
+ss -tulpn | grep -v "127.0.0.1" | tee -a "$logDir/open-ports-$suffix"
 #
 # Scan for Malicious PAM Hooks
 grep -r "pam_exec.so" /etc/pam.d/ | tee -a "$logDir/possible-pam-hooks-$suffix"
