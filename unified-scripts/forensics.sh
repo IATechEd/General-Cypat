@@ -23,6 +23,7 @@ scanPkgs=(
 	lynis
 	clamav
 	clamav-daemon
+	clamdscan
 	chkrootkit
 	rkhunter
 )
