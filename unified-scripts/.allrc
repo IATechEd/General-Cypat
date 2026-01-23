@@ -107,7 +107,7 @@ function checklist() {
 			Type your selections in comma-seperated format--no spaces.
 			(i.e. "1,4,6,9")
 		'
-	elif [ "$type" == "radiolist" ];
+	elif [ "$type" == "radiolist" ]; then
 		echo '
 			Type your selection (ONE INPUT ONLY)
 			(i.e. "5")
