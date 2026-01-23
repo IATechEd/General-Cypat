@@ -140,7 +140,8 @@ function checklist() {
 secInstall() {
 	apt-get update --error-on=any || exit 5
 	for pkg in "$@"; do
-		env DEBIAN_FRONTEND=noninteractive apt-get install --fix-broken -yf --reinstall --no-install-recommends\
+		env DEBIAN_FRONTEND=noninteractive\
+			apt-get install --fix-broken -yf --reinstall --no-install-recommends\
 			-o Dpkg::Options::=--force-confnew -o Dpkg::Options::=--force-confdef "$pkg"
 	done
 	dpkg --configure -a || exit 5
