@@ -1,33 +1,12 @@
-#!/bin/bash
+#!/usr/bin/env -S bash --noprofile --norc
 #
 # Environment Setup & Logging
 #
 # Source alias-masking functions for security & convenience
-"source" .allrc
+. .allrc
 #
 # Source variables and functions exclusive to this general script
-source .generalrc
-
-
-
-
-
-#
-# Shell Sweep
-#
-# Clear potentially compromised autorun commands from shell startup
-clear
-echo "
-	Help Pages:
-	https://superuser.com/questions/144339/vimrc-screenrc-bashrc-kshrc-etc-what-does-the-rc-mean
-"
-if confirm "Backup and disable your shell RC files"; then
-	for file in "${shellRCs[@]}"; do
-		chainer\
-			"[ -f $file ]"\
-			"mv $file $file~"
-	done
-fi
+. .generalrc
 
 
 
@@ -118,7 +97,7 @@ fi
 #
 # Remove netcat and nc binaries manually
 if confirm "Manually delete the netcat and nc binaries (to avoid breaking dependencies)"; then
-chainer "rm -f /usr/bin/nc /usr/bin/netcat"
+	chainer "rm -f /usr/bin/nc /usr/bin/netcat"
 fi
 
 
@@ -135,7 +114,7 @@ echo "
 "
 if confirm "Apply hardened kernel configurations via sysctl"; then
 	# Stage and apply kernel configurations
-	chainer "install -m 0640 -o root -g root -D ./general-confs/kernel.conf /etc/sysctl.d/99-security.conf"
+	chainer "install -m 0640 -o root -g root -D general-confs/kernel.conf /etc/sysctl.d/99-security.conf"
 	chainer "sysctl -p /etc/sysctl.d/99-security.conf"
 	chainer "sysctl --system"
 fi
@@ -163,22 +142,23 @@ read -rp "What are the groups exclusive to admins?: " adminGroups
 	clear
 	for user in $(getent passwd | awk -F: '($1 != "root") && ($7 !~ /(nologin|false)$/) { print $1 }'); do
 		# Skip user if user is the user running the script
-		[ "$user" == "$SUDO_USER" ] && continue
+		test "$user" == "$SUDO_USER" && continue
 		#
 		# Sync is a known false-postiive
-		[ "$user" == "sync" ] && continue
+		test "$user" == "sync" && continue
 		#
 		# Break the loop if any of the required variables are missing
-		[[ -z "$authorizedUsers" || -z "$admins" || -z "$adminGroups" ]] && echo "Unable to handle input for user management" && break
+		test -z "$authorizedUsers" || test -z "$admins" || test -z "$adminGroups" &&\
+			echo "⚠️: Missing input for one of the 3 prompts; skipping user management..." && break
 		#
 		# Check if user is authorized or an admin
 		found=false
 		for authUser in "${authorizedUsers[@]}" "${admins[@]}"; do
-			[ "$user" == "$authUser" ] && found=true && break
+			test "$user" == "$authUser" && found=true && break
 		done
 		#
 		# Delete unauthorized users
-		if [ "$found" == false ]; then
+		if test "$found" == false; then
 			if confirm "Do you want to delete $user"; then
 				chainer "userdel $user"
 			fi
@@ -188,11 +168,11 @@ read -rp "What are the groups exclusive to admins?: " adminGroups
 		# Remove admin groups from non-admin authorized users
 		isAdmin=false
 		for admin in "${admins[@]}"; do
-			[ "$user" == "$admin" ] && isAdmin=true && break
+			test "$user" == "$admin" && isAdmin=true && break
 		done
 		#
 		# Cleanly iterate through adminGroups to remove user
-		if [ "$isAdmin" == false ]; then
+		if test "$isAdmin" == false; then
 			echo "🚧: Removing administrator groups from ($user)"
 			for group in "${adminGroups[@]}"; do
 				chainer "gpasswd -d $user $group"
@@ -217,9 +197,7 @@ read -rp "What are the groups exclusive to admins?: " adminGroups
 	clear
 	for rootAccount in $(getent passwd | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
 		if ! confirm "Should ($rootAccount) have UID 0 (aka root privileges)?"; then
-			chainer\
-				"usermod -u $tempID $rootAccount"\
-				"(( tempID-- ))"
+			chainer usermod -u "$tempID" "$rootAccount" && tempID=(( tempID - 1 ))
 		fi
 	done
 	#
@@ -227,9 +205,7 @@ read -rp "What are the groups exclusive to admins?: " adminGroups
 	clear
 	for rootGroup in $(getent group | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
 		if ! confirm "Should ($rootGroup) have GID 0 (which isn't as bad as a UID 0 user but still poses minor risk)"; then
-			chainer\
-				"groupmod -g $tempID $rootGroup"\
-				"(( tempID-- ))"
+			chainer groupmod -g "$tempID" "$rootGroup" && tempID=(( tempID - 1 ))
 		fi
 	done
 fi
@@ -252,8 +228,8 @@ if confirm "Configure PAM and password quality/age policies to secure defaults";
 	#
 	# Insert our PAM pwquality template and pwquality configuration
 	chainer\
-		"install -m 0640 -o root -g root -D ./general-confs/pwquality /usr/share/pam-configs/pwquality" \
-		"install -m 0640 -o root -g root -D ./general-confs/pwquality.conf /etc/security/pwquality.conf"
+		"install -m 0640 -o root -g root -D general-confs/pwquality /usr/share/pam-configs/pwquality" \
+		"install -m 0640 -o root -g root -D general-confs/pwquality.conf /etc/security/pwquality.conf"
 	#
 	# Reject login requests for users with no password
 	chainer "sed -i~ s/\s*nullok//g /usr/share/pam-configs/unix"
@@ -349,9 +325,9 @@ if confirm "Would you like to audit every service on the system"; then
 		done
 		#
 		# If service was marked to be removed, uninstall if possible; if not, fallback to disable and masking.
-		if [ "$isDel" = "true" ]; then
+		if test "$isDel" = "true"; then
 			unitFilePath=$(systemctl show -p FragmentPath --value "$service")
-			if [ -f "$unitFilePath" ]; then
+			if test -f "$unitFilePath"; then
 				servicePkg=$(dpkg -S "$unitFilePath" | cut -d: -f1)
 				chainer "apt-get remove --purge -y $servicePkg || decommission $service"
 			fi
@@ -375,7 +351,7 @@ if confirm "Would you like to audit every service on the system"; then
 					sysdpatch "apache2"
 					mkdir /etc/apache2/conf-enabled
 					install -m 0640 -o root -g root\
-						-D ./general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
+						-D general-confs/apache2.conf /etc/apache2/conf-enabled/99-security.conf
 				;;
 			esac
 		fi
@@ -492,14 +468,14 @@ echo "
 "
 if confirm "Enable account lockout policies via faillock"; then
 	chainer\
-		"install -m 0640 -o root -g root -D ./general-confs/faillock /usr/share/pam-configs/faillock"\
-		"install -m 0640 -o root -g root -D ./general-confs/faillock_reset /usr/share/pam-configs/faillock_reset"\
-		"install -m 0640 -o root -g root -D ./general-confs/faillock_notify /usr/share/pam-configs/faillock_notify"\
+		"install -m 0640 -o root -g root -D/general-confs/faillock /usr/share/pam-configs/faillock"\
+		"install -m 0640 -o root -g root -D general-confs/faillock_reset /usr/share/pam-configs/faillock_reset"\
+		"install -m 0640 -o root -g root -D general-confs/faillock_notify /usr/share/pam-configs/faillock_notify"\
 		"pam-auth-update --package"
 fi
 #
 # Disable guest and automatic logon in lightdm (and backup the original lightdm.conf as needed)
-if [ -d "/etc/lightdm" ]; then
+if test -d "/etc/lightdm"; then
 	echo "🚧: LightDM detected; disabling guest and automatic logon..."
 	sed -Ei~ "s/^# allow-guest.*/allow-guest=false/" /etc/lightdm/lightdm.conf
 	sed -Ei "s/^# AutomaticLogin.*/AutomaticLogin=false/" /etc/lightdm/lightdm.conf
@@ -508,9 +484,9 @@ fi
 # Apply a strong MOTD
 if confirm "Apply a strong MOTD"; then
 	chainer\
-		"install -m 640 -o root -g root -D ./general-confs/motd /etc/motd"\
-		"install -m 640 -o root -g root -D ./general-confs/motd /etc/issue"\
-		"install -m 640 -o root -g root -D ./general-confs/motd /etc/issue.net"
+		"install -m 640 -o root -g root -D general-confs/motd /etc/motd"\
+		"install -m 640 -o root -g root -D general-confs/motd /etc/issue"\
+		"install -m 640 -o root -g root -D general-confs/motd /etc/issue.net"
 fi
 
 

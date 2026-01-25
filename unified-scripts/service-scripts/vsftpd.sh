@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env -S bash --noprofile --norc
 #
 # Setup
 #
@@ -11,7 +11,7 @@ backup="/etc/vsftpd.conf.bak"
 certDir=/etc/ssl/private
 certFile="$certDir/vsftpd.pem"
 #
-# Helper function to apply VSFTPD configurations
+# A function to apply VSFTPD configurations
 setVsftpdConfig() {
 	local key="$1"
 	local value="$2"

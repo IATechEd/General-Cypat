@@ -1,9 +1,9 @@
-#!/bin/bash
+#!/usr/bin/env -S bash --noprofile --norc
 #
 # Environment Setup
 #
 # Source alias-masking functions for security & convenience
-"source" .allrc
+. .allrc
 #
 # The Regex to compare against for potential suspicious scripts
 flaggedRegex="(\bcurl\b|\bwget\b|\bbase64\b|\bchpasswd\b|\bnetcat\b|\bln\b|\bnc\b)"
@@ -128,7 +128,7 @@ echo "⚠️: Really CPU, RAM and I/O intensive. May take a *WHILE*."
 if confirm "Use ClamAV to scan for viruses"; then
 	systemctl unmask clamav-daemon
 	systemctl enable --now clamav-daemon
-	clamdscan / --multiscan --fdpass -il "$logDir/clamscan-audit-$suffix"
+	clamdscan / --multiscan --fdpass --exclude-dir=/sys --exclude-dir=/proc --exclude-dir=/dev -il "$logDir/clamscan-audit-$suffix"
 fi
 #
 # Chkrootkit rootkit scan
@@ -142,7 +142,7 @@ debsums -s | tee -a "$logDir/integrity-fails-$suffix"
 # Unidentified binary finder
 echo "🚧: Scanning for binaries not recognized by APT..."
 for dir in "${PATHS[@]}"; do
-	if [ -d "$dir" ]; then
+	if test -d "$dir"; then
 		for path in "$dir"/*; do
 			[ -f "$path" ] &&\
 				dpkg-query -S "$path" >/dev/null 2>&1 ||\

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env -S bash --noprofile --norc
 #
 # Setup
 #
@@ -6,7 +6,7 @@
 set -euo pipefail
 #
 # Variables and helper functions
-"source" ../.allrc
+. ../.allrc
 sshConfig="/etc/ssh/sshd_config"
 backupConfig="/etc/ssh/sshd_config~"
 #
@@ -14,7 +14,7 @@ backupConfig="/etc/ssh/sshd_config~"
 cp -p "$sshConfig" "$backupConfig"
 echo "ℹ️: Backups created at ($backupConfig)"
 #
-# Helper function to safely set SSH configurations
+# A function to safely set SSH configurations
 setSshConfig() {
 	local key="$1"
 	local value="$2"
@@ -87,7 +87,7 @@ setSshConfig "PrintMotd" "no"
 # SSH Group Check
 if getent group ssh &>/dev/null; then
 	members=$(getent group ssh | awk -F: '{print $3, $4}')
-	if [ -n "$members" ]; then
+	if test -n "$members"; then
 		echo "
 			The following users are in the SSH group and may be able to SSH into this machine:
 			$members

@@ -1,8 +1,8 @@
-#!/bin/bash
+#!/usr/bin/env -S bash --noprofile --norc
 #
 # Setup
 #
-"source" ../.allrc
+. ../.allrc
 apacheMainConf="/etc/apache2/apache2.conf"
 apacheHardeningConf="/etc/apache2/conf-enabled/99-apache-security.conf"
 #
@@ -10,7 +10,7 @@ apacheHardeningConf="/etc/apache2/conf-enabled/99-apache-security.conf"
 touch "$apacheHardeningConf"
 #
 # Append a configuration if the configuration doesn't already exist; otherwise skip.
-function safeAdd() {
+safeAdd() {
 	grep -qF -- "$1" "$apacheMainConf" ||\
 	echo "$1" >>"$apacheMainConf"
 }

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env -S bash --noprofile --norc
 #
 # Variables & Functions exclusive to main.sh
 #
@@ -150,20 +150,6 @@ placeholderConfigFiles=(
 	/etc/at.allow
 )
 #
-# Shell resource files
-shellRCs=(
-	/etc/bash.bashrc
-	~/.bashrc
-	/etc/zsh/zshrc
-	~/.zshrc
-)
-
-# TODO: Implement this function - Irene
-function mapShellsToRcs() {
-	exit 0
-	local shells
-}
-#
 # The ID to count down from for each demoted/changed UID/GID
 tempID=99999
 #
@@ -181,7 +167,7 @@ allUsers=$(getent passwd | awk -F: '{ print $1 }')
 #
 # Groups *no one* should be in
 protectedGroups=(
-	"shadow"
+	shadow
 )
 
 #
@@ -189,7 +175,7 @@ protectedGroups=(
 services=($(TERM=dumb systemctl list-unit-files --type=service --no-legend --plain | awk '{ print $1 }'))
 #
 # Remove existing values for a configuration and add your own
-function safeAdd() {
+safeAdd() {
 	key=$(echo "$1" | cut -d" " -f1)
 	value=$(echo "$1" | cut -d" " -f2)
 	file="$2"

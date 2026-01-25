@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env -S bash --noprofile --norc
 # 
 # Operation Integrity
 #
@@ -6,8 +6,8 @@
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 #
 # Remove possible masking functions/aliases
-"unset" modprobe insmod fuser debconf groupmod dpkg apt apt-get local shift ps clear tee xargs touch snap flatpak grep chmod chown stat sed read mv find rm mkdir getent logname systemctl sysctl ufw chkrootkit gem lynis wpscan groups groupadd usermod userdel dpkg-reconfigure chage lsattr chattr passwd cat cp clamscan command alias unalias shopt source export exit return local unset cd type if "fi" continue "then" elif function while "do" "done" ssh-keygen pam-auth-update install
-
+unset LD_PRELOAD alias apt apt-get cat cd chage chattr chkrootkit chmod chown clamscan clear command continue cp cut debconf do done dpkg dpkg-reconfigure elif exit export fi find flatpak function fuser gem getent grep groupadd groupmod groups if insmod install local logname lsattr lynis mkdir modprobe mv pam-auth-update passwd ps read return rm sed shift shopt snap source ssh-keygen stat sysctl systemctl tee test then touch tr type ufw unalias unset usermod userdel while wpscan xargs
+#
 # Make directory to store logs
 logDir="/var/log/hiaudit"
 mkdir -p "$logDir"
@@ -25,7 +25,7 @@ codename=$(lsb_release -cs)
 ubuntuBase=$(grep "UBUNTU_CODENAME" /etc/os-release | cut -d= -f2)
 #
 # Echo wrapper to remove trailing and leading whitespaces/newlines via xargs
-function echo() {
+echo() {
 	# Read the message line-by-line to avoid flattening the text into 1 line
 	command echo -e "$@" | while read -r line; do
 		command echo "$line" | xargs
@@ -33,8 +33,8 @@ function echo() {
 }
 #
 # Wrap the exit command to print the summary before exiting the script if the exit command is ran with code 0 or ran with no exit code
-function exit() {
-	if [ "$1" == 0 ] || [ "$1" == "" ]; then
+exit() {
+	if test "$1" == 0 || test "$1" == ""; then
 		echo "$exitSummary"
 		command exit 0
 	else
@@ -43,12 +43,12 @@ function exit() {
 }
 #
 # Print 25 newlines opposed to clearing to allow for scrolling
-function clear() {
+clear() {
 	printf "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
 }
 #
 # When making a file using the touch command, make the directories its supposed to be in.
-function touch() {
+touch() {
 	local options=()
 	local files=()
 	#
@@ -77,7 +77,7 @@ function touch() {
 }
 #
 # Prompt the user with a yes/no question
-function confirm() {
+confirm() {
 	local prompt="$1"
 	echo "$prompt?"
 	read -rp "[y/N]: " answer
@@ -85,7 +85,7 @@ function confirm() {
 }
 #
 # Prompt with a checklist/radiolist
-function checklist() {
+checklist() {
 	# Grab the title, checklist type and the options for the checklist.
 	local title="$1"
 	local type="$2"
@@ -98,16 +98,16 @@ function checklist() {
 	local i=0
 	for item in "${items[@]}"; do
 		echo ">	$i) $item"
-		((i++))
+		i=$((i + 1))
 	done
 	#
 	# Prompt the user for their answer via the read command
-	if [ "$type" == "checklist" ]; then
+	if test "$type" == "checklist"; then
 		echo '
 			Type your selections in comma-seperated format--no spaces.
 			(i.e. "1,4,6,9")
 		'
-	elif [ "$type" == "radiolist" ]; then
+	elif test "$type" == "radiolist"; then
 		echo '
 			Type your selection (ONE INPUT ONLY)
 			(i.e. "5")
@@ -150,7 +150,7 @@ secInstall() {
 }
 #
 # Pause the execution of the script
-function pause() {
+pause() {
 	echo "
 		⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
 		Press [ENTER] to resume the script.
@@ -160,13 +160,13 @@ function pause() {
 }
 # 
 # Quick service decomissioning
-function decommission() {
+decommission() {
 	systemctl disable --now "$1"
 	systemctl mask "$1"
 }
 #
 # Quickly apply SystemD override files for services
-function sysdpatch() {
+sysdpatch() {
 	local unit="$1"
 	local service="${unit%.service}"
 	local overrideFile="./systemd-overrides/$service.conf"
@@ -185,7 +185,7 @@ function sysdpatch() {
 }
 #
 # A function to help with verboseness/error handling in the script while keeping the script readable and decluttered
-function chainer() {
+chainer() {
 	for cmd in "$@"; do
 		if eval "$cmd"; then
 			echo "✅: ($cmd) was successful."
@@ -198,17 +198,17 @@ function chainer() {
 }
 #
 # Check for root permissions, if the script is running in a Bash shell and if the system daemon is SystemD
-function envCheck() {
-	if [ -z "${BASH_SOURCE[0]}" ]; then
+envCheck() {
+	if test -z "${BASH_SOURCE[0]}"; then
 		echo "❌: Script must be ran by Bash intepreter and the script must NOT be sourced"
 		exit 1
-	elif [ "$EUID" -ne 0 ]; then
+	elif test "$EUID" -ne 0; then
 		echo "
 			❌: Must run as root. Use the command below:
 			sudo bash $0
 		"
 		exit 2
-	elif [ "$(cat /proc/1/comm 2>/dev/null)" != "systemd" ]; then
+	elif test "$(cat /proc/1/comm 2>/dev/null)" != "systemd"; then
 		echo "❌: System is not using SystemD which is the only system daemon supported by this script."
 		exit 3
 	elif ! command -v apt apt-get dpkg >/dev/null; then
@@ -231,10 +231,10 @@ function envCheck() {
 }
 #
 # Function to check for a valid, unused suffix for log files
-function suffixCheck() {
+suffixCheck() {
 	local num=1
 	while stat "$logDir/"*"$num" >/dev/null 2>&1; do
-		(( num++ ))
+		num=(( num + 1 ))
 	done
 	suffix="$num"
 }
@@ -294,5 +294,7 @@ exitSummary="
 	Verify your firewall rules with:
 	-	sudo ufw status verbose
 	.
-	Note that '*' means there is a variable in the file name, and that the provided file names aren't complete. You'll need to check $logDir for the full file names. 
+	Note that '*' means there is a variable in the file name, and that the provided file names aren't complete.
+	You'll need to check $logDir for the full file names.
+	Not all log files will exist until all scripts have been ran
 "

@@ -61,16 +61,14 @@ echo "
 #
 # Functions
 #
-function areYouDefiningAVariableOrFunction() {
-	local msg="Please use camelCase."
+areYouDefiningAVariableOrFunction() {
+	local msg="Please use camelCase for function names"
 	echo "
 		$msg
 		And remember to always quote variables to prevent unintentional globbing
 		I recommend using shellCheck, personally.
 		I legit can't get shfmt to work with these formatting standards so don't use it
 		oh yeah, you should be using 'local' to define variables that only need to be used inside a function
-		speaking of functions
-		define a function with the 'function' keyword to make it clearer.
 	"
 }
 ```

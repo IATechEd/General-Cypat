@@ -1,9 +1,9 @@
-#!/bin/bash
+#!/usr/bin/env -S bash --noprofile --norc
 #
 # Setup
 #
 # Script variables
-"source" ../.allrc
+. ../.allrc
 nginxConfig="/etc/nginx/nginx.conf"
 defaultWebsite="/etc/nginx/sites-available/default"
 backupDir="/etc/nginx/backup"
@@ -51,9 +51,9 @@ if ! grep -qE 'include\s+/etc/nginx/conf\.d/\*\.conf;' "$nginxConfig"; then
 	sed -i~ '0,/http\s*{/s/http\s*{/http {\n\tinclude \/etc\/nginx\/conf.d\/\*\.conf;/' "$nginxConfig"
 fi
 #
-# Update the ./general-confs/default file with what is appropriate with your scenario
+# Update the general-confs/default file with what is appropriate with your scenario
 echo "🚧: Replacing default site with secure defaults..."
-cat ./general-confs/default >/etc/nginx/sites-available/default
+cat general-confs/default >/etc/nginx/sites-available/default
 #
 # Remove overlapping configuration values from nginx.conf
 sed -i '/server_tokens/d' $nginxConfig
@@ -96,7 +96,7 @@ fi
 # Whitelist the universal HTTP port
 echo "🚧: Adding UFW exception for default HTTP port"
 read -rp "What port(s) does your webserver use? (Type nothing for default to 80): " ports
-if [ -n "${ports:-}" ]; then
+if test -n "${ports:-}"; then
 	for port in $ports; do
 		ufw allow in "$port/tcp"
 	done
