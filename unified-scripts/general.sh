@@ -142,23 +142,26 @@ read -rp "What are the groups exclusive to admins?: " adminGroups
 	clear
 	for user in $(getent passwd | awk -F: '($1 != "root") && ($7 !~ /(nologin|false)$/) { print $1 }'); do
 		# Skip user if user is the user running the script
-		test "$user" == "$SUDO_USER" && continue
+		[ "$user" = "$SUDO_USER" ] && continue
 		#
 		# Sync is a known false-postiive
-		test "$user" == "sync" && continue
+		[ "$user" = "sync" ] && continue
 		#
 		# Break the loop if any of the required variables are missing
-		test -z "$authorizedUsers" || test -z "$admins" || test -z "$adminGroups" &&\
+		[ -z "$authorizedUsers" ] || [ -z "$admins" ] || [ -z "$adminGroups" ] &&\
 			echo "⚠️: Missing input for one of the 3 prompts; skipping user management..." && break
 		#
 		# Check if user is authorized or an admin
 		found=false
 		for authUser in "${authorizedUsers[@]}" "${admins[@]}"; do
-			test "$user" == "$authUser" && found=true && break
+			[ "$user" = "$authUser" ] && {
+				found=true
+				break
+			}
 		done
 		#
 		# Delete unauthorized users
-		if test "$found" == false; then
+		if [ "$found" = false ]; then
 			if confirm "Do you want to delete $user"; then
 				chainer "userdel $user"
 			fi
@@ -168,11 +171,11 @@ read -rp "What are the groups exclusive to admins?: " adminGroups
 		# Remove admin groups from non-admin authorized users
 		isAdmin=false
 		for admin in "${admins[@]}"; do
-			test "$user" == "$admin" && isAdmin=true && break
+			[ "$user" = "$admin" ] && isAdmin=true && break
 		done
 		#
 		# Cleanly iterate through adminGroups to remove user
-		if test "$isAdmin" == false; then
+		if [ "$isAdmin" = false ]; then
 			echo "🚧: Removing administrator groups from ($user)"
 			for group in "${adminGroups[@]}"; do
 				chainer "gpasswd -d $user $group"
@@ -195,7 +198,7 @@ read -rp "What are the groups exclusive to admins?: " adminGroups
 	#
 	# Demote users found with UID 0 that isn't root
 	clear
-	for rootAccount in $(getent passwd | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
+	for rootAccount in $(getent passwd | awk -F: '($3 = 0 && $1 != "root") { print $1 }'); do
 		if ! confirm "Should ($rootAccount) have UID 0 (aka root privileges)?"; then
 			chainer usermod -u "$tempID" "$rootAccount" && tempID=(( tempID - 1 ))
 		fi
@@ -203,7 +206,7 @@ read -rp "What are the groups exclusive to admins?: " adminGroups
 	#
 	# Demote groups with GID 0 that aren't named root
 	clear
-	for rootGroup in $(getent group | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
+	for rootGroup in $(getent group | awk -F: '($3 = 0 && $1 != "root") { print $1 }'); do
 		if ! confirm "Should ($rootGroup) have GID 0 (which isn't as bad as a UID 0 user but still poses minor risk)"; then
 			chainer groupmod -g "$tempID" "$rootGroup" && tempID=(( tempID - 1 ))
 		fi
@@ -321,13 +324,13 @@ if confirm "Would you like to audit every service on the system"; then
 		# Mark any service that was selected to be removed, to be removed.
 		isDel=
 		for keptService in $removedServices; do
-			[ "$service" == "$keptService" ] && isDel=true && break
+			[ "$service" = "$keptService" ] && isDel=true && break
 		done
 		#
 		# If service was marked to be removed, uninstall if possible; if not, fallback to disable and masking.
-		if test "$isDel" = "true"; then
+		if [ "$isDel" = true ]; then
 			unitFilePath=$(systemctl show -p FragmentPath --value "$service")
-			if test -f "$unitFilePath"; then
+			if [ -f "$unitFilePath"]; then
 				servicePkg=$(dpkg -S "$unitFilePath" | cut -d: -f1)
 				chainer "apt-get remove --purge -y $servicePkg || decommission $service"
 			fi
@@ -475,7 +478,7 @@ if confirm "Enable account lockout policies via faillock"; then
 fi
 #
 # Disable guest and automatic logon in lightdm (and backup the original lightdm.conf as needed)
-if test -d "/etc/lightdm"; then
+if [ -d "/etc/lightdm"]; then
 	echo "🚧: LightDM detected; disabling guest and automatic logon..."
 	sed -Ei~ "s/^# allow-guest.*/allow-guest=false/" /etc/lightdm/lightdm.conf
 	sed -Ei "s/^# AutomaticLogin.*/AutomaticLogin=false/" /etc/lightdm/lightdm.conf

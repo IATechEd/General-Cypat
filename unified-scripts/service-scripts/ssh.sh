@@ -54,7 +54,7 @@ chainer\
 	"systemctl enable --now ssh"\
 	"ssh-keygen -A"\
 	"systemctl restart ssh" ||\
-	exit 6
+	exit 8
 
 
 
@@ -87,7 +87,7 @@ setSshConfig "PrintMotd" "no"
 # SSH Group Check
 if getent group ssh &>/dev/null; then
 	members=$(getent group ssh | awk -F: '{print $3, $4}')
-	if test -n "$members"; then
+	if [ -n "$members" ]; then
 		echo "
 			The following users are in the SSH group and may be able to SSH into this machine:
 			$members

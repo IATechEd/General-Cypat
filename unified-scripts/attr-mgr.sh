@@ -14,7 +14,7 @@
 #
 options=("Remove" "Restore")
 response=$(checklist "Action Required" "radiolist" "${options[@]}")
-if test "$response" == "Remove"; then
+if [ "$response" = "Remove" ]; then
 	echo "ℹ️: This'll take a moment, please wait a moment."
 	#
 	# Finds and removes immutable (i) attributes

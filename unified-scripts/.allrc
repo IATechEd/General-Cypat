@@ -34,7 +34,7 @@ echo() {
 #
 # Wrap the exit command to print the summary before exiting the script if the exit command is ran with code 0 or ran with no exit code
 exit() {
-	if test "$1" == 0 || test "$1" == ""; then
+	if [ "$1" = 0 ] || [ "$1" = "" ]; then
 		echo "$exitSummary"
 		command exit 0
 	else
@@ -54,7 +54,7 @@ touch() {
 	#
 	# Separate options from file paths
 	for arg in "$@"; do
-		if [[ "$arg" == -* ]]; then
+		if [[ "$arg" = -* ]]; then
 			options+=("$arg")
 		else
 			files+=("$arg")
@@ -81,7 +81,7 @@ confirm() {
 	local prompt="$1"
 	echo "$prompt?"
 	read -rp "[y/N]: " answer
-	[[ "$answer" =~ ^[Yy]$ ]]
+	[[ "$answer" =~ ^[Yy] ]]
 }
 #
 # Prompt with a checklist/radiolist
@@ -102,12 +102,12 @@ checklist() {
 	done
 	#
 	# Prompt the user for their answer via the read command
-	if test "$type" == "checklist"; then
+	if [ "$type" = "checklist" ]; then
 		echo '
 			Type your selections in comma-seperated format--no spaces.
 			(i.e. "1,4,6,9")
 		'
-	elif test "$type" == "radiolist"; then
+	elif [ "$type" = "radiolist" ]; then
 		echo '
 			Type your selection (ONE INPUT ONLY)
 			(i.e. "5")
@@ -117,7 +117,7 @@ checklist() {
 			Incorrect usage of the checklist function;
 			'$type' was given as the 2nd argument, but the only valid options are 'checklist' OR 'radiolist'.
 		"
-		exit 7;
+		exit 8;
 	fi
 	echo "Press [ENTER] to confirm your selection(s)."
 	read -r selections
@@ -199,26 +199,24 @@ chainer() {
 #
 # Check for root permissions, if the script is running in a Bash shell and if the system daemon is SystemD
 envCheck() {
-	if test -z "${BASH_SOURCE[0]}"; then
+	if [ -z "${BASH_SOURCE[0]}" ]; then
 		echo "❌: Script must be ran by Bash intepreter and the script must NOT be sourced"
 		exit 1
-	elif test "$EUID" -ne 0; then
+	elif [ "$EUID" -ne 0 ]; then
 		echo "
 			❌: Must run as root. Use the command below:
 			sudo bash $0
 		"
 		exit 2
-	elif test "$(cat /proc/1/comm 2>/dev/null)" != "systemd"; then
+	elif [ "$(cat /proc/1/comm 2>/dev/null)" != "systemd" ]; then
 		echo "❌: System is not using SystemD which is the only system daemon supported by this script."
 		exit 3
 	elif ! command -v apt apt-get dpkg >/dev/null; then
 		echo "❌: This script only works with systems using the APT and DPKG package manager, which this system lacks."
 		exit 4
 	elif apt-get update 2>&1 | grep -qEi "W: Failed to fetch|failed to download"; then
-		echo "❌: You lack a proper connection to APT. 
-			Make sure you have fully connectivity before running
-			"
-		exit 1
+		echo "❌: You lack a proper connection to some APT repositories, ensure you have fully connectivity before running."
+		exit 7
 	else
 		echo "
 			✅: Script was ran with Bash shell

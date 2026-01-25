@@ -142,7 +142,7 @@ debsums -s | tee -a "$logDir/integrity-fails-$suffix"
 # Unidentified binary finder
 echo "🚧: Scanning for binaries not recognized by APT..."
 for dir in "${PATHS[@]}"; do
-	if test -d "$dir"; then
+	if [ -d "$dir" ]; then
 		for path in "$dir"/*; do
 			[ -f "$path" ] &&\
 				dpkg-query -S "$path" >/dev/null 2>&1 ||\
