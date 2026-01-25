@@ -115,7 +115,7 @@ checklist() {
 	else
 		echo "
 			Incorrect usage of the checklist function;
-			'$type' was given as the 2nd argument, but the only valid options are 'checklist' OR 'radiolist'.
+			($type) was given as the 2nd argument, but the only valid options are (checklist) OR (radiolist).
 		"
 		exit 8;
 	fi
