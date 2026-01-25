@@ -128,7 +128,7 @@ checklist() {
 	local selections="${selections//,/ }"
 	#
 	# Load response into an array
-	local selections=("$selections")
+	local selections=($selections)
 	#
 	# Validate user choices and return the choices
 	for choice in "${selections[@]}"; do 
