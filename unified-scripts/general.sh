@@ -330,7 +330,7 @@ if confirm "Would you like to audit every service on the system"; then
 		# If service was marked to be removed, uninstall if possible; if not, fallback to disable and masking.
 		if [ "$isDel" = true ]; then
 			unitFilePath=$(systemctl show -p FragmentPath --value "$service")
-			if [ -f "$unitFilePath"]; then
+			if [ -f "$unitFilePath" ]; then
 				servicePkg=$(dpkg -S "$unitFilePath" | cut -d: -f1)
 				chainer "apt-get remove --purge -y $servicePkg || decommission $service"
 			fi
