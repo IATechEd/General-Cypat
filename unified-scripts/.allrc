@@ -232,7 +232,7 @@ envCheck() {
 suffixCheck() {
 	local num=1
 	while stat "$logDir/"*"$num" >/dev/null 2>&1; do
-		num=(( num + 1 ))
+		((num++))
 	done
 	suffix="$num"
 }
