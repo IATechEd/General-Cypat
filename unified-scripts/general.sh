@@ -200,7 +200,7 @@ read -rp "What are the groups exclusive to admins?: " adminGroups
 	clear
 	for rootAccount in $(getent passwd | awk -F: '($3 = 0 && $1 != "root") { print $1 }'); do
 		if ! confirm "Should ($rootAccount) have UID 0 (aka root privileges)?"; then
-			chainer usermod -u "$tempID" "$rootAccount" && tempID=(( tempID - 1 ))
+			chainer usermod -u "$tempID" "$rootAccount" && (( tempID-- ))
 		fi
 	done
 	#
@@ -208,7 +208,7 @@ read -rp "What are the groups exclusive to admins?: " adminGroups
 	clear
 	for rootGroup in $(getent group | awk -F: '($3 = 0 && $1 != "root") { print $1 }'); do
 		if ! confirm "Should ($rootGroup) have GID 0 (which isn't as bad as a UID 0 user but still poses minor risk)"; then
-			chainer groupmod -g "$tempID" "$rootGroup" && tempID=(( tempID - 1 ))
+			chainer groupmod -g "$tempID" "$rootGroup" && (( tempID -- ))
 		fi
 	done
 fi
@@ -235,7 +235,7 @@ if confirm "Configure PAM and password quality/age policies to secure defaults";
 		"install -m 0640 -o root -g root -D general-confs/pwquality.conf /etc/security/pwquality.conf"
 	#
 	# Reject login requests for users with no password
-	chainer "sed -i~ s/\s*nullok//g /usr/share/pam-configs/unix"
+	chainer "sed -i~ 's/[[:space:]]*nullok//g' /usr/share/pam-configs/unix"
 	#
 	# Enforce Password Age Policies (Applies exclusively to non-system users (UID >= 1000))
 	for user in $(getent passwd | awk -F: '$3 >= 1000 { print $1 }'); do
