@@ -38,7 +38,7 @@ exit() {
 		echo "$exitSummary"
 		command exit 0
 	else
-		command exit "$@"
+		command exit "$1"
 	fi
 }
 #
@@ -54,7 +54,7 @@ touch() {
 	#
 	# Separate options from file paths
 	for arg in "$@"; do
-		if [[ "$arg" = -* ]]; then
+		if [[ "$arg" =~ ^-* ]]; then
 			options+=("$arg")
 		else
 			files+=("$arg")
@@ -67,7 +67,7 @@ touch() {
 		dir=$(dirname "$file")
 		#
 		# Create the directory if it's not the current directory
-		if [[ "$dir" != "." ]]; then
+		if [ "$dir" != "." ]; then
 			mkdir -p "$dir"
 		fi
 	done
@@ -258,7 +258,6 @@ shopt -u expand_aliases
 # Make a pipeline's exit code the exit code of the last failed command of the pipelines
 set -o pipefail
 #
-#
 # Log the terminal session to a unique log file
 exec > >(tee -a "$logDir/$(basename "$0")-script-master-log-$suffix") 2>&1
 #
@@ -266,33 +265,27 @@ exec > >(tee -a "$logDir/$(basename "$0")-script-master-log-$suffix") 2>&1
 exitSummary="
 	🟩🟩🟩🟩🟩 Script Succeeded 🟩🟩🟩🟩🟩
 	File checks:
-	-   $logDir/immutable-files-*
-	-   $logDir/append-only-files-*
-	-   $logDir/media-files-*
-	-   $logDir/suspect-scripts-*
-	.
+	-   $logDir/immutable-files
+	-   $logDir/append-only-files
+	-   $logDir/media-files
+	-   $logDir/suspect-scripts
 	Possibly compromised binaries and risky file permissions
-	-   $logDir/clamscan-audit-*
-	-   $logDir/integrity-fails-*
-	-   $logDir/chkrootkit-audit-*
-	-   $logDir/world-writable-files-*
-	-   $logDir/world-readable-files-*
-	-   $logDir/suid-binaries-*
-	-   $logDir/sgid-binaries-*
-	.
+	-   $logDir/clamscan-audit
+	-   $logDir/integrity-fails
+	-   $logDir/chkrootkit-audit
+	-   $logDir/world-writable-files
+	-   $logDir/world-readable-files
+	-   $logDir/suid-binaries
+	-   $logDir/sgid-binaries
 	Possible backdoors and general vulns
-	-   $logDir/possible-pam-hooks-*
-	-   $logDir/lynis-audit-*
-	-   $logDir/wordpress-vulns-*
-	-   $logDir/open-ports-*
-	.
+	-   $logDir/possible-pam-hooks
+	-   $logDir/lynis-audit
+	-   $logDir/wordpress-vulns
+	-   $logDir/open-ports
 	Session log of script(s)
-	-   $logDir/*-script-master-log-*
-	.
-	Verify your firewall rules with:
-	-	sudo ufw status verbose
-	.
-	Note that '*' means there is a variable in the file name, and that the provided file names aren't complete.
-	You'll need to check $logDir for the full file names.
+	-   $logDir/*-script-master-log
+	Note that all log names shown are incomplete and have a suffix-
+	...to prevent loss of previous log files on subsequent runs,
+	...you'll need to check $logDir for the full file names.
 	Not all log files will exist until all scripts have been ran
 "

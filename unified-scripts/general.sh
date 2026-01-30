@@ -114,9 +114,16 @@ echo "
 "
 if confirm "Apply hardened kernel configurations via sysctl"; then
 	# Stage and apply kernel configurations
-	chainer "install -m 0640 -o root -g root -D general-confs/kernel.conf /etc/sysctl.d/99-security.conf"
-	chainer "sysctl -p /etc/sysctl.d/99-security.conf"
-	chainer "sysctl --system"
+	chainer\
+		"install -m 0640 -o root -g root -D general-confs/kernel.conf /etc/sysctl.d/99-security.conf"\
+		"sysctl -p /etc/sysctl.d/99-security.conf"\
+		"sysctl --system"
+	if confirm "Disable IPv6 networking at the kernel level"; then
+		chainer\
+			"install -m 0640 -o root -g root -D general-confs/kernel-no-ipv6.conf /etc/sysctl.d/99-disable-ipv6.conf"\
+			"sysctl -p /etc/sysctl.d/99-disable-ipv6.conf"\
+			"sysctl --system"
+	fi
 fi
 
 
@@ -128,10 +135,13 @@ fi
 #
 if confirm "Configure user & authentication management"; then
 # Get authorized users and administrator users
-echo 'ℹ️: Comma-seperated entries only (i.e. "john,jane,chris")'
-read -rp "Who is allowed on the system? (Include admins): " authorizedUsers
-read -rp "Who are the admins?: " admins
-read -rp "What are the groups exclusive to admins?: " adminGroups
+echo "
+	ℹ️: Comma-seperated entries only (i.e. john,jane,chris)
+	⚠️: Please don't provide users from an active directory!
+"
+read -rp "Users allowed on the system: " authorizedUsers
+read -rp "Admins on the system: " admins
+read -rp "Groups exclusive to admins: " adminGroups
 #
 # Parse provided user input into arrays
 	IFS=, read -ra authorizedUsers <<< "$authorizedUsers"
@@ -176,15 +186,14 @@ read -rp "What are the groups exclusive to admins?: " adminGroups
 		#
 		# Cleanly iterate through adminGroups to remove user
 		if [ "$isAdmin" = false ]; then
-			echo "🚧: Removing administrator groups from ($user)"
 			for group in "${adminGroups[@]}"; do
-				chainer "gpasswd -d $user $group"
+				gpasswd -d $user $group
 			done
 		fi
 		#
 		# No one should be in these groups
 		for group in "${protectedGroups[@]}"; do
-			chainer "gpasswd -d $user $group"
+			gpasswd -d $user $group
 		done
 	done
 	#
@@ -200,7 +209,7 @@ read -rp "What are the groups exclusive to admins?: " adminGroups
 	clear
 	for rootAccount in $(getent passwd | awk -F: '($3 = 0 && $1 != "root") { print $1 }'); do
 		if ! confirm "Should ($rootAccount) have UID 0 (aka root privileges)?"; then
-			chainer usermod -u "$tempID" "$rootAccount" && (( tempID-- ))
+			chainer "usermod -u $tempID $rootAccount" && tempID=(( tempID - 1 ))
 		fi
 	done
 	#
@@ -391,71 +400,71 @@ find / -xdev \( -nouser -o -nogroup \) -exec chown -h root:root {} +
 find / -xdev -xtype l -exec rm {} +
 #
 # Password file permission remediation
-chainer "chown root:root /etc/passwd /etc/group /etc/sudoers"
-chainer "chown root:shadow /etc/shadow /etc/gshadow"
+chown root:root /etc/passwd /etc/group /etc/sudoers
+chown root:shadow /etc/shadow /etc/gshadow
 if grep -q "^shadow:" /etc/group; then
-	chainer "chown root:shadow /etc/shadow /etc/gshadow"
-	chainer "chmod -f 640 /etc/shadow /etc/gshadow"
+	chown root:shadow /etc/shadow /etc/gshadow
+	chmod -f 640 /etc/shadow /etc/gshadow
 else
-	chainer "chown root:root /etc/shadow /etc/gshadow"
-	chainer "chmod -f 600 /etc/shadow /etc/gshadow"
+	chown root:root /etc/shadow /etc/gshadow
+	chmod -f 600 /etc/shadow /etc/gshadow
 fi
-chainer "chmod -f 644 /etc/passwd /etc/group"
-chainer "chmod -f 440 /etc/sudoers"
+chmod -f 644 /etc/passwd /etc/group
+chmod -f 440 /etc/sudoers
 #
 # Ensure only root can read the bootloader config
-chainer "chown root:root /boot/grub/grub.cfg || chown root:root /boot/grub2/grub.cfg"
-chainer "chmod -f 700 /boot"
-chainer "chmod -f 600 /boot/grub/grub.cfg || chmod -f 600 /boot/grub2/grub.cfg"
-chainer "chmod -f o-rx /boot"
+chown root:root /boot/grub/grub.cfg || chown root:root /boot/grub2/grub.cfg
+chmod -f 700 /boot
+chmod -f 600 /boot/grub/grub.cfg || chmod -f 600 /boot/grub2/grub.cfg
+chmod -f o-rx /boot
 #
 # Secure cron tabs and directories
-chainer "chown root:root /etc/crontab /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/cron.d /etc/cron.allow /etc/at.allow"
-chainer "chmod -f 600 /etc/crontab"
-chainer "chmod -f 700 /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/cron.d"
+chown root:root /etc/crontab /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/cron.d /etc/cron.allow /etc/at.allow
+chmod -f 600 /etc/crontab
+chmod -f 700 /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/cron.d
 #
 # Prevent non-root users from viewing kernel symbol maps
-chainer "chmod -f 600 /boot/System.map-*"
+chmod -f 600 /boot/System.map-*
 #
 # Secure sudoers configuration
-chainer "chown -R root:root /etc/sudoers.d"
-chainer "chmod -f 750 /etc/sudoers.d"
-chainer "chmod -f 440 /etc/sudoers.d/*"
+chown -R root:root /etc/sudoers.d
+chmod -f 750 /etc/sudoers.d
+chmod -f 440 /etc/sudoers.d/*
 #
 # Secure SSH configurations
-chainer "chown -R root:root /etc/ssh /etc/ssh/sshd_config  /etc/ssh/sshd_config.d"
-chainer "chmod -f 700 /etc/ssh /etc/ssh/sshd_config.d"
-chainer "chmod -f 600 /etc/ssh/*_key /etc/ssh/sshd_config /etc/cron.allow /etc/at.allow /etc/ssh/sshd_config.d/*.conf"
-chainer "chmod -f 644 /etc/ssh/*.pub"
+chown -R root:root /etc/ssh /etc/ssh/sshd_config  /etc/ssh/sshd_config.d
+chmod -f 700 /etc/ssh /etc/ssh/sshd_config.d
+chmod -f 600 /etc/ssh/*_key /etc/ssh/sshd_config /etc/cron.allow /etc/at.allow /etc/ssh/sshd_config.d/*.conf
+chmod -f 644 /etc/ssh/*.pub
 #
 # Secure MOTD/banners are secured
-chainer "chown root:root /etc/issue /etc/issue.net /etc/motd"
-chainer "chmod -f 644 /etc/issue /etc/issue.net /etc/motd"
+chown root:root /etc/issue /etc/issue.net /etc/motd
+chmod -f 644 /etc/issue /etc/issue.net /etc/motd
 #
 # Ensure log files are secured
-chainer "chown root:root /var/log"
-chainer "chmod -f 750 /var/log"
+chown root:root /var/log
+chmod -f 750 /var/log
 #
 # Secure rsyslog or syslog-ng configs
-chainer "chown root:root /etc/rsyslog.conf /etc/rsyslog.d/*"
-chainer "chmod -f 640 /etc/rsyslog.conf /etc/rsyslog.d/*"
+chown root:root /etc/rsyslog.conf /etc/rsyslog.d/*
+chmod -f 640 /etc/rsyslog.conf /etc/rsyslog.d/*
 #
 # Secure Auditd logs and configs
-chainer "chown root:root /etc/audit/audit.rules /etc/audit/auditd.conf"
-chainer "chmod -f 640 /etc/audit/audit.rules /etc/audit/auditd.conf"
+chown root:root /etc/audit/audit.rules /etc/audit/auditd.conf
+chmod -f 640 /etc/audit/audit.rules /etc/audit/auditd.conf
 #
 # Restrict dmesg access
-chainer "chmod -f 700 /bin/dmesg || chmod -f 700 /usr/bin/dmesg"
+chmod -f 700 /bin/dmesg || chmod -f 700 /usr/bin/dmesg
 #
 # Secure existing home directories (non-recursive to avoid breaking apps)
-chainer "chmod -f 700 /home/*"
+chmod -f 700 /home/*
 #
 # Secure global shell profiles
-chainer "chown root:root /etc/profile /etc/bashrc /etc/bash.bashrc /etc/profile.d/*"
-chainer "chmod -f 644 /etc/profile /etc/bashrc /etc/bash.bashrc /etc/profile.d/*"
+chown root:root /etc/profile /etc/bashrc /etc/bash.bashrc /etc/profile.d/*
+chmod -f 644 /etc/profile /etc/bashrc /etc/bash.bashrc /etc/profile.d/*
 #
 # Ensure sticky-bit on world-writable dirs
-chainer "chmod -f +t /tmp /var/tmp /dev/shm"
+chmod -f +t /tmp /var/tmp /dev/shm
 
 
 
