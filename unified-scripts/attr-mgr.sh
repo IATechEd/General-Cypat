@@ -1,4 +1,4 @@
-#!/usr/bin/env -S bash --noprofile --norc
+#!/usr/bin/env -S /usr/bin/bash --noprofile --norc
 #
 # Environment Setup & Logging
 #

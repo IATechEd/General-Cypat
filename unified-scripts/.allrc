@@ -1,4 +1,4 @@
-#!/usr/bin/env -S bash --noprofile --norc
+#!/usr/bin/env -S /usr/bin/bash --noprofile --norc
 # 
 # Operation Integrity
 #
@@ -6,7 +6,86 @@
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 #
 # Remove possible masking functions/aliases
-unset LD_PRELOAD alias apt apt-get cat cd chage chattr chkrootkit chmod chown clamscan clear command continue cp cut debconf do done dpkg dpkg-reconfigure elif exit export fi find flatpak function fuser gem getent grep groupadd groupmod groups if insmod install local logname lsattr lynis mkdir modprobe mv pam-auth-update passwd ps read return rm sed shift shopt snap source ssh-keygen stat sysctl systemctl tee test then touch tr type ufw unalias unset usermod userdel while wpscan xargs
+commands=(
+	mysql_secure_installation
+	LD_PRELOAD
+	alias
+	apt
+	apt-get
+	cat
+	cd
+	chage
+	chattr
+	chkrootkit
+	chmod
+	chown
+	clamscan
+	clear
+	command
+	continue
+	cp
+	cut
+	debconf
+	"do"
+	"done"
+	dpkg
+	dpkg-reconfigure
+	"elif"
+	exit
+	export
+	"fi"
+	find
+	flatpak
+	function
+	fuser
+	gem
+	getent
+	grep
+	groupadd
+	groupmod
+	groups
+	"if"
+	insmod
+	install
+	local
+	logname
+	lsattr
+	lynis
+	mkdir
+	modprobe
+	mv
+	pam-auth-update
+	passwd
+	ps
+	read
+	return
+	rm
+	sed
+	shift
+	shopt
+	snap
+	source
+	ssh-keygen
+	stat
+	sysctl
+	systemctl
+	tee
+	test
+	"then"
+	touch
+	tr
+	type
+	ufw
+	unalias
+	unset
+	usermod
+	userdel
+	while
+	wpscan
+	xargs
+)
+command unalias "${commands[@]}"
+command unset -a
 #
 # Make directory to store logs
 logDir="/var/log/hiaudit"
