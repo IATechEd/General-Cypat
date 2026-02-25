@@ -1,14 +1,16 @@
 # Formatting of scripts
+
 ## Section headers
+
 Break up and categorize parts of a script into categories, see below for examples
 ```bash
 #
 # File Integrity & Permission Checks
 #
-if cmd1; then
-	cmd2
+if cmd-1; then
+	cmd-2
 else
-	cmd3
+	cmd-3
 fi
 echo 'Lorem, ipsum!'
 
@@ -61,8 +63,8 @@ echo "
 #
 # Functions
 #
-areYouDefiningAVariableOrFunction() {
-	local msg="Please use camelCase for function names"
+snek_case_for_variables_and_functions_plz() {
+	local test_msg='test'
 	echo "
 		$msg
 		And remember to always quote variables to prevent unintentional globbing

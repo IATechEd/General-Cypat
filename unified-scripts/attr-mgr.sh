@@ -12,27 +12,27 @@
 #
 # Immutable and Append-only removal/restoration
 #
-options=("Remove" "Restore")
+options=("remove" "restore")
 response=$(checklist "Action Required" "radiolist" "${options[@]}")
-if [ "$response" = "Remove" ]; then
+if [[ "$response" == "remove" ]]; then
 	echo "ℹ️: This'll take a moment, please wait a moment."
 	#
 	# Finds and removes immutable (i) attributes
 	find / -xdev -type f -exec lsattr -d {} + 2>/dev/null |\
 		awk '$1 ~ /i/ { print $2 }' |\
 		xargs -r chattr -i 2>/dev/null >>\
-		"$logDir/logs/immutable-files.txt"
+		"$log_dir/immutable-files.txt"
 	#
 	# Finds and removes append-only (a) attributes
 	find / -xdev -type f -exec lsattr -d {} + 2>/dev/null |\
 		awk '$1 ~ /a/ { print $2 }' |\
 		xargs -r chattr -a 2>/dev/null >>\
-		"$logDir/append-only-files.txt"
+		"$log_dir/append-only-files.txt"
 else
-	cat logs/immutable-files.txt | while IFS= read -r filePath; do
-		chattr +i "$filePath" && echo "✅: Restored immutable for ($filePath)"
+	cat "$log_dir/immutable-files.txt" | while IFS= read -r file_path; do
+		chattr +i "$file_path" && echo "✅: Restored immutable for ($file_path)"
 	done
-	cat logs/append-only-files.txt | while IFS= read -r filePath; do
-		chattr +a "$filePath" && echo "✅: Restored append-only for ($filePath)"
+	cat "$log_dir/append-only-files.txt" | while IFS= read -r file_path; do
+		chattr +a "$file_path" && echo "✅: Restored append-only for ($file_path)"
 	done
 fi

@@ -6,7 +6,7 @@
 . .allrc
 #
 # The Regex to compare against for potential suspicious scripts
-flaggedRegex="(\bcurl\b|\bwget\b|\bbase64\b|\bchpasswd\b|\bnetcat\b|\bln\b|\bnc\b)"
+suspicious_filter="(\bcurl\b|\bwget\b|\bbase64\b|\bchpasswd\b|\bnetcat\b|\bln\b|\bnc\b)"
 #
 # Locations to scan for binaries which aren't owned by an APT package
 paths=(
@@ -18,7 +18,7 @@ paths=(
 )
 #
 # Packages used for forensics
-scanPkgs=(
+scanner_pkgs=(
 	debsums
 	lynis
 	clamav
@@ -29,7 +29,7 @@ scanPkgs=(
 )
 #
 # Packages used to build wpscan (wordpress-scan)
-wpscanPkgs=(
+wordpress_scan_deps=(
 	ruby-full
 	build-essential
 	libcurl4-openssl-dev
@@ -46,28 +46,28 @@ wpscanPkgs=(
 if confirm "Is there a webserver and does it use Wordpress"; then
 	for dummy in "loop"; do
 		# Install Ruby and build tools
-		secInstall "${wpscanPkgs[@]}" || break
+		secure_install "${wordpress_scan_deps[@]}" || break
 		#
 		# Install WPScan as a system tool
 		gem install wpscan
 		#
 		# Remove building dependencies
-		apt-get remove --purge -y "${wpscanPkgs[@]}"
+		apt-get remove --purge -y "${wordpress_scan_deps[@]}"
 		apt-get autoremove --purge
 		#
 		# Run the scan
 		read -rp "What port is the webserver with Wordpress on?: " port
 		[[ $port =~ $numberCheck ]] &&\
 			wpscan --url "http://127.0.0.1:$port" --enumerate p |\
-			tee -a "$logDir/wordpress-vulns-$suffix"
+			tee -a "$log_dir/wordpress-vulns-$suffix"
 	done
 fi
 #
 # Log open ports
-ss -tulpn | grep -v "127.0.0.1" | tee -a "$logDir/open-ports-$suffix"
+ss -tulpn | grep -v "127.0.0.1" | tee -a "$log_dir/open-ports-$suffix"
 #
 # Scan for Malicious PAM Hooks
-grep -r "pam_exec.so" /etc/pam.d/ | tee -a "$logDir/possible-pam-hooks-$suffix"
+grep -r "pam_exec.so" /etc/pam.d/ | tee -a "$log_dir/possible-pam-hooks-$suffix"
 
 
 
@@ -79,29 +79,29 @@ grep -r "pam_exec.so" /etc/pam.d/ | tee -a "$logDir/possible-pam-hooks-$suffix"
 echo "🚧: Scanning for world-writale files..."
 find / -xdev -type d \( -perm -0002 -a ! -perm -1000 \)\
 	-not -path "/tmp*" -not -path "/var/tmp*" -not -path "/dev/shm*" |\
-	tee -a "$logDir/world-writables-$suffix"
+	tee -a "$log_dir/world-writables-$suffix"
 #
 # Log world-readable files
 echo "🚧: Scanning for world-readable files..."
 find / -xdev -type f -perm -o+r\
 	-not -path "/tmp/*" -not -path "/var/tmp/*" -not -path "/dev/shm/*" 2>/dev/null |\
-	tee -a "$logDir/world-readable-files-$suffix"
+	tee -a "$log_dir/world-readable-files-$suffix"
 #
 # Scan for media files in home directories
 echo "🚧: Scanning for media files in home directories..."
 find /home -xdev -type f -exec file --mime-type {} + |\
 	grep -iE 'audio/|video/' |\
-	tee -a "$logDir/media-files-$suffix"
+	tee -a "$log_dir/media-files-$suffix"
 #
 # Log SUID binaries
 echo "🚧: Scanning for SUID binaries..."
 find / -xdev -type f -perm -4000 -ls 2>/dev/null |\
-	tee -a "$logDir/suid-binaries-$suffix"
+	tee -a "$log_dir/suid-binaries-$suffix"
 #
 # Log SGID binaries
 echo "🚧: Scanning for SGID binaries..."
 find / -xdev -type f -perm -2000 -ls 2>/dev/null |\
-	tee -a "$logDir/sgid-binaries-$suffix"
+	tee -a "$log_dir/sgid-binaries-$suffix"
 #
 # Scans files for keywords indicative of exfiltration or malicious intent
 echo "🚧: Scanning for suspicious scripts..."
@@ -109,8 +109,8 @@ find / -xdev -type f -print0 2>/dev/null |\
 	xargs -0 file |\
 	grep -E "(shell script|python)" |\
 	cut -d: -f1 |\
-	xargs grep -lE "$flaggedRegex" |\
-	tee -a "$logDir/suspect-scripts-$suffix"
+	xargs grep -lE "$suspicious_filter" |\
+	tee -a "$log_dir/suspect-scripts-$suffix"
 
 
 
@@ -121,37 +121,37 @@ find / -xdev -type f -print0 2>/dev/null |\
 #
 # Install the scanning tools
 echo "🚧: Installing required tools..."
-secInstall "${scanPkgs[@]}" || exit 6
+secure_install "${scanner_pkgs[@]}" || exit 6
 #
 # ClamAV malware scan
 echo "⚠️: Really CPU, RAM and I/O intensive. May take a *WHILE*."
 if confirm "Use ClamAV to scan for viruses"; then
 	systemctl unmask clamav-daemon
 	systemctl enable --now clamav-daemon
-	clamdscan / --multiscan --fdpass --exclude-dir=/sys --exclude-dir=/proc --exclude-dir=/dev -il "$logDir/clamscan-audit-$suffix"
+	clamdscan / --multiscan --fdpass --exclude-dir=/sys --exclude-dir=/proc --exclude-dir=/dev -il "$log_dir/clamscan-audit-$suffix"
 fi
 #
 # Chkrootkit rootkit scan
 echo "🚧: Scanning for rootkits via chkrootkit..."
-chkrootkit | tee -a "$logDir/chkrootkit-audit-$suffix"
+chkrootkit | tee -a "$log_dir/chkrootkit-audit-$suffix"
 #
 # DebSums binary integrity check
 echo "🚧: Scanning for suspicious binaries via debsums..."
-debsums -s | tee -a "$logDir/integrity-fails-$suffix"
+debsums -s | tee -a "$log_dir/integrity-fails-$suffix"
 #
 # Unidentified binary finder
 echo "🚧: Scanning for binaries not recognized by APT..."
 for dir in "${PATHS[@]}"; do
-	if [ -d "$dir" ]; then
+	if [[ -d "$dir" ]]; then
 		for path in "$dir"/*; do
 			[ -f "$path" ] &&\
 				dpkg-query -S "$path" >/dev/null 2>&1 ||\
 				echo "$path" |\
-				tee -a "$logDir/binaries-not-owned-by-apt-$suffix"
+				tee -a "$log_dir/binaries-not-owned-by-apt-$suffix"
 		done
 	fi
 done
 #
 # Lynis System Audit
 echo "🚧: Running lynis audit..."
-lynis audit system | tee -a "$logDir/lynis-audit-$suffix"
+lynis audit system | tee -a "$log_dir/lynis-audit-$suffix"

@@ -1,4 +1,4 @@
-#!/usr/bin/env -S /usr/bin/bash --noprofile --norc
+#!/usr/bin/env -iS /usr/bin/bash --noprofile --norc
 #
 # Environment Setup & Logging
 #
@@ -17,22 +17,22 @@
 #
 if confirm "Would you like to factory reset the APT repositories?"; then
 	chainer\
-		"mv /etc/apt/sources.list /etc/apt/sources.list~" \
-		"mv /etc/apt/sources.list.d /etc/apt/sources.list.d~ || true" \
+		"mv /etc/apt/sources.list /etc/apt/sources.list~"\
+		"mv /etc/apt/sources.list.d /etc/apt/sources.list.d~ || true"\
 		"mkdir -p /etc/apt/sources.list.d"
 	case $distro in
 		ubuntu)
-			sed "s/__CODENAME__/$codename/g" "$repoTemplateDir/ubuntu.list" > /etc/apt/sources.list
+			sed "s/__CODENAME__/$codename/g" "$repository_template_dir/ubuntu.list" > /etc/apt/sources.list
 		;;
 		linuxmint)
-			sed -e "s/__CODENAME__/$codename/g" -e "s/__UBUNTU_BASE__/$ubuntuBase/g" "$repoTemplateDir/mint.list" > /etc/apt/sources.list
+			sed -e "s/__CODENAME__/$codename/g" -e "s/__UBUNTU_BASE__/$ubuntuBase/g" "$repository_template_dir/mint.list" > /etc/apt/sources.list
 		;;
 		kali)
 			echo "deb http://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware" > /etc/apt/sources.list
 		;;
 		debian|*)
 			[ \"$distro\" != \"debian\" ] && echo "Unknown distro ($distro), defaulting to Debian templates."
-			sed "s/__CODENAME__/$codename/g" "$repoTemplateDir/debian.list" > /etc/apt/sources.list
+			sed "s/__CODENAME__/$codename/g" "$repository_template_dir/debian.list" > /etc/apt/sources.list
 		;;
 	esac
 fi
@@ -60,11 +60,11 @@ if confirm "Reinstall/install ${pkgs[*]} and update all native binaries, flatpak
 	apt-get full-upgrade --no-install-recommends -y
 	#
 	# Install script dependencies
-	secInstall "${requiredPkgs[@]}" || exit 6
+	secure_install "${hard_deps[@]}" || exit 6
 	#
 	# Install packages heavily encouraged to have installed
-	for pkg in "${optionalPkgs[@]}"; do
-		secInstall "$pkg"
+	for pkg in "${soft_deps[@]}"; do
+		secure_install "$pkg"
 	done
 	#
 	# Enable unattended upgrades
@@ -74,8 +74,8 @@ if confirm "Reinstall/install ${pkgs[*]} and update all native binaries, flatpak
 	chainer "systemctl restart auditd"
 	#
 	# Create empty/default configuration files for binaries
-	for fullFilePath in "${placeholderConfigFiles[@]}"; do
-		chainer "touch $fullFilePath"
+	for file_path in "${placeholder_configs[@]}"; do
+		chainer "touch $file_path"
 	done
 	#
 	# Update flatpaks and snap packages respectively
@@ -89,7 +89,7 @@ fi
 #
 # Uninstall hacking packages
 if confirm "Remove reconissance tools from the system (i.e. johntheripper, aircrack-ng, etc.)"; then
-	for pkg in "${reconPkgs[@]}"; do
+	for pkg in "${reconissiance_pkgs[@]}"; do
 	dpkg --purge --force-depends "$pkg"
 done
 apt-get autoremove --purge
@@ -137,16 +137,16 @@ if confirm "Configure user & authentication management"; then
 # Get authorized users and administrator users
 echo "
 	ℹ️: Comma-seperated entries only (i.e. john,jane,chris)
-	⚠️: Please don't provide users from an active directory!
+	⚠️: Active Directory users not included!
 "
-read -rp "Users allowed on the system: " authorizedUsers
-read -rp "Admins on the system: " admins
-read -rp "Groups exclusive to admins: " adminGroups
+read -rp 'Users allowed on the system: ' authorized
+read -rp 'Admins on the system: ' admins
+read -rp 'Groups exclusive to admins: ' administrative_groups
 #
 # Parse provided user input into arrays
-	IFS=, read -ra authorizedUsers <<< "$authorizedUsers"
+	IFS=, read -ra authorized <<< "$authorized"
 	IFS=, read -ra admins <<< "$admins"
-	IFS=, read -ra adminGroups <<< "$adminGroups"
+	IFS=, read -ra administrative_groups <<< "$administrative_groups"
 	#
 	# Audit users & their groups
 	clear
@@ -155,45 +155,47 @@ read -rp "Groups exclusive to admins: " adminGroups
 		[ "$user" = "$SUDO_USER" ] && continue
 		#
 		# Sync is a known false-postiive
-		[ "$user" = "sync" ] && continue
+		[ "$user" = 'sync' ] && continue
 		#
 		# Break the loop if any of the required variables are missing
-		[ -z "$authorizedUsers" ] || [ -z "$admins" ] || [ -z "$adminGroups" ] &&\
-			echo "⚠️: Missing input for one of the 3 prompts; skipping user management..." && break
+		[[ -z "$authorized" || -z "$admins" || -z "$administrative_groups" ]] &&\
+			echo "⚠️: Missing input for one of the 3 prompts; skipping user management..." &&\
+			break
 		#
 		# Check if user is authorized or an admin
 		found=false
-		for authUser in "${authorizedUsers[@]}" "${admins[@]}"; do
-			[ "$user" = "$authUser" ] && {
-				found=true
+		for authUser in "${authorized[@]}" "${admins[@]}"; do
+			if [[ "$user" = "$authUser" ]]; then
+				found='true'
 				break
-			}
+			fi
 		done
 		#
 		# Delete unauthorized users
-		if [ "$found" = false ]; then
-			if confirm "Do you want to delete $user"; then
-				chainer "userdel $user"
-			fi
+		if [[ "$found" = 'false' ]]; then
+			confirm "Do you want to delete $user" && chainer "userdel $user"
 			continue
 		fi
 		#
 		# Remove admin groups from non-admin authorized users
-		isAdmin=false
+		is_admin='false'
 		for admin in "${admins[@]}"; do
-			[ "$user" = "$admin" ] && isAdmin=true && break
+			if [[ "$user" == "$admin" ]]; then
+				is_admin='true'
+				break
+			fi
 		done
 		#
-		# Cleanly iterate through adminGroups to remove user
-		if [ "$isAdmin" = false ]; then
-			for group in "${adminGroups[@]}"; do
-				gpasswd -d $user $group
+		# Cleanly iterate through administrative_groups to remove user
+		if [[ "$is_admin" == false ]]; then
+			for group in "${administrative_groups[@]}"; do
+				gpasswd -d "$user" "$group"
 			done
 		fi
 		#
 		# No one should be in these groups
-		for group in "${protectedGroups[@]}"; do
-			gpasswd -d $user $group
+		for group in "${protected_groups[@]}"; do
+			gpasswd -d "$user" "$group"
 		done
 	done
 	#
@@ -207,18 +209,18 @@ read -rp "Groups exclusive to admins: " adminGroups
 	#
 	# Demote users found with UID 0 that isn't root
 	clear
-	for rootAccount in $(getent passwd | awk -F: '($3 = 0 && $1 != "root") { print $1 }'); do
-		if ! confirm "Should ($rootAccount) have UID 0 (aka root privileges)?"; then
-			chainer "usermod -u $tempID $rootAccount" && tempID=(( tempID - 1 ))
-		fi
+	for uid_zero_user in $(getent passwd | awk -F: '($3 = 0 && $1 != "root") { print $1 }'); do
+		confirm "Should ($uid_zero_user) have UID 0 (aka root privileges)?" ||\
+			chainer "usermod -u $temp_id $uid_zero_user" &&\
+			(( temp_id-- ))
 	done
 	#
 	# Demote groups with GID 0 that aren't named root
 	clear
-	for rootGroup in $(getent group | awk -F: '($3 = 0 && $1 != "root") { print $1 }'); do
-		if ! confirm "Should ($rootGroup) have GID 0 (which isn't as bad as a UID 0 user but still poses minor risk)"; then
-			chainer groupmod -g "$tempID" "$rootGroup" && (( tempID -- ))
-		fi
+	for gid_zero_user in $(getent group | awk -F: '($3 = 0 && $1 != "root") { print $1 }'); do
+		confirm "Should ($gid_zero_user) have GID 0 (which isn't as bad as a UID 0 user but still poses minor risk)" ||\
+			chainer groupmod -g "$temp_id" "$gid_zero_user" &&\
+			(( temp_id-- ))
 	done
 fi
 
@@ -240,7 +242,7 @@ if confirm "Configure PAM and password quality/age policies to secure defaults";
 	#
 	# Insert our PAM pwquality template and pwquality configuration
 	chainer\
-		"install -m 0640 -o root -g root -D general-confs/pwquality /usr/share/pam-configs/pwquality" \
+		"install -m 0640 -o root -g root -D general-confs/pwquality /usr/share/pam-configs/pwquality"\
 		"install -m 0640 -o root -g root -D general-confs/pwquality.conf /etc/security/pwquality.conf"
 	#
 	# Reject login requests for users with no password
@@ -258,8 +260,8 @@ if confirm "Configure PAM and password quality/age policies to secure defaults";
 	done
 	#
 	# Apply global defaults via login.defs
-	for entry in "${loginDefConfigs[@]}"; do
-		safeAdd "$entry" /etc/login.defs
+	for entry in "${login_def_configs[@]}"; do
+		safe_add "$entry" /etc/login.defs
 	done
 	#
 	# Move any password hashes from the passwd file to the shadow file to protect password hashes
@@ -285,8 +287,9 @@ echo "
 
 	Next up - Default Firewall Rules (UFW)
 " && pause
+#
 # Ensures necessary kernel modules are loaded
-for module in "${MODULES[@]}"; do
+for module in "${firewall_kernel_modules[@]}"; do
 	lsmod | grep -q "^${module}" || chainer "modprobe $module"
 done
 #
@@ -295,12 +298,7 @@ chainer\
 	"ufw reset"\
 	"ufw --force enable"\
 	"ufw default deny incoming"\
-	"ufw default allow outgoing" &&\
-	echo "
-		✅: Configured default UFW rules
-		-   Incoming ➡️🖳: ❌
-		-   Outgoing ⬅️🖳: ✅
-	"
+	"ufw default allow outgoing"
 
 
 
@@ -319,29 +317,29 @@ echo "
 # Uninstall insecure packages/services
 if confirm "Remove insecure/legacy packages and services (e.g., telnetd, snmp, finger)"; then
 	chainer\
-		"apt-get remove --purge -y ${insecPkgs[@]}"\
+		"apt-get remove --purge -y ${insecure_pkgs[@]}"\
 		"apt-get autoremove --purge"
-	for service in "${insecServices[@]}"; do
+	for service in "${insecure_services[@]}"; do
 		chainer "decommission $service"
 	done
 fi
 #
 # Ask for services which are to be removed
 if confirm "Would you like to audit every service on the system"; then
-	removedServices=$(checklist "Choose services to REMOVE" "checklist" "${services[@]}")
+	removed_service=$(checklist "Choose services to REMOVE" checklist "${services[@]}")
 	for service in "${services[@]}"; do
 		# Mark any service that was selected to be removed, to be removed.
-		isDel=
-		for keptService in $removedServices; do
-			[ "$service" = "$keptService" ] && isDel=true && break
+		is_del=
+		for kept_service in $removed_service; do
+			[ "$service" = "$kept_service" ] && is_del=true && break
 		done
 		#
 		# If service was marked to be removed, uninstall if possible; if not, fallback to disable and masking.
-		if [ "$isDel" = true ]; then
-			unitFilePath=$(systemctl show -p FragmentPath --value "$service")
-			if [ -f "$unitFilePath" ]; then
-				servicePkg=$(dpkg -S "$unitFilePath" | cut -d: -f1)
-				chainer "apt-get remove --purge -y $servicePkg || decommission $service"
+		if [[ "$is_del" = 'true' ]]; then
+			service_file=$(systemctl show -p FragmentPath --value "$service")
+			if [[ -f "$service_file" ]]; then
+				service_pkg=$(dpkg -S "$service_file" | cut -d: -f1)
+				chainer "apt-get remove --purge -y $service_pkg || decommission $service"
 			fi
 		else
 			# If not removed/disabled, configure some small patches if patches for the service exists.
@@ -487,7 +485,7 @@ if confirm "Enable account lockout policies via faillock"; then
 fi
 #
 # Disable guest and automatic logon in lightdm (and backup the original lightdm.conf as needed)
-if [ -d "/etc/lightdm"]; then
+if [[ -d '/etc/lightdm' ]]; then
 	echo "🚧: LightDM detected; disabling guest and automatic logon..."
 	sed -Ei~ "s/^# allow-guest.*/allow-guest=false/" /etc/lightdm/lightdm.conf
 	sed -Ei "s/^# AutomaticLogin.*/AutomaticLogin=false/" /etc/lightdm/lightdm.conf

@@ -3,7 +3,7 @@
 # Variables & Functions exclusive to main.sh
 #
 # Define the settings to update
-loginDefConfigs=(
+login_def_configs=(
 	"PASS_MAX_DAYS 90"
 	"PASS_MIN_DAYS 7"
 	"PASS_WARN_AGE 14"
@@ -14,7 +14,7 @@ loginDefConfigs=(
 )
 #
 # Packages required to be install
-requiredPkgs=(
+hard_deps=(
 	debconf
 	libpam-modules
 	bat
@@ -31,7 +31,7 @@ requiredPkgs=(
 )
 #
 # Packages heavily encouraged to have installed
-optionalPkgs=(
+soft_deps=(
 	rsyslog
 	auditd
 	nano
@@ -42,7 +42,7 @@ optionalPkgs=(
 )
 #
 # Packages used for recon/pen-testing which may not be needed
-reconPkgs=(
+reconissiance_pkgs=(
 	doona
 	xprobe
 	arp-scan
@@ -85,7 +85,7 @@ reconPkgs=(
 )
 #
 # Packages which have been superceded and should be replaced/removed
-insecPkgs=(
+insecure_pkgs=(
 	telnetd-ssl
 	inetutils-telnetd
 	rlogind
@@ -112,7 +112,7 @@ insecPkgs=(
 )
 #
 # Services which have been superceded and should be disabled
-insecServices=(
+insecure_services=(
 	telnet
 	rlogind
 	rshd
@@ -132,7 +132,7 @@ insecServices=(
 )
 #
 # Files to create to ensure programs run as expected
-placeholderConfigFiles=(
+placeholder_configs=(
 	/etc/ufw/before.rules
 	/etc/ufw/before6.rules
 	/etc/ufw/after.rules
@@ -151,22 +151,22 @@ placeholderConfigFiles=(
 )
 #
 # The ID to count down from for each demoted/changed UID/GID
-tempID=99999
+temp_id=99999
 #
 # The file to post kernel-hardening parameters to
-sysctlConf="/etc/sysctl.d/99-security.conf"
+sysctl_conf="/etc/sysctl.d/99-security.conf"
 #
 # The directory which APT repository templates are stored at
-repoTemplateDir="./apt-sources"
+repository_template_dir="./apt-sources"
 #
 # The modules needed for UFW to work
-ufwKernelModules=("ip_tables" "iptable_filter" "iptable_nat")
+firewall_kernel_modules=("ip_tables" "iptable_filter" "iptable_nat")
 #
 # All the users on the system
-allUsers=$(getent passwd | awk -F: '{ print $1 }')
+all_users=$(getent passwd | awk -F: '{ print $1 }')
 #
 # Groups *no one* should be in
-protectedGroups=(
+protected_groups=(
 	shadow
 )
 
@@ -175,7 +175,7 @@ protectedGroups=(
 services=($(TERM=dumb systemctl list-unit-files --type=service --no-legend --plain | awk '{ print $1 }'))
 #
 # Remove existing values for a configuration and add your own
-safeAdd() {
+safe_add() {
 	key=$(echo "$1" | cut -d" " -f1)
 	value=$(echo "$1" | cut -d" " -f2)
 	file="$2"

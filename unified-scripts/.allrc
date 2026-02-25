@@ -1,9 +1,9 @@
-#!/usr/bin/env -S /usr/bin/bash --noprofile --norc
+#!/usr/bin/env -iS /usr/bin/bash --noprofile --norc
 # 
 # Operation Integrity
 #
-# Minimal $PATHs
-export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+# Secure path variable
+declare -rx PATH=/bin:/sbin:/usr/bin:/usr/sbin:/usr/local/bin
 #
 # Remove possible masking functions/aliases
 commands=(
@@ -88,8 +88,8 @@ command unalias "${commands[@]}"
 command unset -a
 #
 # Make directory to store logs
-logDir="/var/log/hiaudit"
-mkdir -p "$logDir"
+log_dir="/var/log/hiaudit"
+mkdir -p "$log_dir"
 
 
 #
@@ -113,11 +113,11 @@ echo() {
 #
 # Wrap the exit command to print the summary before exiting the script if the exit command is ran with code 0 or ran with no exit code
 exit() {
-	if [ "$1" = 0 ] || [ "$1" = "" ]; then
+	if [[ -z "$@" || "$@" == 0 ]]; then
 		echo "$exitSummary"
 		command exit 0
 	else
-		command exit "$1"
+		command exit $@
 	fi
 }
 #
@@ -146,7 +146,7 @@ touch() {
 		dir=$(dirname "$file")
 		#
 		# Create the directory if it's not the current directory
-		if [ "$dir" != "." ]; then
+		if [[ "$dir" != "." ]]; then
 			mkdir -p "$dir"
 		fi
 	done
@@ -181,12 +181,12 @@ checklist() {
 	done
 	#
 	# Prompt the user for their answer via the read command
-	if [ "$type" = "checklist" ]; then
+	if [[ "$type" == 'checklist' ]]; then
 		echo '
 			Type your selections in comma-seperated format--no spaces.
 			(i.e. "1,4,6,9")
 		'
-	elif [ "$type" = "radiolist" ]; then
+	elif [[ "$type" == 'radiolist' ]]; then
 		echo '
 			Type your selection (ONE INPUT ONLY)
 			(i.e. "5")
@@ -218,7 +218,7 @@ checklist() {
 }
 #
 # Force-reinstall/install "$@", preffering new configurations over local changes
-secInstall() {
+secure_install() {
 	apt-get update --error-on=any || exit 5
 	for pkg in "$@"; do
 		env DEBIAN_FRONTEND=noninteractive\
@@ -278,16 +278,16 @@ chainer() {
 #
 # Check for root permissions, if the script is running in a Bash shell and if the system daemon is SystemD
 envCheck() {
-	if [ -z "${BASH_SOURCE[0]}" ]; then
+	if [[ -z "${BASH_SOURCE[0]}" ]]; then
 		echo "❌: Script must be ran by Bash intepreter and the script must NOT be sourced"
 		exit 1
-	elif [ "$EUID" -ne 0 ]; then
+	elif [[ "$EUID" -ne 0 ]]; then
 		echo "
 			❌: Must run as root. Use the command below:
 			sudo bash $0
 		"
 		exit 2
-	elif [ "$(cat /proc/1/comm 2>/dev/null)" != "systemd" ]; then
+	elif [[ "$(cat /proc/1/comm 2>/dev/null)" != "systemd" ]]; then
 		echo "❌: System is not using SystemD which is the only system daemon supported by this script."
 		exit 3
 	elif ! command -v apt apt-get dpkg >/dev/null; then
@@ -310,7 +310,7 @@ envCheck() {
 # Function to check for a valid, unused suffix for log files
 suffixCheck() {
 	local num=1
-	while stat "$logDir/"*"$num" >/dev/null 2>&1; do
+	while stat "$log_dir/"*"$num" >/dev/null 2>&1; do
 		((num++))
 	done
 	suffix="$num"
@@ -338,33 +338,33 @@ shopt -u expand_aliases
 set -o pipefail
 #
 # Log the terminal session to a unique log file
-exec > >(tee -a "$logDir/$(basename "$0")-script-master-log-$suffix") 2>&1
+exec > >(tee -a "$log_dir/$(basename "$0")-script-master-log-$suffix") 2>&1
 #
 # A summary provided to the user at the end of the runtime of the script informing them of where to look for more info
 exitSummary="
 	🟩🟩🟩🟩🟩 Script Succeeded 🟩🟩🟩🟩🟩
 	File checks:
-	-   $logDir/immutable-files
-	-   $logDir/append-only-files
-	-   $logDir/media-files
-	-   $logDir/suspect-scripts
+	-   $log_dir/immutable-files
+	-   $log_dir/append-only-files
+	-   $log_dir/media-files
+	-   $log_dir/suspect-scripts
 	Possibly compromised binaries and risky file permissions
-	-   $logDir/clamscan-audit
-	-   $logDir/integrity-fails
-	-   $logDir/chkrootkit-audit
-	-   $logDir/world-writable-files
-	-   $logDir/world-readable-files
-	-   $logDir/suid-binaries
-	-   $logDir/sgid-binaries
+	-   $log_dir/clamscan-audit
+	-   $log_dir/integrity-fails
+	-   $log_dir/chkrootkit-audit
+	-   $log_dir/world-writable-files
+	-   $log_dir/world-readable-files
+	-   $log_dir/suid-binaries
+	-   $log_dir/sgid-binaries
 	Possible backdoors and general vulns
-	-   $logDir/possible-pam-hooks
-	-   $logDir/lynis-audit
-	-   $logDir/wordpress-vulns
-	-   $logDir/open-ports
+	-   $log_dir/possible-pam-hooks
+	-   $log_dir/lynis-audit
+	-   $log_dir/wordpress-vulns
+	-   $log_dir/open-ports
 	Session log of script(s)
-	-   $logDir/*-script-master-log
+	-   $log_dir/*-script-master-log
 	Note that all log names shown are incomplete and have a suffix-
 	...to prevent loss of previous log files on subsequent runs,
-	...you'll need to check $logDir for the full file names.
+	...you'll need to check $log_dir for the full file names.
 	Not all log files will exist until all scripts have been ran
 "
