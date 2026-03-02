@@ -1,4 +1,4 @@
-#!/usr/bin/env -S /usr/bin/bash --noprofile --norc
+#!/usr/bin/env -iS /usr/bin/bash --noprofile --norc
 #
 # Run the SQL Configuration Script
 #
@@ -14,7 +14,7 @@
 #
 # Environment Setup
 #
-# Source alias-masking functions for security & convenience
+# Source secure environment
 . .allrc
 
 

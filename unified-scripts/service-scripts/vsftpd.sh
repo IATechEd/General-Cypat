@@ -1,4 +1,4 @@
-#!/usr/bin/env -S /usr/bin/bash --noprofile --norc
+#!/usr/bin/env -iS /usr/bin/bash --noprofile --norc
 #
 # Setup
 #
@@ -130,9 +130,9 @@ fi
 
 
 #
-# UFW Exemption
+# Firewall Configuration
 #
-echo "🚧: Adding UFW exemptions for VSFTPD..."
+echo "🚧: Adding Firewall Configurations for VSFTPD..."
 ufw allow in 20:21/tcp # Main VSFTPD ports
 ufw allow in 990/tcp # Implicit SSL
 ufw allow in 40000:40100/tcp # Passive VSFTPD ports

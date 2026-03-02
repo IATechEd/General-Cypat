@@ -1,36 +1,24 @@
-#!/usr/bin/env -S /usr/bin/bash --noprofile --norc
+#!/usr/bin/env -iS /usr/bin/bash --noprofile --norc
 #
-# Setup
+# Environment Setup
 #
-# End script on error, error if called missing variable, error if a part of a pipeline errors.
-set -euo pipefail
-#
-# Variables and helper functions
+# Variables
 . ../.allrc
-sshConfig="/etc/ssh/sshd_config"
-backupConfig="/etc/ssh/sshd_config~"
-#
-# Backup configurations
-cp -p "$sshConfig" "$backupConfig"
-echo "ℹ️: Backups created at ($backupConfig)"
+config_file='/etc/ssh/sshd_config'
+backup_config='/etc/ssh/sshd_config~'
 #
 # A function to safely set SSH configurations
-setSshConfig() {
+configure_ssh() {
 	local key="$1"
 	local value="$2"
-	
-	if grep -qE "^#?\s*${key}\s+" "$sshConfig"; then
-		sed -i "s|^\s*#\?\s*${key}\s\+.*|${key} ${value}|" "$sshConfig"
+	#
+	# Check if the configuration key is already specified
+	if grep -qE "^#?\s*${key}\s+" "$config_file"; then
+		# If yes, change the value to the new value.
+		sed -i "s|^\s*#\?\s*${key}\s\+.*|${key} ${value}|" "$config_file"
 	else
-		echo "${key} ${value}" >>"$sshConfig"
-	fi
-
-	# Verify the setting was applied correctly
-	if sshd -T | grep -qi "^${key} ${value}$"; then
-		echo "✅: $key set to $value"
-	else
-		echo "❌: Failed to set $key to $value"
-		return 1
+		# If not, append a new entry of the configuration key
+		echo "${key} ${value}" >>"$config_file"
 	fi
 }
 
@@ -41,20 +29,27 @@ setSshConfig() {
 #
 # SSH Setup/Integrity Verification
 #
-# Install SSH, unmask, enable and start its daemon.
-echo "
+cat <<-'EOF'
 	Help Pages:
 	https://unix.stackexchange.com/questions/642824/ssh-fails-to-start-due-to-missing-host-keys
 
 	🚧: Installing and resetting SSH...
-"
-chainer\
-	"secure_install openssh-server openssh-client"\
-	"systemctl unmask sshd ssh"\
-	"systemctl enable --now ssh"\
-	"ssh-keygen -A"\
-	"systemctl restart ssh" ||\
-	exit 8
+EOF
+#
+# Backup configurations
+cp -p "$config_file" "$backup_config"
+echo "ℹ️: Backups created at ($backup_config)"
+#
+# Refresh SSHD
+secure_install openssh-server
+#
+# Reset SSHD keys
+(
+	set -e
+	ssh-keygen -A
+	ssh-keygen -f /root/.ssh/known_hosts -R localhost
+	systemctl restart ssh
+) || exit 8
 
 
 
@@ -64,35 +59,45 @@ chainer\
 # SSH Hardening
 #
 # Authentication (no keys, all password)
-echo "🚧: Applying SSH setting configurations"
-setSshConfig "PermitRootLogin" "no"
-setSshConfig "PasswordAuthentication" "yes"
-setSshConfig "PubkeyAuthentication" "no"
-setSshConfig "PermitEmptyPasswords" "no"
-setSshConfig "ChallengeResponseAuthentication" "no"
-setSshConfig "UsePAM" "yes"
+echo '🚧: Applying SSH setting configurations'
+configure_ssh PermitRootLogin no
+configure_ssh PasswordAuthentication yes
+configure_ssh PubkeyAuthentication no
+configure_ssh PermitEmptyPasswords no
+configure_ssh ChallengeResponseAuthentication no
+configure_ssh UsePAM yes
 #
 # Connection hardening
-setSshConfig "StrictModes" "yes"
-setSshConfig "MaxAuthTries" "3"
-setSshConfig "LoginGraceTime" "30"
-setSshConfig "ClientAliveInterval" "300"
-setSshConfig "ClientAliveCountMax" "2"
+configure_ssh StrictModes yes
+configure_ssh MaxAuthTries 3
+configure_ssh LoginGraceTime 30
+configure_ssh ClientAliveInterval 300
+configure_ssh ClientAliveCountMax 2
 #
 # Feature lockdown
-setSshConfig "X11Forwarding" "no"
-setSshConfig "AllowTcpForwarding" "no"
-setSshConfig "PrintMotd" "no"
+configure_ssh X11Forwarding no
+configure_ssh AllowTcpForwarding no
+configure_ssh PrintMotd no
+
+
+
+
+
+#
+# Access Audit
 #
 # SSH Group Check
-if getent group ssh &>/dev/null; then
+if getent group ssh >/dev/null; then
 	members=$(getent group ssh | awk -F: '{print $3, $4}')
 	if [[ -n "$members" ]]; then
-		echo "
-			The following users are in the SSH group and may be able to SSH into this machine:
-			$members
-		"
+		cat <<-EOF
+			ℹ️: The following users are in the SSH group and may be able to SSH into this machine: $members
+		EOF
+	else
+		echo 'ℹ️: There are no members in the SSH group.'
 	fi
+else
+	echo 'ℹ️: The SSH group does not exist.'
 fi
 
 
@@ -102,18 +107,31 @@ fi
 #
 # Configuration Validation
 #
-# Validates configurations and restarts SSH
-echo "🚧: Validating configuration(s)..."
-if sshd -t ; then
-	echo "
+# Validate SSH configurations
+echo '🚧: Validating configuration(s)...'
+#
+# If SSHD configurations...
+if sshd -t; then
+	# Pass
+	cat <<-'EOF'
 		✅: SSH configuration is OK.
-		🚧: SSH service restarting...
-	"
-	systemctl restart ssh
+		🚧: Restarting SSHD...
+	EOF
+	#
+	# Restart SSHD
+	systemctl restart sshd
 else
-	echo "❌: Configuration validation failed. Reverting to backupConfigs..."
-	cp -p "$backupConfig" "$sshConfig"
-	chainer "systemctl restart ssh"
+	# Fail
+	cat <<-'EOF'
+		❌: Configuration validation failed.
+		🚧: Reverting to backup_configs...
+	EOF
+	#
+	# Revert configurations
+	cp -p "$backup_config" "$config_file"
+	#
+	# Restart SSHD
+	systemctl restart sshd
 	exit 1
 fi
 
@@ -122,14 +140,14 @@ fi
 
 
 #
-# UFW Exemption
+# Firewall Configuration
 #
-read -rp "What's the SSH port for this machine? (Enter nothing for default): " port
-if [[ $port =~ $numberCheck ]]; then
-	chainer "ufw allow in $port/tcp"
+read -rp 'What is the port for SSH? (Enter nothing for default port): ' port
+if [[ "$port" =~ $numberCheck ]]; then
+	ufw allow in "$port/tcp"
 else
-	echo "❌: No valid port number provided, exempting default SSH port (22/tcp)"
-	chainer "ufw allow in 22/tcp"
+	echo '❌: No valid port number provided, exempting default SSH port (22/tcp)'
+	ufw allow in 22/tcp
 fi
 
 

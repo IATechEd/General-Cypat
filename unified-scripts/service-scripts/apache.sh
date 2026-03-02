@@ -1,4 +1,4 @@
-#!/usr/bin/env -S /usr/bin/bash --noprofile --norc
+#!/usr/bin/env -iS /usr/bin/bash --noprofile --norc
 #
 # Setup
 #
@@ -11,7 +11,7 @@ touch "$apache_additional_config"
 #
 # Append a configuration if the configuration doesn't already exist; otherwise skip.
 safe_add() {
-	grep -qF -- "$1" "$apache_main_config" ||\
+	grep -qF -- "$1" "$apache_main_config" ||
 	echo "$1" >>"$apache_main_config"
 }
 
@@ -88,7 +88,7 @@ fi
 
 
 #
-# UFW Exemption
+# Firewall Configuration
 #
 # Whitelist the universal HTTP port
 echo 'ℹ️: Space-seperated inputs required (i.e. 80 8080 4320)'

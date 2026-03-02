@@ -1,17 +1,14 @@
-#!/usr/bin/env -S /usr/bin/bash --noprofile --norc
+#!/usr/bin/env -iS /usr/bin/bash --noprofile --norc
 #
 # Setup
 #
 # Script variables
 . ../.allrc
-nginx_main_config="/etc/nginx/nginx.conf"
-default_page="/etc/nginx/sites-available/default"
-backup_dir="/etc/nginx/backup"
-hardening_snippets="/etc/nginx/snippets/security-headers.conf"
-general_hardening="/etc/nginx/conf.d/99-hardening.conf"
-#
-# End script on error, error if called missing variable, error if part of pipeline errors.
-set -euo pipefail
+nginx_main_config='/etc/nginx/nginx.conf'
+default_page='/etc/nginx/sites-available/default'
+backup_dir='/etc/nginx/backup'
+hardening_snippets='/etc/nginx/snippets/security-headers.conf'
+general_hardening='/etc/nginx/conf.d/99-hardening.conf'
 #
 # Make/ensure existence of backup dir
 mkdir -p "$backup_dir"
@@ -23,20 +20,24 @@ mkdir -p "$backup_dir"
 #
 # Nginx Setup
 #
-# Ensure Nginx is installed but keep it off until configurations are finished.
-echo "🚧: Refreshing Nginx..."
-chainer\
-	"secure_install nginx"\
-	"systemctl unmask nginx"\
-	"systemctl enable nginx"\
-	"systemctl stop nginx" ||\
-	exit 8
+# Refresh Nginx
+(
+	set -e
+	secure_install nginx
+	systemctl unmask nginx
+	systemctl enable nginx
+) || exit 5
 #
-# Backup existing Nginx configurations
-chainer\
-	"cp -p '$nginx_main_config' '$backup_dir/nginx.conf'"\
-	"cp -p '$default_page' '$backup_dir/default'"\
-	"echo 'ℹ️: Configuration backups are saved under ($backup_dir).'"
+# Stop Nginx for smooth configurations
+systemctl stop nginx
+#
+# Backup existing configurations
+(
+	set -e
+	cp -p "$nginx_main_config" "$backup_dir/nginx.conf"
+	cp -p "$default_page" "$backup_dir/default"
+	echo "ℹ️: Configuration backups are saved under ($backup_dir)."
+)
 #
 # Add secure headers to outgoing requests
 mkdir -p /etc/nginx/snippets
@@ -52,18 +53,18 @@ if ! grep -qE 'include\s+/etc/nginx/conf\.d/\*\.conf;' "$nginx_main_config"; the
 fi
 #
 # Update the general-confs/default file with what is appropriate with your scenario
-echo "🚧: Replacing default site with secure defaults..."
+echo '🚧: Replacing default site with secure defaults...'
 cat general-confs/default >/etc/nginx/sites-available/default
 #
 # Remove overlapping configuration values from nginx.conf
-sed -i '/server_tokens/d' $nginx_main_config
-sed -i '/client_body_buffer_size/d' $nginx_main_config
-sed -i '/client_header_buffer_size/d' $nginx_main_config
-sed -i '/client_max_body_size/d' $nginx_main_config
-sed -i '/large_client_header_buffers/d' $nginx_main_config
-sed -i '/ssl_protocols/d' $nginx_main_config
-sed -i '/ssl_prefer_server_ciphers/d' $nginx_main_config
-sed -i '/ssl_session_cache/d' $nginx_main_config
+sed -i '/server_tokens/d' "$nginx_main_config"
+sed -i '/client_body_buffer_size/d' "$nginx_main_config"
+sed -i '/client_header_buffer_size/d' "$nginx_main_config"
+sed -i '/client_max_body_size/d' "$nginx_main_config"
+sed -i '/large_client_header_buffers/d' "$nginx_main_config"
+sed -i '/ssl_protocols/d' "$nginx_main_config"
+sed -i '/ssl_prefer_server_ciphers/d' "$nginx_main_config"
+sed -i '/ssl_session_cache/d' "$nginx_main_config"
 
 
 
@@ -72,15 +73,18 @@ sed -i '/ssl_session_cache/d' $nginx_main_config
 #
 # Configuration Validation
 #
-echo "🚧: Testing Nginx configuration"
+echo '🚧: Testing Nginx configuration...'
 if nginx -t; then
-	echo "✅: Nginx config is OK."
+	cat <<-'EOF'
+		✅: Nginx config is OK,
+		🚧: Restarting Nginx...
+	EOF
 	systemctl restart nginx
 else
-	echo -e "
+	cat <<-'EOF'
 		❌: Nginx config test failed.
 		🚧: Reverting to backups...
-	"
+	EOF
 	cp -p "$backup_dir/nginx.conf" "$nginx_main_config"
 	cp -p "$backup_dir/default" "$default_page"
 	exit 1
@@ -91,12 +95,12 @@ fi
 
 
 #
-# UFW Exemption
+# Firewall Configuration
 #
 # Whitelist the universal HTTP port
 echo "🚧: Adding UFW exception for default HTTP port"
 read -rp "What port(s) does your webserver use? (Type nothing for default to 80): " ports
-if [[ -n "${ports:-}" ]]; then
+if [[ "$ports" =~ $numberCheck ]]; then
 	for port in "$ports"; do
 		ufw allow in "$port/tcp"
 	done
