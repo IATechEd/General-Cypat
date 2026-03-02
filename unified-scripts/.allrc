@@ -5,88 +5,6 @@
 # Secure path variable
 declare -rx PATH=/bin:/sbin:/usr/bin:/usr/sbin:/usr/local/bin
 #
-# Remove possible masking functions/aliases
-commands=(
-	mysql_secure_installation
-	LD_PRELOAD
-	alias
-	apt
-	apt-get
-	cat
-	cd
-	chage
-	chattr
-	chkrootkit
-	chmod
-	chown
-	clamscan
-	clear
-	command
-	continue
-	cp
-	cut
-	debconf
-	"do"
-	"done"
-	dpkg
-	dpkg-reconfigure
-	"elif"
-	exit
-	export
-	"fi"
-	find
-	flatpak
-	function
-	fuser
-	gem
-	getent
-	grep
-	groupadd
-	groupmod
-	groups
-	"if"
-	insmod
-	install
-	local
-	logname
-	lsattr
-	lynis
-	mkdir
-	modprobe
-	mv
-	pam-auth-update
-	passwd
-	ps
-	read
-	return
-	rm
-	sed
-	shift
-	shopt
-	snap
-	source
-	ssh-keygen
-	stat
-	sysctl
-	systemctl
-	tee
-	test
-	"then"
-	touch
-	tr
-	type
-	ufw
-	unalias
-	unset
-	usermod
-	userdel
-	while
-	wpscan
-	xargs
-)
-command unalias "${commands[@]}"
-command unset -a
-#
 # Make directory to store logs
 log_dir="/var/log/hiaudit"
 mkdir -p "$log_dir"
@@ -96,25 +14,36 @@ mkdir -p "$log_dir"
 # Helper Functions, Wrappers & Variables
 #
 # Regex to compare against to verify user input is a number
-numberCheck="^[0-9]+$"
-#
-# Identify the distro of the machine
-distro=$(lsb_release -is | tr '[:upper:]' '[:lower:]')
-codename=$(lsb_release -cs)
-ubuntuBase=$(grep "UBUNTU_CODENAME" /etc/os-release | cut -d= -f2)
-#
-# Echo wrapper to remove trailing and leading whitespaces/newlines via xargs
-echo() {
-	# Read the message line-by-line to avoid flattening the text into 1 line
-	command echo -e "$@" | while read -r line; do
-		command echo "$line" | xargs
-	done
-}
+numberCheck='^[0-9]+$'
 #
 # Wrap the exit command to print the summary before exiting the script if the exit command is ran with code 0 or ran with no exit code
 exit() {
 	if [[ -z "$@" || "$@" == 0 ]]; then
-		echo "$exitSummary"
+		cat <<-EOF
+			Script Succeeded
+			File checks:
+			    $log_dir/immutable-files
+			    $log_dir/append-only-files
+			    $log_dir/media-files
+			    $log_dir/suspect-scripts
+			Possibly compromised binaries and risky file permissions
+			    $log_dir/clamscan-audit
+			    $log_dir/integrity-fails
+			    $log_dir/chkrootkit-audit
+			    $log_dir/world-writable-files
+			    $log_dir/world-readable-files
+			    $log_dir/suid-binaries
+			    $log_dir/sgid-binaries
+			Possible backdoors and general vulns
+			    $log_dir/possible-pam-hooks
+			    $log_dir/lynis-audit
+			    $log_dir/wordpress-vulns
+			    $log_dir/open-ports
+			Session log of script(s)
+			    $log_dir/*-script-master-log
+			Note that all log names shown are incomplete and have a suffix to prevent loss of previous log files on subsequent runs, you'll need to check ($log_dir) for the full file names.
+			Not all log files will exist until all scripts have been ran
+		EOF
 		command exit 0
 	else
 		command exit $@
@@ -123,7 +52,7 @@ exit() {
 #
 # Print 25 newlines opposed to clearing to allow for scrolling
 clear() {
-	printf "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+	printf '\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n'
 }
 #
 # When making a file using the touch command, make the directories its supposed to be in.
@@ -173,34 +102,34 @@ checklist() {
 	#
 	# Give the user their options
 	clear
-	echo "============> $title <============"
+	echo "$title"
 	local i=0
 	for item in "${items[@]}"; do
-		echo ">	$i) $item"
+		echo "    $i) $item"
 		i=$((i + 1))
 	done
 	#
 	# Prompt the user for their answer via the read command
 	if [[ "$type" == 'checklist' ]]; then
-		echo '
+		cat <<-'EOF'
 			Type your selections in comma-seperated format--no spaces.
 			(i.e. "1,4,6,9")
-		'
+		EOF
 	elif [[ "$type" == 'radiolist' ]]; then
-		echo '
+		cat <<-'EOF'
 			Type your selection (ONE INPUT ONLY)
 			(i.e. "5")
-		'
+		EOF
 	else
-		echo "
+		cat <<-EOF
 			Incorrect usage of the checklist function;
 			($type) was given as the 2nd argument, but the only valid options are (checklist) OR (radiolist).
-		"
-		exit 8;
+		EOF
+		exit 8
 	fi
-	echo "Press [ENTER] to confirm your selection(s)."
+	echo 'Press [ENTER] to confirm your selection(s).'
 	read -r selections
-	[[ -z "$selections" ]] &&\
+	[[ -z "$selections" ]] &&
 	return 0
 	#
 	# Replace commas with spaces
@@ -219,7 +148,6 @@ checklist() {
 #
 # Force-reinstall/install "$@", preffering new configurations over local changes
 secure_install() {
-	apt-get update --error-on=any || exit 5
 	for pkg in "$@"; do
 		env DEBIAN_FRONTEND=noninteractive\
 			apt-get install --fix-broken -yf --reinstall --no-install-recommends\
@@ -230,87 +158,73 @@ secure_install() {
 #
 # Pause the execution of the script
 pause() {
-	echo "
+	cat <<-'EOF'
 		⏸️ ⏸️ ⏸️ ===> SCRIPT IS PAUSED <=== ⏸️ ⏸️ ⏸️
 		Press [ENTER] to resume the script.
-	"
+	EOF
 	read -r
-	echo "✅: Script unpaused."
+	echo '✅: Script was resumed.'
 }
 # 
 # Quick service decomissioning
 decommission() {
-	systemctl disable --now "$1"
-	systemctl mask "$1"
+	(
+		set -e
+		systemctl disable --now "$1"
+		systemctl mask "$1"
+	)
 }
 #
 # Quickly apply SystemD override files for services
 sysdpatch() {
-	local unit="$1"
-	local service="${unit%.service}"
+	local service="${$1%.service}"
 	local overrideFile="./systemd-overrides/$service.conf"
 	local targetDir="/etc/systemd/system/$service.service.d"
 	mkdir -p "$targetDir"
 	#
-	# Apply the patch
-	if ! cp "$overrideFile" "$targetDir/override.conf"; then
-		echo "❌: Couldn't apply patch for ($service)."
-		return 0
-	fi
-	#
-	# Restart the service with new patches
-	systemctl daemon-reload
-	systemctl restart "$service.service" || echo "❌: Couldn't restart ($service)."
-}
-#
-# A function to help with verboseness/error handling in the script while keeping the script readable and decluttered
-chainer() {
-	for cmd in "$@"; do
-		if eval "$cmd"; then
-			echo "✅: ($cmd) was successful."
-		else
-			local status="$?"
-			echo "❌: ($cmd) failed with code ($status)"
-			return "$status"
-		fi
-	done
+	# Apply patch and restart the service
+	(
+		set -e
+		cp "$overrideFile" "$targetDir/override.conf"
+		systemctl daemon-reload
+		systemctl restart "$service.service"
+	)
 }
 #
 # Check for root permissions, if the script is running in a Bash shell and if the system daemon is SystemD
 envCheck() {
 	if [[ -z "${BASH_SOURCE[0]}" ]]; then
-		echo "❌: Script must be ran by Bash intepreter and the script must NOT be sourced"
+		echo '❌: Script must be ran by Bash intepreter and the script must NOT be sourced'
 		exit 1
 	elif [[ "$EUID" -ne 0 ]]; then
-		echo "
-			❌: Must run as root. Use the command below:
-			sudo bash $0
-		"
+		cat <<-EOF
+			❌: Must run as root. Try (sudo bash $0)
+		EOF
 		exit 2
-	elif [[ "$(cat /proc/1/comm 2>/dev/null)" != "systemd" ]]; then
-		echo "❌: System is not using SystemD which is the only system daemon supported by this script."
+	elif [[ "$(cat /proc/1/comm)" != 'systemd' ]]; then
+		echo '❌: System is not using SystemD which is the only system daemon supported by this script.'
 		exit 3
 	elif ! command -v apt apt-get dpkg >/dev/null; then
-		echo "❌: This script only works with systems using the APT and DPKG package manager, which this system lacks."
+		echo '❌: This script only works with systems using the APT and DPKG package manager, which this system lacks.'
 		exit 4
-	elif apt-get update 2>&1 | grep -qEi "W: Failed to fetch|failed to download"; then
-		echo "❌: You lack a proper connection to some APT repositories, ensure you have fully connectivity before running."
+	elif apt-get update >/dev/null | grep -qEi 'W: Failed to fetch|failed to download'; then
+		echo '❌: You lack a proper connection to some APT repositories, ensure you have fully connectivity before running.'
 		exit 7
 	else
-		echo "
+		cat <<-'EOF'
 			✅: Script was ran with Bash shell
 			✅: Script has root permissions
 			✅: System is using the SystemD initialization system
 			✅: System has APT and DPKG package manager installed
 			✅: System can communicate with APT
-		"
+		EOF
 	fi
 }
 #
 # Function to check for a valid, unused suffix for log files
 suffixCheck() {
 	local num=1
-	while stat "$log_dir/"*"$num" >/dev/null 2>&1; do
+	while [[ -f "$log_dir/"*"$num" ]]; do
 		((num++))
 	done
 	suffix="$num"
@@ -327,7 +241,8 @@ suffixCheck() {
 suffixCheck
 envCheck
 #
-# Include hidden directories when globbing, try to avoid errors when globbing results in nothing, and set case insensitivity for responses.
+# Include hidden directories when globbing
+# Trying to avoid errors when globbing results in nothing, and set case insensitivity for responses.
 shopt -s dotglob nullglob nocasematch
 #
 # Remove aliases and disable alias expansion
@@ -337,34 +252,5 @@ shopt -u expand_aliases
 # Make a pipeline's exit code the exit code of the last failed command of the pipelines
 set -o pipefail
 #
-# Log the terminal session to a unique log file
-exec > >(tee -a "$log_dir/$(basename "$0")-script-master-log-$suffix") 2>&1
-#
-# A summary provided to the user at the end of the runtime of the script informing them of where to look for more info
-exitSummary="
-	🟩🟩🟩🟩🟩 Script Succeeded 🟩🟩🟩🟩🟩
-	File checks:
-	-   $log_dir/immutable-files
-	-   $log_dir/append-only-files
-	-   $log_dir/media-files
-	-   $log_dir/suspect-scripts
-	Possibly compromised binaries and risky file permissions
-	-   $log_dir/clamscan-audit
-	-   $log_dir/integrity-fails
-	-   $log_dir/chkrootkit-audit
-	-   $log_dir/world-writable-files
-	-   $log_dir/world-readable-files
-	-   $log_dir/suid-binaries
-	-   $log_dir/sgid-binaries
-	Possible backdoors and general vulns
-	-   $log_dir/possible-pam-hooks
-	-   $log_dir/lynis-audit
-	-   $log_dir/wordpress-vulns
-	-   $log_dir/open-ports
-	Session log of script(s)
-	-   $log_dir/*-script-master-log
-	Note that all log names shown are incomplete and have a suffix-
-	...to prevent loss of previous log files on subsequent runs,
-	...you'll need to check $log_dir for the full file names.
-	Not all log files will exist until all scripts have been ran
-"
+# Log to master a log file
+exec > >(tee -a "$log_dir/$(basename "$0")-script-master-log-$suffix")
