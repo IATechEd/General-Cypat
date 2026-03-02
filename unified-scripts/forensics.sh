@@ -141,16 +141,17 @@ if confirm 'Check for unrecognized and suspicious programs and files (additional
 		)
 	fi
 	#
-	# Unidentified binary finder
-	# NOTE: BROKEN, NEEDS FIXING.
+	# Scan for foreign binaries by filtering for binaries unfamiliar to DPKG
 	if confirm 'Search for binaries unrecognized by DPKG'; then
 		(
 			read -ra PATHS <<< "$(printf "$PATH" | tr ',' ' ')"
 			for dir in "${PATHS[@]}"; do
-				binaries=($(find "$dir" -type f -executable -exec file --mime-type {} + | grep 'application/x-executable'))
+				binaries=($(find "$dir" -type f -executable -exec file --mime-type {} + | grep 'application/x' | cut -d: -f1))
 				for binary in "${binaries[@]}"; do
-					dpkg-query -S "$binary" ||
-						echo "$binary" >> "$log_dir/foreign-binaries-$suffix"
+					if [[ -f "$binary" ]]; then
+						dpkg-query -S "$binary" ||
+							echo "$binary" >> "$log_dir/foreign-binaries-$suffix"
+					fi
 				done
 			done
 		)
