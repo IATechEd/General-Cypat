@@ -1,0 +1,92 @@
+#
+# /etc/login.defs — Hardened for CyberPatriot
+#
+
+########################
+# Mail configuration
+########################
+MAIL_DIR        /var/mail
+
+########################
+# Login logging
+########################
+FAILLOG_ENAB        yes
+LOG_UNKFAIL_ENAB    no
+LOG_OK_LOGINS       no
+
+SYSLOG_SU_ENAB      yes
+SYSLOG_SG_ENAB      yes
+
+FTMP_FILE           /var/log/btmp
+SU_NAME             su
+HUSHLOGIN_FILE      .hushlogin
+
+########################
+# Default PATHs
+########################
+ENV_SUPATH  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ENV_PATH    PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/games:/usr/games
+
+########################
+# Terminal permissions
+########################
+TTYGROUP    tty
+TTYPERM     0600
+
+########################
+# Session behavior
+########################
+ERASECHAR   0177
+KILLCHAR    025
+DEFAULT_HOME yes
+
+########################
+# UMASK / home permissions
+########################
+UMASK       027
+HOME_MODE   0750
+USERGROUPS_ENAB yes
+
+########################
+# Password aging
+########################
+PASS_MAX_DAYS   365
+PASS_MIN_DAYS   1
+PASS_WARN_AGE   7
+
+########################
+# Password complexity
+########################
+PASS_MIN_LEN    14
+
+########################
+# Login restrictions
+########################
+LOGIN_RETRIES   5
+LOGIN_TIMEOUT   60
+FAIL_DELAY      4
+
+########################
+# UID / GID ranges
+########################
+UID_MIN     1000
+UID_MAX     60000
+GID_MIN     1000
+GID_MAX     60000
+
+########################
+# Sub-UID/GID ranges
+########################
+SUB_UID_MIN     100000
+SUB_UID_MAX     600100000
+SUB_UID_COUNT   65536
+
+SUB_GID_MIN     100000
+SUB_GID_MAX     600100000
+SUB_GID_COUNT   65536
+
+########################
+# Encryption
+########################
+ENCRYPT_METHOD  YESCRYPT
+YESCRYPT_COST_FACTOR 5
