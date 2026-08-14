@@ -1,4 +1,5 @@
 #!/usr/bin/env -iS /usr/bin/bash --noprofile --norc
+# shellcheck shell=bash
 #
 # Setup
 #
@@ -15,7 +16,7 @@ certFile="$certDir/vsftpd.pem"
 set_vsftpd_config() {
 	local key="$1"
 	local value="$2"
-	
+
 	if grep -qE "^#?\s*${key}=" "$vsftpdConfig"; then
 		sed -i "s|^\s*#\?\s*${key}=.*|${key}=${value}|" "$vsftpdConfig"
 	else
@@ -80,6 +81,10 @@ set_vsftpd_config "pasv_enable" "YES"
 set_vsftpd_config "pasv_min_port" "40000"
 set_vsftpd_config "pasv_max_port" "40100"
 #
+# Idle/timeout limits
+set_vsftpd_config "idle_session_timeout" "600"
+set_vsftpd_config "data_connection_timeout" "300"
+#
 # Banner
 set_vsftpd_config "ftpd_banner" "Authorized access only."
 #
@@ -115,7 +120,10 @@ set_vsftpd_config "require_ssl_reuse" "NO"
 # Configuration Validation
 #
 echo "🚧: Validating VSFTPD configuration..."
-if vsftpd "$vsftpdConfig" &>/dev/null; then
+# vsftpd has no syntax-check flag; a valid config keeps the daemon running in the
+# foreground, so use a timeout. Exit 124 means it survived until killed (valid).
+timeout 2 vsftpd "$vsftpdConfig" &>/dev/null
+if [[ $? -eq 124 ]]; then
 	systemctl restart vsftpd
 	echo "✅: VSFTPD started securely"
 else

@@ -1,4 +1,5 @@
 #!/usr/bin/env -iS /usr/bin/bash --noprofile --norc
+# shellcheck shell=bash
 #
 # Environment Setup
 #
@@ -119,7 +120,7 @@ if sshd -t; then
 	EOF
 	#
 	# Restart SSHD
-	systemctl restart sshd
+	systemctl restart ssh
 else
 	# Fail
 	cat <<-'EOF'
@@ -131,7 +132,7 @@ else
 	cp -p "$backup_config" "$config_file"
 	#
 	# Restart SSHD
-	systemctl restart sshd
+	systemctl restart ssh
 	exit 1
 fi
 

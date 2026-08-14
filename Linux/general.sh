@@ -1,4 +1,5 @@
 #!/usr/bin/env -iS /usr/bin/bash --noprofile --norc
+# shellcheck shell=bash
 #
 # Environment Setup & Logging
 #
@@ -26,7 +27,7 @@ cat <<-'EOF'
 EOF
 #
 # Update and force-reinstall critical packages
-if confirm "Reinstall/install ${pkgs[*]} and update all native binaries, flatpaks and snaps"; then
+if confirm "Reinstall/install ${hard_deps[*]} and update all native binaries, flatpaks and snaps"; then
 	# Update all packages
 	apt-get update --error-on=any || exit 5
 	apt-get full-upgrade --no-install-recommends -y
@@ -46,8 +47,8 @@ if confirm "Reinstall/install ${pkgs[*]} and update all native binaries, flatpak
 	done
 	#
 	# Update flatpaks and snap packages respectively
-	command -v flatpak >/dev/null || flatpak update -y
-	command -v snap >/dev/null || snap refresh
+	command -v flatpak >/dev/null && flatpak update -y
+	command -v snap >/dev/null && snap refresh
 fi
 #
 # Uninstall hacking packages
@@ -58,7 +59,7 @@ fi
 #
 # Remove netcat and nc binaries manually
 if confirm 'Hide the netcat binaries'; then
-	for binary in '/usr/bin/nc /usr/bin/netcat'; do
+	for binary in nc netcat; do
 		dpkg-divert --add --rename --divert "/usr/bin/$binary.quarantine" "/usr/bin/$binary"
 	done
 	dpkg-divert --list
@@ -101,6 +102,61 @@ fi
 
 
 
+#
+# Audit Rules & Baseline Configs
+#
+clear
+cat <<-'EOF'
+	Next up: Audit Rules & Baseline Configs
+
+	Installs:
+	  - /etc/audit/rules.d/audit.rules    (auditd identity/scope/exec logging)
+	  - /etc/logrotate.conf               (log rotation defaults)
+	  - /etc/security/limits.conf         (core dumps, process & file limits)
+	  - /etc/security/access.conf         (console-only logins via pam_access)
+
+	Help Pages:
+	https://linux.die.net/man/5/audit.rules
+	https://linux.die.net/man/5/logrotate.conf
+	https://linux.die.net/man/5/limits.conf
+EOF
+if confirm 'Apply audit rules and baseline security configs'; then
+	#
+	# Install audit rules and reload them if auditd is present
+	if command -v auditctl >/dev/null; then
+		(
+			set -e
+			install -m 0640 -o root -g root -D general-confs/audit.rules /etc/audit/rules.d/audit.rules
+			augenrules --load
+		)
+	fi
+	#
+	# Install log rotation defaults
+	(
+		set -e
+		install -m 0640 -o root -g root -D general-confs/logrotate.conf /etc/logrotate.conf
+	)
+	#
+	# Install resource limits (pam_limits)
+	(
+		set -e
+		install -m 0640 -o root -g root -D general-confs/limits.conf /etc/security/limits.conf
+	)
+	#
+	# Install console-only login policy (pam_access)
+	(
+		set -e
+		install -m 0640 -o root -g root -D general-confs/access.conf /etc/security/access.conf
+		install -m 0640 -o root -g root -D general-confs/pam_access /usr/share/pam-configs/pam_access
+		pam-auth-update --package
+	)
+	#
+	# Install global shell hardening (umask 027 + idle timeout)
+	(
+		set -e
+		install -m 0640 -o root -g root -D general-confs/profile-security.sh /etc/profile.d/99-security.sh
+	)
+fi
 #
 # User & Group Auditing
 #
@@ -180,7 +236,7 @@ if confirm 'Configure user & authentication management'; then
 	#
 	# Demote users found with UID 0 that isn't root
 	clear
-	for uid_zero_user in "$(getent passwd | awk -F: '($3 == 0 && $1 != "root") { print $1 }')"; do
+	for uid_zero_user in $(getent passwd | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
 		if confirm "Should user ($uid_zero_user) have UID 0"; then
 			usermod -u "$temp_id" "$uid_zero_user"
 			(( temp_id-- ))
@@ -189,7 +245,7 @@ if confirm 'Configure user & authentication management'; then
 	#
 	# Demote groups with GID 0 that aren't named root
 	clear
-	for gid_zero_user in "$(getent group | awk -F: '($3 = 0 && $1 != "root") { print $1 }')"; do
+	for gid_zero_user in $(getent group | awk -F: '($3 == 0 && $1 != "root") { print $1 }'); do
 		if confirm "Should ($gid_zero_user) have GID 0 (less risk than UID 0--still risky)"; then
 			groupmod -g "$temp_id" "$gid_zero_user"
 			(( temp_id-- ))
@@ -229,7 +285,7 @@ if confirm 'Configure PAM and password quality/age policies to secure defaults';
 	sed -i 's/[[:space:]]*nullok//g' /usr/share/pam-configs/unix
 	#
 	# Enforce Password Age Policies (Applies exclusively to non-system users (UID >= 1000))
-	for user in "$(getent passwd | awk -F: '$3 >= 1000 { print $1 }')"; do
+	for user in $(getent passwd | awk -F: '$3 >= 1000 { print $1 }'); do
 		(
 			# Skips the iterated user if they're the user running the script
 			# Apply the password age restrictions to the user
@@ -264,7 +320,7 @@ cat <<-'EOF'
 	Help Pages:
 	https://help.ubuntu.com/community/UFW
 EOF
-if confirm 'Configre default firewall rules via UFW (Uncomplicated Firewall)';
+if confirm 'Configre default firewall rules via UFW (Uncomplicated Firewall)'; then
 	(
 		set -e
 		#
@@ -476,7 +532,7 @@ EOF
 if confirm 'Enable account lockout policies via faillock'; then
 	(
 		set -e
-		install -m 0640 -o root -g root -D/general-confs/faillock /usr/share/pam-configs/faillock
+		install -m 0640 -o root -g root -D general-confs/faillock /usr/share/pam-configs/faillock
 		install -m 0640 -o root -g root -D general-confs/faillock_reset /usr/share/pam-configs/faillock_reset
 		install -m 0640 -o root -g root -D general-confs/faillock_notify /usr/share/pam-configs/faillock_notify
 		pam-auth-update --package

@@ -1,4 +1,5 @@
 #!/usr/bin/env -iS /usr/bin/bash --noprofile --norc
+# shellcheck shell=bash
 #
 # Environment Setup
 #
@@ -63,13 +64,13 @@ grep -r pam_exec.so /etc/pam.d/ |
 #
 # Log world-writable files and directories which lack a sticky-bit and aren't one of the 3 usual directories
 if confirm 'Search for world-writable paths'; then
-	find / -xdev -perm ! -type l -o+w -not -path /tmp -not -path /var/tmp -not -path /dev/shm/ |
+	find / -xdev \( -perm -0002 ! -perm -1000 ! -type l \) ! -path /tmp ! -path /var/tmp ! -path /dev/shm/ |
 		tee -a "$log_dir/world-writables-$suffix"
 fi
 #
 # Log world-readable files
 if confirm 'Search for world-readable paths'; then
-	find / -xdev -perm ! -type l -o+r -not -path /tmp/ -not -path /var/tmp/ -not -path /dev/shm/ |
+	find / -xdev \( -perm -0004 ! -type l \) ! -path /tmp ! -path /var/tmp ! -path /dev/shm/ |
 		tee -a "$log_dir/world-readables-$suffix"
 fi
 #
@@ -109,7 +110,7 @@ fi
 #
 # Filesystem Integrity Auditing
 #
-if confirm 'Check for unrecognized and suspicious programs and files (additional program installation may be required)';
+if confirm 'Check for unrecognized and suspicious programs and files (additional program installation may be required)'; then
 	# ClamAV malware scan
 	if confirm 'Use ClamAV to scan for viruses (CPU intensive)'; then
 		(
@@ -144,9 +145,9 @@ if confirm 'Check for unrecognized and suspicious programs and files (additional
 	# Scan for foreign binaries by filtering for binaries unfamiliar to DPKG
 	if confirm 'Search for binaries unrecognized by DPKG'; then
 		(
-			read -ra PATHS <<< "$(printf "$PATH" | tr ',' ' ')"
+			read -ra PATHS <<< "${PATH//:/ }"
 			for dir in "${PATHS[@]}"; do
-				binaries=($(find "$dir" -type f -executable -exec file --mime-type {} + | grep 'application/x' | cut -d: -f1))
+				mapfile -t binaries < <(find "$dir" -type f -executable -exec file --mime-type {} + | grep 'application/x' | cut -d: -f1)
 				for binary in "${binaries[@]}"; do
 					if [[ -f "$binary" ]]; then
 						dpkg-query -S "$binary" ||

@@ -1,4 +1,5 @@
 #!/usr/bin/env -iS /usr/bin/bash --noprofile --norc
+# shellcheck shell=bash
 #
 # Setup
 #
@@ -65,6 +66,41 @@ sed -i '/large_client_header_buffers/d' "$nginx_main_config"
 sed -i '/ssl_protocols/d' "$nginx_main_config"
 sed -i '/ssl_prefer_server_ciphers/d' "$nginx_main_config"
 sed -i '/ssl_session_cache/d' "$nginx_main_config"
+sed -i '/ssl_ciphers/d' "$nginx_main_config"
+
+
+
+
+#
+# Optional Hardening
+#
+# Install fail2ban with the standard nginx jails
+if confirm 'Install and enable fail2ban with the nginx jails'; then
+	(
+		set -e
+		secure_install fail2ban
+		cat >/etc/fail2ban/jail.d/nginx.local <<-'EOF'
+			[nginx-http-auth]
+			enabled = true
+
+			[nginx-botsearch]
+			enabled = true
+
+			[nginx-limit-req]
+			enabled = true
+		EOF
+		systemctl enable --now fail2ban
+	)
+fi
+#
+# Generate strong Diffie-Hellman parameters for TLS
+if confirm 'Generate strong DH parameters for TLS (can take a while)'; then
+	(
+		set -e
+		openssl dhparam -out /etc/nginx/dhparam.pem 4096
+		echo 'ssl_dhparam /etc/nginx/dhparam.pem;' >>"$general_hardening"
+	)
+fi
 
 
 
@@ -101,7 +137,7 @@ fi
 echo "🚧: Adding UFW exception for default HTTP port"
 read -rp "What port(s) does your webserver use? (Type nothing for default to 80): " ports
 if [[ "$ports" =~ $numberCheck ]]; then
-	for port in "$ports"; do
+	for port in $ports; do
 		ufw allow in "$port/tcp"
 	done
 else

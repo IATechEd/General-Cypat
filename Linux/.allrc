@@ -1,5 +1,6 @@
 #!/usr/bin/env -iS /usr/bin/bash --noprofile --norc
-# 
+# shellcheck shell=bash
+#
 # Operation Integrity
 #
 # Secure path variable
@@ -18,7 +19,7 @@ numberCheck='^[0-9]+$'
 #
 # Wrap the exit command to print the summary before exiting the script if the exit command is ran with code 0 or ran with no exit code
 exit() {
-	if [[ -z "$@" || "$@" == 0 ]]; then
+	if [[ -z "$*" || "$*" == 0 ]]; then
 		cat <<-EOF
 			Script Succeeded
 			File checks:
@@ -46,7 +47,7 @@ exit() {
 		EOF
 		command exit 0
 	else
-		command exit $@
+		command exit "$@"
 	fi
 }
 #
@@ -139,7 +140,7 @@ checklist() {
 	local selections=($selections)
 	#
 	# Validate user choices and return the choices
-	for choice in "${selections[@]}"; do 
+	for choice in "${selections[@]}"; do
 		if [[ "$choice" =~ $numberCheck ]] && (( choice >= 0 && choice <= ${#items[@]} )); then
 			echo "${items[$choice]}"
 		fi
@@ -165,7 +166,7 @@ pause() {
 	read -r
 	echo '✅: Script was resumed.'
 }
-# 
+#
 # Quick service decomissioning
 decommission() {
 	(
@@ -177,7 +178,7 @@ decommission() {
 #
 # Quickly apply SystemD override files for services
 sysdpatch() {
-	local service="${$1%.service}"
+	local service="${1%.service}"
 	local overrideFile="./systemd-overrides/$service.conf"
 	local targetDir="/etc/systemd/system/$service.service.d"
 	mkdir -p "$targetDir"
@@ -207,7 +208,7 @@ envCheck() {
 	elif ! command -v apt apt-get dpkg >/dev/null; then
 		echo '❌: This script only works with systems using the APT and DPKG package manager, which this system lacks.'
 		exit 4
-	elif apt-get update >/dev/null | grep -qEi 'W: Failed to fetch|failed to download'; then
+	elif apt-get update 2>&1 | grep -qEi 'W: Failed to fetch|failed to download'; then
 		echo '❌: You lack a proper connection to some APT repositories, ensure you have fully connectivity before running.'
 		exit 7
 	else
@@ -224,7 +225,7 @@ envCheck() {
 # Function to check for a valid, unused suffix for log files
 suffixCheck() {
 	local num=1
-	while [[ -f "$log_dir/"*"$num" ]]; do
+	while find "$log_dir" -maxdepth 1 -type f -name "*$num" -print -quit | grep -q .; do
 		((num++))
 	done
 	suffix="$num"

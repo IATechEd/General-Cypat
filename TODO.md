@@ -6,7 +6,6 @@ As of right now, these preliminary tasks I've assigned don't have deadlines, but
 
 ### Todo
 
-- [ ] Consolidate scripts for linux. @JustAundre 
 - [ ] Ensure that scripts cover every major category for CyberPatriot. @JustAundre
 
 - [ ] Audit Alex's scripts for Windows / Windows Server, ensure they work and organize them properly. @zxrkcr
@@ -16,4 +15,6 @@ As of right now, these preliminary tasks I've assigned don't have deadlines, but
 
 ### In Progress
 
-### Done 
+### Done
+
+- [x] Consolidate scripts for linux. @JustAundre
