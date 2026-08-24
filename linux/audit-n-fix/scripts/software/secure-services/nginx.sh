@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
+
+
+
+
+
 #
 # Setup
 #
@@ -66,6 +71,7 @@ sed -i '/ssl_protocols/d' "$nginx_main_config"
 sed -i '/ssl_prefer_server_ciphers/d' "$nginx_main_config"
 sed -i '/ssl_session_cache/d' "$nginx_main_config"
 sed -i '/ssl_ciphers/d' "$nginx_main_config"
+
 
 
 

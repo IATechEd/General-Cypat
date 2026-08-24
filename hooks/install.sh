@@ -3,6 +3,11 @@
 #
 # One-time setup: point git at the versioned hooks directory so every
 # contributor runs the same checks. Run from anywhere inside the repo.
+
+
+
+
+
 #
 #   ./hooks/install.sh
 #

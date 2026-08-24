@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+
+
+
+
+
 #
 # Setup
 #
@@ -58,6 +63,7 @@ echo '
 		Header set X-XSS-Protection "1"
 	</IfModule>
 ' >>"$apache_main_config"
+
 
 
 

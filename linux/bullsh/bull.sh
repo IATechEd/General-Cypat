@@ -1,9 +1,18 @@
 #!/usr/bin/env bash
+
+
+
+
+
 #
 # Environment Setup
 #
 # Source configuration
 . "$(dirname "${0}")/config.sh" || exit 1
+
+
+
+
 
 #
 # The Shell
@@ -182,6 +191,10 @@ passwd_check() {
 #
 # Prevent changing of core logic
 declare -rf warn annoyance handover hash passwd_check
+
+
+
+
 
 #
 # The Honey
