@@ -17,7 +17,7 @@ if (Test-Path $errorLogPath) {
 
 # Get all PowerShell scripts in directory (excluding this runner script)
 $currentScript = $MyInvocation.MyCommand.Name
-$scripts = Get-ChildItem -Path $scriptPath -Filter "*.ps1" | 
+$scripts = Get-ChildItem -Path $scriptPath -Filter "*.ps1" |
     Where-Object { $_.Name -ne $currentScript } |
     Sort-Object Name |
     Select-Object -ExpandProperty Name
@@ -27,13 +27,13 @@ $errorCount = 0
 
 foreach ($script in $scripts) {
     $scriptFullPath = Join-Path $scriptPath $script
-    
+
     Write-Host ""
     Write-Host ("=" * 80) -ForegroundColor Cyan
     Write-Host "EXECUTING: $script" -ForegroundColor Yellow
     Write-Host ("=" * 80) -ForegroundColor Cyan
     Write-Host ""
-    
+
     if (-not (Test-Path $scriptFullPath)) {
         $msg = "ERROR: Script not found - $script"
         Write-Host $msg -ForegroundColor Red
@@ -42,30 +42,30 @@ foreach ($script in $scripts) {
         $errorCount++
         continue
     }
-    
+
     try {
         $startTime = Get-Date
         & powershell.exe -ExecutionPolicy Bypass -NoProfile -File "$scriptFullPath"
         $endTime = Get-Date
         $duration = ($endTime - $startTime).TotalSeconds
-        
+
         if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) {
             throw "Script exited with code: $LASTEXITCODE"
         }
-        
+
         $completionMsg = "[COMPLETED: $script in " + [math]::Round($duration, 2) + "s]"
         Write-Host ""
         Write-Host $completionMsg -ForegroundColor Green
         $successCount++
-        
+
     } catch {
         $errorMsg = $_.Exception.Message
         $errorLine = $_.InvocationInfo.ScriptLineNumber
-        
+
         Write-Host ""
         Write-Host "[ERROR IN: $script]" -ForegroundColor Red
         Write-Host "Error: $errorMsg" -ForegroundColor Red
-        
+
         # Log to error file
         "" | Out-File $errorLogPath -Append
         "=" * 80 | Out-File $errorLogPath -Append
@@ -78,7 +78,7 @@ foreach ($script in $scripts) {
         "FULL EXCEPTION:" | Out-File $errorLogPath -Append
         $_ | Out-File $errorLogPath -Append
         "=" * 80 | Out-File $errorLogPath -Append
-        
+
         $errorCount++
     }
 }
