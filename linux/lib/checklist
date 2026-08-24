@@ -6,7 +6,8 @@ checklist() {
 	{ [[ ! "${ui}" =~ ^[0-9]+$ ]] || true >&"${ui}"; } && exec {ui}>&2
 	#
 	# Grab args
-	local args="$(getopt --options mt: --longoptions multi,title: -- "$@")"
+	local args
+	args="$(getopt --options mt: --longoptions multi,title: -- "$@")"
 	eval set -- "${args[*]}"
 	while true; do
 		case "${1}" in

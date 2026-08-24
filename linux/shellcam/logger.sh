@@ -4,9 +4,10 @@
 #
 # Environment variables/checks
 [[ -n ${LOG} ]] && exit 253
-declare -rx AUID="$(< /proc/self/loginuid)"
-declare -rx LOGNAME="$(getent passwd "${AUID}" | cut -d: -f1)"
-declare -rx HOME="$(getent passwd "${AUID}" | cut -d: -f6)"
+AUID="$(< /proc/self/loginuid)"
+LOGNAME="$(getent passwd "${AUID}" | cut -d: -f1)"
+HOME="$(getent passwd "${AUID}" | cut -d: -f6)"
+declare -rx AUID LOGNAME HOME
 #
 # Handle edge-cases
 [[ -z ${LOGNAME} ]] && exit 254

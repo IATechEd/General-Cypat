@@ -150,7 +150,7 @@ done
 # Some distros use the adm user for these logs
 (
 	auditd_log_dir="$(dirname "$(awk -F'=' '/^\s*log_file/ {print $2}' /etc/audit/auditd.conf | xargs)")"
-	if [[ "${os_info[ID]}" =~ ^(ubuntu|almalinux)$ && -td "${auditd_log_dir}" ]]; then
+	if [[ "${os_info[ID]}" =~ ^(ubuntu|almalinux)$ && -d "${auditd_log_dir}" ]]; then
 		mapfile -td '' paths < <(find "${auditd_log_dir}" -type f -print0)
 		for path in "${paths[@]}"; do
 			perm_fix -m 640 -o 0 -g adm "${path}"
