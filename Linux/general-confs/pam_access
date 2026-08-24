@@ -1,6 +1,0 @@
-Name: Login access control via pam_access
-Default: yes
-Priority: 100
-Account-Type: Additional
-Account:
-	required	pam_access.so
