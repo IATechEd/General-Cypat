@@ -69,6 +69,7 @@ stop_hash=true
 counts=0
 #
 # The prompt to show on each new line
+# shellcheck disable=SC2015
 [[ ${config[fake_root]} == true ]] &&
 	declare -x PS1="[root@${HOSTNAME%%.*} ~]# " ||
 	declare -x PS1="[${USER}@${HOSTNAME%%.*} ~]$ "
