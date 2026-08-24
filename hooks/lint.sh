@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
+
+
+
+
+
 #
 # lint.sh - static checks for shell scripts in this repository
 #
@@ -27,7 +32,7 @@ for arg in "$@"; do
 	case "$arg" in
 		--staged) MODE="staged" ;;
 		--strict) STRICT=1 ;;
-		--fix)    FIX=1 ;;
+		--fix) FIX=1 ;;
 		-h|--help)
 			sed -n '2,20p' "$0"
 			exit 0
@@ -70,14 +75,20 @@ for file in "${files[@]}"; do
 	fi
 done
 
+if (( FIX )); then
+	find -- "${files[@]}" -type f -name '*.sh' -exec perl -0777 -pi -e 's/\n*#\n# (.+)\n#\n/\n\n\n\n\n\n#\n# $1\n#\n/g' {} +
+else
+	grep -Pzr '(?<!(?<!\n)\n{6})#\n# \w+\n#\n' "${files[@]}" --color=always
+fi
+
 for file in "${files[@]}"; do
-	if matches=$(grep -nE '[[:blank:]]+$' "$file"); then
+	if matches="$(grep -nE '[[:blank:]]+$' "$file")"; then
 		if (( FIX )); then
 			sed -i 's/[[:blank:]]\+$//' "$file"
 			git add -- "$file"
-			printf '[FIXED] trailing whitespace: %s\n' "$file"
+			printf 'Fixed: Trailing whitespace: %s\n' "$file"
 		else
-			printf '[FAIL] trailing whitespace: %s\n' "$file"
+			printf 'Found: Trailing whitespace: %s\n' "$file"
 			printf '%s\n' "$matches" | sed 's/^/    /'
 			failures=$((failures + 1))
 		fi
@@ -86,40 +97,38 @@ for file in "${files[@]}"; do
 		if (( FIX )); then
 			printf '\n' >>"$file"
 			git add -- "$file"
-			printf '[FIXED] missing newline at end of file: %s\n' "$file"
+			printf 'Fixed: Missing newline at EOF: %s\n' "$file"
 		else
-			printf '[FAIL] missing newline at end of file: %s\n' "$file"
-			failures=$((failures + 1))
+			printf 'Found: Missing newline at EOF: %s\n' "$file"
+			failures="$((failures + 1))"
 		fi
 	fi
 done
 
-if command -v shellcheck >/dev/null 2>&1; then
+if command -v shellcheck &>/dev/null; then
 	for file in "${files[@]}"; do
 		if ! shellcheck "$file"; then
 			if (( STRICT )); then
-				printf '[FAIL] shellcheck: %s\n' "$file"
-				failures=$((failures + 1))
+				printf 'Found: shellcheck: %s\n' "$file"
+				failures="$((failures + 1))"
 			else
-				printf '[WARN] shellcheck findings in: %s (run hooks/lint.sh --strict to enforce)\n' "$file"
-				findings=$((findings + 1))
+				printf 'W: shellcheck findings in: %s (run hooks/lint.sh --strict to enforce)\n' "$file"
+				findings="$((findings + 1))"
 			fi
 		fi
 	done
 else
-	printf '[INFO] shellcheck not installed; skipping lint (install via: apt-get install shellcheck)\n'
+	printf 'i: shellcheck not installed; skipping lint (install via: apt-get install shellcheck)\n'
 fi
 
 printf '\n'
-if (( failures > 0 )); then
-	printf '[lint] %d failure(s) found; aborting\n' "$failures"
-	exit 1
-fi
-
 if [[ ${#files[@]} -eq 0 ]]; then
 	printf '[lint] no shell scripts to check\n'
 elif (( findings > 0 )); then
 	printf '[lint] %d file(s) checked, %d advisory finding(s)\n' "${#files[@]}" "$findings"
+elif (( failures > 0 )); then
+	printf '[lint] %d failure(s) found; aborting\n' "$failures"
+	exit 1
 else
 	printf '[lint] %d file(s) checked, all good\n' "${#files[@]}"
 fi
