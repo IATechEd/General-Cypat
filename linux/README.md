@@ -1,12 +1,17 @@
 # Aundre's Shell Script Suite
 
 > [!IMPORTANT]
-> Certain tools here depend on the active integrity/security of your system to be confidently deployed without fail and or external manipulation.
+>
+> Certain tools here depend on the active integrity/security of your system
+> to be confidently deployed without fail and or external manipulation.
 
 > [!CAUTION]
-> Experimental project; data loss may occur and the project owner does not claim liability in such occurances.
+>
+> Experimental project; data loss may occur and the project owner
+> does not claim liability in such occurances.
 
 > [!WARNING]
+>
 > Documentation needs to be written and/or rewritten.
 
 ## Download
@@ -72,4 +77,7 @@ find . -type f -name '*.sh' -exec shellcheck -x {} +
 
 ## Transparency
 
-While LLMs were utilized in the process of making the code contained in this repo, these LLMs **did not** directly write *any* of the code present. The LLMs only were utilized in my learning process and were not prompted to provide a fix to an issue or write new functionality, period; only in my process to learn and improve, or the catching of minor semantic inconsistencies are they utilized.
+While LLMs were utilized in the process of making the code contained in this repo,
+these LLMs **did not** directly write *any* of the code present.
+The LLMs only were utilized in my learning process and
+were *not* prompted to provide a fix to an issue or write new functionality, period.
