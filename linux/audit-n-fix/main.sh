@@ -47,7 +47,7 @@ mapfile -t all_users < <(cut -d: -f1 < /etc/passwd)
 #
 # Store OS details in an associative array.
 declare -A os_info
-while IFS=\= read -r key value; do
+while IFS='=' read -r key value; do
 	value="${value%\"}"
 	value="${value#\"}"
 	os_info["${key}"]="${value}"
