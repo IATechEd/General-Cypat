@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# shellcheck shell=bash
 
 
 
@@ -41,7 +40,7 @@ systemctl stop nginx
 	set -e
 	cp -p "$nginx_main_config" "$backup_dir/nginx.conf"
 	cp -p "$default_page" "$backup_dir/default"
-	echo "ℹ️: Configuration backups are saved under ($backup_dir)."
+	log i "Configuration backups are saved under \"$backup_dir\"."
 )
 #
 # Add secure headers to outgoing requests
@@ -114,18 +113,12 @@ fi
 #
 # Configuration Validation
 #
-echo '🚧: Testing Nginx configuration...'
+log 'Testing Nginx configuration...'
 if nginx -t; then
-	cat <<-'EOF'
-		✅: Nginx config is OK,
-		🚧: Restarting Nginx...
-	EOF
+	log i 'Nginx configuration validated; restarting Nginx...'
 	systemctl restart nginx
 else
-	cat <<-'EOF'
-		❌: Nginx config test failed.
-		🚧: Reverting to backups...
-	EOF
+	log i 'Nginx configuration is invalid; reverting Nginx...'
 	cp -p "$backup_dir/nginx.conf" "$nginx_main_config"
 	cp -p "$backup_dir/default" "$default_page"
 	exit 1
