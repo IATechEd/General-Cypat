@@ -5,4 +5,4 @@
 # the files staged for this commit.
 
 set -u
-exec "$(cd "$(dirname "$0")" && pwd)/lint.sh"
+exec "$(cd "$(dirname "${0}")" && pwd)/lint.sh" --staged
