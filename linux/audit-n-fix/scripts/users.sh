@@ -32,7 +32,7 @@ unset preprompt_msg
 # Lock users flagged to be locked.
 # Prompt to change the shell for users flagged to be reshelled.
 # Prompt to change the UID of users flagged to be reUIDed.
-# Promot to change the primary & supplementary groups of users flagged to be regrouped.
+# Prompt to change the primary & supplementary groups of users flagged to be regrouped.
 for u in "${users_del[@]}"; do
 	userdel -rf "${u}" && log i "Successfully deleted user \"${u}\"."
 done
