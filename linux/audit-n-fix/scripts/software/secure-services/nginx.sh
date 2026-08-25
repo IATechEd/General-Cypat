@@ -45,10 +45,10 @@ systemctl stop nginx
 #
 # Add secure headers to outgoing requests
 mkdir -p /etc/nginx/snippets
-install -m 0640 -u root -g root ./general-confs/nginx-headers.conf "$hardening_snippets"
+install -m 0640 -u 0 -g 0 ./general-confs/nginx-headers.conf "$hardening_snippets"
 #
 # General reduction of information leakage
-install -m 0640 -u root -g root ./general-confs/99-hardening.conf "$general_hardening"
+install -m 0640 -u 0 -g 0 ./general-confs/99-hardening.conf "$general_hardening"
 #
 # Ensures it contains the conf.d include
 if ! grep -qE 'include\s+/etc/nginx/conf\.d/\*\.conf;' "$nginx_main_config"; then
@@ -57,7 +57,7 @@ if ! grep -qE 'include\s+/etc/nginx/conf\.d/\*\.conf;' "$nginx_main_config"; the
 fi
 #
 # Update the general-confs/default file with what is appropriate with your scenario
-echo '🚧: Replacing default site with secure defaults...'
+log i 'Replacing default site configurations with secure defaults...'
 cat general-confs/default >/etc/nginx/sites-available/default
 #
 # Remove overlapping configuration values from nginx.conf
