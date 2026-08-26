@@ -8,9 +8,7 @@
 # Setup
 #
 # Script variables
-nginx_main_config='/etc/nginx/nginx.conf'
-default_page='/etc/nginx/sites-available/default'
-backup_dir='/etc/nginx/backup'
+backup_dir='/etc/nginx~'
 hardening_snippets='/etc/nginx/snippets/security-headers.conf'
 general_hardening='/etc/nginx/conf.d/99-hardening.conf'
 #
@@ -24,24 +22,12 @@ mkdir -p "$backup_dir"
 #
 # Nginx Setup
 #
-# Refresh Nginx
-(
-	set -e
-	secure_install nginx
-	systemctl unmask nginx
-	systemctl enable nginx
-) || exit 5
-#
 # Stop Nginx for smooth configurations
 systemctl stop nginx
 #
 # Backup existing configurations
-(
-	set -e
-	cp -p "$nginx_main_config" "$backup_dir/nginx.conf"
-	cp -p "$default_page" "$backup_dir/default"
+cp -a "/etc/nginx" "$backup_dir" &&
 	log i "Configuration backups are saved under \"$backup_dir\"."
-)
 #
 # Add secure headers to outgoing requests
 mkdir -p /etc/nginx/snippets
@@ -51,25 +37,24 @@ install -m 0640 -u 0 -g 0 ./general-confs/nginx-headers.conf "$hardening_snippet
 install -m 0640 -u 0 -g 0 ./general-confs/99-hardening.conf "$general_hardening"
 #
 # Ensures it contains the conf.d include
-if ! grep -qE 'include\s+/etc/nginx/conf\.d/\*\.conf;' "$nginx_main_config"; then
-	# Insert inside the http {} block right after it opens
-	sed -i~ '0,/http\s*{/s/http\s*{/http {\n\tinclude \/etc\/nginx\/conf.d\/\*\.conf;/' "$nginx_main_config"
-fi
+# Insert inside the http {} block right after it opens
+grep -qE 'include\s+/etc/nginx/conf\.d/\*\.conf;' "/etc/nginx/nginx.conf" ||
+	sed -i~ '0,/http\s*{/s/http\s*{/http {\n\tinclude \/etc\/nginx\/conf.d\/\*\.conf;/' "/etc/nginx/nginx.conf"
 #
 # Update the general-confs/default file with what is appropriate with your scenario
 log i 'Replacing default site configurations with secure defaults...'
 cat general-confs/default >/etc/nginx/sites-available/default
 #
 # Remove overlapping configuration values from nginx.conf
-sed -i '/server_tokens/d' "$nginx_main_config"
-sed -i '/client_body_buffer_size/d' "$nginx_main_config"
-sed -i '/client_header_buffer_size/d' "$nginx_main_config"
-sed -i '/client_max_body_size/d' "$nginx_main_config"
-sed -i '/large_client_header_buffers/d' "$nginx_main_config"
-sed -i '/ssl_protocols/d' "$nginx_main_config"
-sed -i '/ssl_prefer_server_ciphers/d' "$nginx_main_config"
-sed -i '/ssl_session_cache/d' "$nginx_main_config"
-sed -i '/ssl_ciphers/d' "$nginx_main_config"
+sed -i '/server_tokens/d' "/etc/nginx/nginx.conf"
+sed -i '/client_body_buffer_size/d' "/etc/nginx/nginx.conf"
+sed -i '/client_header_buffer_size/d' "/etc/nginx/nginx.conf"
+sed -i '/client_max_body_size/d' "/etc/nginx/nginx.conf"
+sed -i '/large_client_header_buffers/d' "/etc/nginx/nginx.conf"
+sed -i '/ssl_protocols/d' "/etc/nginx/nginx.conf"
+sed -i '/ssl_prefer_server_ciphers/d' "/etc/nginx/nginx.conf"
+sed -i '/ssl_session_cache/d' "/etc/nginx/nginx.conf"
+sed -i '/ssl_ciphers/d' "/etc/nginx/nginx.conf"
 
 
 
@@ -98,12 +83,9 @@ if confirm 'Install and enable fail2ban with the nginx jails'; then
 fi
 #
 # Generate strong Diffie-Hellman parameters for TLS
-if confirm 'Generate strong DH parameters for TLS (can take a while)'; then
-	(
-		set -e
-		openssl dhparam -out /etc/nginx/dhparam.pem 4096
+if confirm 'Generate strong DH parameters for TLS (may take a while)'; then
+	openssl dhparam -out /etc/nginx/dhparam.pem 4096 &&
 		echo 'ssl_dhparam /etc/nginx/dhparam.pem;' >>"$general_hardening"
-	)
 fi
 
 
@@ -119,7 +101,7 @@ if nginx -t; then
 	systemctl restart nginx
 else
 	log i 'Nginx configuration is invalid; reverting Nginx...'
-	cp -p "$backup_dir/nginx.conf" "$nginx_main_config"
-	cp -p "$backup_dir/default" "$default_page"
+	cp -p "$backup_dir/nginx.conf" "/etc/nginx/nginx.conf"
+	cp -p "$backup_dir/sites-available/default" "/etc/nginx/sites-available/default"
 	exit 1
 fi
