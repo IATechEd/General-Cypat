@@ -9,6 +9,7 @@
 #
 # Edit/validify limits.conf
 until [[ "${pass}" == true ]]; do
+	unset pass
 	"${EDITOR}" cnf/rsc-caps/limits.conf
 	while read -r 'field[0]' 'field[1]' 'field[2]' 'field[3]' 'field[4]'; do
 		# Validate the identifier field

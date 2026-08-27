@@ -31,10 +31,10 @@ cp -a "/etc/nginx" "$backup_dir" &&
 #
 # Add secure headers to outgoing requests
 mkdir -p /etc/nginx/snippets
-install -m 0640 -u 0 -g 0 ./general-confs/nginx-headers.conf "$hardening_snippets"
+install -m 0640 -o 0 -g 0 ./general-confs/nginx-headers.conf "$hardening_snippets"
 #
 # General reduction of information leakage
-install -m 0640 -u 0 -g 0 ./general-confs/99-hardening.conf "$general_hardening"
+install -m 0640 -o 0 -g 0 ./general-confs/99-hardening.conf "$general_hardening"
 #
 # Ensures it contains the conf.d include
 # Insert inside the http {} block right after it opens
@@ -95,7 +95,7 @@ fi
 #
 # Configuration Validation
 #
-log 'Testing Nginx configuration...'
+log i 'Testing Nginx configuration...'
 if nginx -t; then
 	log i 'Nginx configuration validated; restarting Nginx...'
 	systemctl restart nginx

@@ -63,7 +63,7 @@ for u in "${users_regroup[@]}"; do
 	# Prompt for the new primary group
 	while
 		[[ -z ${primary_group} ]] ||
-			getent "^[^:]+:[^:]+:${primary_group}" /etc/group &> /dev/null
+			grep -qE "^[^:]+:[^:]+:${primary_group}" /etc/group &> /dev/null
 	do
 		read -erp 'Enter new primary group: ' primary_group
 	done
@@ -73,7 +73,7 @@ for u in "${users_regroup[@]}"; do
 		read -erp 'Enter new supplemental groups (space-separated): ' -a supplemental_groups
 		stop=true
 		for group in "${supplemental_groups[@]}"; do
-			grep -qE "^[^:]+:[^:]+:${group}" /etc/group || unset stop
+			grep -qE "^${group}:" /etc/group || unset stop
 		done
 	done
 	#

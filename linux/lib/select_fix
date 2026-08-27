@@ -7,7 +7,7 @@ fixes=(
 	'Change permissions'
 	'Rename node'
 	'' '' ''
-	'Delete'
+	'Delete node'
 )
 
 
@@ -23,7 +23,7 @@ select_fix() {
 	preprompt_msg+="\"${1}\" is owned by $(stat -c '%U:%G/%u:%g' "${1}") with permissions $(stat -c '%a' "${1}")" selection selections x y user group basename
 	#
 	# Act on selections
-	mapfile -t selections < <(checklist 'Select a method of remediation.' checklist "${fixes[@]}")
+	mapfile -t selections < <(checklist -t 'Select a method of remediation.' checklist "${fixes[@]}")
 	for selection in "${selections[@]}"; do
 		# Prompt for new ownership
 		# Validate given user and group
@@ -34,7 +34,7 @@ select_fix() {
 					[[ -n "${x}" ]] && log w 'Invalid username/UID provided.' || x=true
 					read -rp 'Enter the new user owner: ' user
 				done
-				until [[ "${user}" =~ ^[0-9]+$ ]] || getent group -- "${group}" &>/dev/null && [[ -n "${group}" ]]; do
+				until [[ "${group}" =~ ^[0-9]+$ ]] || getent group -- "${group}" &>/dev/null && [[ -n "${group}" ]]; do
 					[[ -n "${y}" ]] && log w 'Invalid group/GID provided.' || y=true
 					read -rp 'Enter the new group owner: ' group
 				done

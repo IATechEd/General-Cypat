@@ -113,7 +113,7 @@ if [[ -x ${script} ]]; then
 	# Log to master a log file
 	session_id=1
 	while compgen -G "*-${session_id}.log" > /dev/null; do ((session_id++)); done
-	main_log="logs/$(basename "${script}" | sed 's/.sh//g')-${session_id}.log"
+	main_log="logs/$(basename "${script}" | sed 's/\.sh//g')-${session_id}.log"
 	mkdir -p "$(dirname -- "${main_log}")" && : >> "${main_log}"
 	exec &> >(tee -a "${main_log}")
 	#

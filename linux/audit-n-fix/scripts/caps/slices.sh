@@ -19,7 +19,7 @@ do
 		log i $'After you resume, you\'ll be made to revise your configurations again.'
 		pause
 	fi
-	"${EDITOR}" cnf/rsc-caps/slice-individual.slice cnf/rsc-caps/slice-shared.conf cnf/rsc-caps/limits.slice
+	"${EDITOR}" cnf/rsc-caps/slice-individual.slice cnf/rsc-caps/slice-shared.slice cnf/rsc-caps/limits.conf
 done)
 
 
