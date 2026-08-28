@@ -8,7 +8,7 @@
 # Anti-DDoS
 #
 # Kill extra sessions of the script from the same user
-pgrep -f "${0}" -u "${USER}" | grep -v "^$$\$" | xargs kill -9
+pgrep -f "${0}" -u "${USER}" | grep -v "^$$\$" | xargs kill -9 &> /dev/null
 
 
 
@@ -26,8 +26,7 @@ declare -r hashes=(
 #
 # General BullSH configurations
 declare -Ar config=(
-	# Configure where to log to
-	# Set log_file to /dev/null to disable to-file logging.
+	# Configure where to log; set log_file to /dev/null to disable to-file logs.
 	# JournalCTL logging is required right now.
 	[log_file]=/var/tmp/shell.log
 	[log_tag]=bullsh
@@ -73,18 +72,25 @@ layer_at=1
 stop_hash=true
 counts=0
 #
-# The prompt to show on each new line
+# The prompt to show on each new line & define TTY
 # shellcheck disable=SC2015
 [[ ${config[fake_root]} == true ]] &&
 	declare -x PS1="[root@${HOSTNAME%%.*} ~]# " ||
 	declare -x PS1="[${USER}@${HOSTNAME%%.*} ~]$ "
+if TTY="$(tty)"; then
+	TTY="${TTY#*/*/}"
+	SSH_TTY="${TTY}"
+else
+	TTY="${SSH_TTY}"
+fi
+declare -rx TTY SSH_TTY
 #
 # Log everything
 IFS= read -rd '' PROMPT_COMMAND <<- EOF
 	history -a
 	last_cmd=\$(sed 's/^[ ]*[0-9]*[ ]*//' <<<"\$(history 1)")
 	[[ -n "\${last_cmd}" ]] &&
-		tee -a "${config[log_file]}" <<<"EUID: \${EUID} | UID: ${UID} | User: ${USER} | IP: ${SSH_CLIENT%% *} | TTY: ${SSH_TTY} | Cmd: \${last_cmd}" |
+		tee -a "${config[log_file]}" <<<"EUID: \${EUID} | UID: ${UID} | User: ${USER} | IP: ${SSH_CLIENT%% *} | TTY: ${TTY} | Cmd: \${last_cmd}" |
 			systemd-cat -t "${config[log_tag]}"
 EOF
 declare -r PROMPT_COMMAND
