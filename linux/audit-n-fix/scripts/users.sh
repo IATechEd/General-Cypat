@@ -69,11 +69,10 @@ for u in "${users_regroup[@]}"; do
 	done
 	#
 	# Prompt for the new supplementary groups
-	while [[ -z ${stop} ]]; do
+	until ((stop)); do
 		read -erp 'Enter new supplemental groups (space-separated): ' -a supplemental_groups
-		stop=true
 		for group in "${supplemental_groups[@]}"; do
-			grep -qE "^${group}:" /etc/group || unset stop
+			grep -qE "^${group}:" /etc/group || stop=1
 		done
 	done
 	#

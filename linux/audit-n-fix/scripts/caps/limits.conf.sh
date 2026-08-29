@@ -8,7 +8,7 @@
 # Modify/Verify
 #
 # Edit/validify limits.conf
-until [[ "${pass}" == true ]]; do
+until ((pass)); do
 	unset pass
 	"${EDITOR}" cnf/rsc-caps/limits.conf
 	while read -r 'field[0]' 'field[1]' 'field[2]' 'field[3]' 'field[4]'; do
@@ -26,7 +26,7 @@ until [[ "${pass}" == true ]]; do
 		log w 'There was a syntax error in your limits.conf.'
 		pause
 	else
-		pass=true
+		pass=1
 	fi
 done
 

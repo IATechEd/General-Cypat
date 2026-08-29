@@ -12,8 +12,8 @@
 	systemd-analyze verify cnf/rsc-caps/slice-individual.slice 2>&1 | grep invalid ||
 	systemd-analyze verify cnf/rsc-caps/slice-shared.slice 2>&1 | grep invalid
 do
-	if [[ -z "${ran}" ]]; then
-		ran=true
+	if ((! ran)); then
+		ran=1
 	else
 		log w 'SystemD found issue(s) with your configuration.'
 		log i $'After you resume, you\'ll be made to revise your configurations again.'
