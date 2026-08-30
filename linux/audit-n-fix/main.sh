@@ -68,26 +68,18 @@ done < /etc/os-release
 log i 'Running environment checks...'
 #
 # 1. Is this running in Bash & NOT sourced?
-if [[ -z ${BASH_SOURCE[0]} ]]; then
-	errors+=('Script must be ran by Bash intepreter & must NOT be sourced.')
-#
 # 2. Does this script have root permissions?
-elif [[ ${EUID} -ne 0 ]]; then
-	errors+=("Must run as root. Try (sudo bash ${0}).")
-#
 # 3. Is the active init. system SystemD?
-elif [[ "$(< /proc/1/comm)" != systemd ]]; then
-	errors+=('System is not using SystemD which is the only system daemon supported by this script.')
-#
 # 4. Is the output a terminal?
-elif [[ ! -t 0 ]]; then
-	errors+=('All scripts here require an interactive terminal.')
-fi
+[[ ${BASH_SOURCE[0]} == "${0}" ]] || errors+=('Script must be ran by Bash intepreter & must NOT be sourced.')
+[[ ${EUID} -eq 0 ]] || errors+=("Must run as root. Try (sudo bash ${0}).")
+[[ "$(< /proc/1/comm)" == systemd ]] || errors+=('System is not using SystemD which is the only system daemon supported by this script.')
+[[ -t 0 ]] || errors+=('All scripts here require an interactive terminal.')
 #
-# If the exit variable is set, exit.
+# If any of the above, alert.
 if [[ ${#errors[@]} -ge 1 ]]; then
-	for error in "${errors[@]}"; do log e "${error}"; done
-	log w 'One or more startup checks failed.'
+	log e "${error[@]}"
+	log e "Failed ${#errors[@]} startup checks."
 	confirm 'Continue' || exit 69
 else
 	log i 'Passed startup checks.'
