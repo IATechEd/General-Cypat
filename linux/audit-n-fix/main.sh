@@ -92,33 +92,19 @@ fi
 #
 # Discovery & Execution
 #
-# Locate all scripts and fetch their descriptions.
-declare -A options
-while read -r script; do
-	options["$(basename "${script}"): $(grep '^### ' "${script}" | sed 's/### //')"]="${script}"
-done < <(find scripts -name '*.sh')
+# Enumerate all scripts, select 1.
+mapfile -td '' scripts < <(find scripts -name '*.sh' -print0 | sort -z)
+script="$(checklist -t 'Choose a script to run' "${scripts[@]}")"
 #
-# List them off--select 1.
-script="${options["$(checklist -t 'Choose a script to run' "${!options[@]}")"]}"
-if [[ -x ${script} ]]; then
-	# Find a valid file name for the log file
-	# Log to master a log file
-	session_id=1
-	while compgen -G "*-${session_id}.log" > /dev/null; do ((session_id++)); done
-	main_log="logs/$(basename "${script}" | sed 's/\.sh//g')-${session_id}.log"
-	mkdir -p "$(dirname -- "${main_log}")" && : >> "${main_log}"
-	exec &> >(tee -a "${main_log}")
-	#
-	# Execute the script
-	. "${script}"
-else
-	log e <<- EOF
-		A fatal error occured:
-		    Attempted executable path - ${script}
-		    Path $([[ -f ${script} ]] || printf 'does not') exist or is a directory.
-		    Path is $([[ -x ${script} ]] || printf 'not') executable.
-	EOF
-fi
+# Find a valid file name for the log file
+session_id=1
+while compgen -G "*-${session_id}.log" > /dev/null; do ((session_id++)); done
+main_log="logs/$(basename "${script}" | sed 's/\.sh//g')-${session_id}.log"
+mkdir -p "$(dirname -- "${main_log}")" && : >> "${main_log}"
+#
+# Start logging and execute the selected script.
+exec &> >(tee -a "${main_log}")
+. "${script}"
 
 
 
