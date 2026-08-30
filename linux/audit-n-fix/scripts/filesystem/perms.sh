@@ -76,7 +76,6 @@ mapfile -td '' paths < <(find /etc/sudoers.d /etc/sudoers -type f -print0)
 for path in "${paths[@]}"; do
 	perm_fix -m 600 -o 0 -g 0 "${path}"
 done
-
 mapfile -td '' paths < <(find /etc/sudoers.d /etc/sudoers -type d -print0)
 for path in "${paths[@]}"; do
 	perm_fix -m 700 -o 0 -g 0 "${path}"
@@ -104,7 +103,6 @@ mapfile -td '' paths < <(find /etc/systemd/system -type f -print0)
 for path in "${paths[@]}"; do
 	perm_fix -m 640 -o 0 -g 0 "${path}"
 done
-
 mapfile -td '' paths < <(find /etc/systemd/system -type d -print0)
 for path in "${paths[@]}"; do
 	perm_fix -m 750 -o 0 -g 0 "${path}"
@@ -115,7 +113,6 @@ mapfile -td '' paths < <(find /etc/cron.* /etc/crontab /etc/at.allow -type f -pr
 for path in "${paths[@]}"; do
 	perm_fix -m 640 -o 0 -g 0 "${path}"
 done
-
 mapfile -td '' paths < <(find /etc/cron.* /etc/crontab /etc/at.allow -type d -print0)
 for path in "${paths[@]}"; do
 	perm_fix -m 750 -o 0 -g 0 "${path}"
@@ -190,9 +187,7 @@ for path in "${paths[@]}"; do
 	perm_fix -m 755 -o 0 -g 0 "${path}"
 done
 #
-# Secure local home directories
-# (including root's home @ /root)
-# Iterate over all interactive users' home directories
+# Secure local home directories (including root's home @ /root)
 (for user in "${int_users[@]}"; do
 	home="$(grep "^${user}:" /etc/passwd | head -n1 | cut -d: -f6)"
 
@@ -223,7 +218,6 @@ if [[ "${os_info[ID]}" == debian || "${os_info[ID]}" == ubuntu ]]; then
 			perm_fix -m 644 -o 0 -g 0 "${path}"
 		done
 	fi
-
 	if [[ -d /usr/share/keyrings ]]; then
 		mapfile -td '' paths < <(find /usr/share/keyrings -type f -print0)
 		for path in "${paths[@]}"; do
