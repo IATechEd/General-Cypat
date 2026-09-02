@@ -5,6 +5,62 @@
 
 
 #
+# Script-specific Function(s)
+#
+# Helper function to select an action to rectify an issue with no preset fix.
+fixes=(
+	'Change ownership'
+	'Change permissions'
+	'Rename node'
+	'' '' ''
+	'Delete node'
+)
+select_fix() {
+	# Prompt for action
+	local preprompt_msg
+	preprompt_msg+="\"${1}\" is owned by $(stat -c '%U:%G/%u:%g' "${1}") with permissions $(stat -c '%a' "${1}")" selection selections x y user group basename
+	#
+	# Act on selections
+	mapfile -t selections < <(checklist -t 'Select a method of remediation.' checklist "${fixes[@]}")
+	for selection in "${selections[@]}"; do
+		# Prompt for new ownership
+		# Validate given user and group
+		# Change the ownership
+		case "${selection}" in
+			'Change ownership')
+				until [[ "${user}" =~ ^[0-9]+$ ]] || getent passwd -- "${user}" &>/dev/null && [[ -n "${user}" ]]; do
+					[[ -n "${x}" ]] && log w 'Invalid username/UID provided.' || x=true
+					read -rp 'Enter the new user owner: ' user
+				done
+				until [[ "${group}" =~ ^[0-9]+$ ]] || getent group -- "${group}" &>/dev/null && [[ -n "${group}" ]]; do
+					[[ -n "${y}" ]] && log w 'Invalid group/GID provided.' || y=true
+					read -rp 'Enter the new group owner: ' group
+				done
+				chown -hc -- "${user}:${group}" "${1}"
+			;;
+			'Change permissions')
+				until [[ "${perm}" =~ ^[1234567]{3,4}$ ]]; do
+					read -rp 'Enter the octal permission: ' perm
+				done
+				chmod -c -- "${perm}" "${1}"
+			;;
+			'Rename node')
+				read -rp 'Enter the new name for the node' basename
+				mv -- "${1}" "$(dirname -- "${1}")""${basename}"
+			;;
+			'Delete node')
+				rm -rfv -- "${1}"
+			;;
+		esac
+	done
+}
+export -f select_fix
+
+
+
+
+
+#
 # Invalidities
 #
 # Map out files /w broken ownership.
@@ -35,15 +91,16 @@ perm_fix -m 1777 -o 0 -g 0 /tmp /var/tmp /dev/shm
 
 
 #
-# Ambiguous Path Audit
+# Ambiguous Paths
 #
 # Prompt for manual review for paths in /etc/ which aren't owned by a system user.
 mapfile -td '' paths < <(find /etc -xephem '(' ! -group 0 -o ! -user 0 ')' -print0)
 for path in "${paths[@]}"; do
 	# If the owners are system users/groups, it's probably fine.
-	if [[ "$(stat -c %g "${path}")" -ge 1000 || "$(stat -c %u "${path}")" -ge 1000 ]]
-	then select_fix "${path}"
-	else log i "${path} isn't owned by 0:0 but marked as likely safe as the owners are system users."
+	if [[ "$(stat -c %g "${path}")" -ge 1000 || "$(stat -c %u "${path}")" -ge 1000 ]]; then
+		select_fix "${path}"
+	else
+		log i "${path} isn't owned by 0:0 but marked as likely safe as the owners are system users."
 	fi
 done
 #
@@ -58,7 +115,7 @@ done
 
 
 #
-# Identity & Authorization Files
+# Identity & Authorization
 #
 # Handle /etc/passwd & /etc/group
 perm_fix -m 644 -o 0 -g 0 /etc/passwd /etc/group

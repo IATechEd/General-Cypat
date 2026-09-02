@@ -17,13 +17,17 @@ for function in "../lib/"*; do
 	. "${function}"
 done
 #
+# Set editor
 # Secure UMASK
-umask 077
-#
 # Include hidden directories when globbing
 # Trying to avoid errors when globbing results in nothing, & set case insensitivity for responses.
 # Unset aliases & disable alias expansion
 # Make a pipeline's exit code the exit code of the last failed command of the pipelines
+until [[ -x "${EDITOR}" ]]; do
+	log w 'Invalid or no text editor selected; try nano or vi?'
+	read -rp 'Type a text editor and hit [ENTER] to confirm: ' EDITOR
+done
+umask 077
 shopt -s dotglob nullglob nocasematch
 unalias -a
 set -o pipefail
@@ -78,7 +82,7 @@ log i 'Running environment checks...'
 #
 # If any of the above, alert.
 if [[ ${#errors[@]} -ge 1 ]]; then
-	log e "${error[@]}"
+	log e "${errors[@]}"
 	log e "Failed ${#errors[@]} startup checks."
 	confirm 'Continue' || exit 69
 else
@@ -114,7 +118,7 @@ exec &> >(tee -a "${main_log}")
 # Exit
 #
 # Fetch log files, clear the screen, & print the summary.
-mapfile -t log_files < <(timeout 5 find ./logs -maxdepth 1 -type f -name "*${session_id}.log")
+mapfile -t log_files < <(timeout 5 find logs -maxdepth 1 -type f -name "*${session_id}.log")
 clear
 cat <<- EOF
 	  ---{=========}###[@]###{===========}---

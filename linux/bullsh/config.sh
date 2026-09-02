@@ -26,9 +26,7 @@ declare -r hashes=(
 #
 # General BullSH configurations
 declare -Ar config=(
-	# Configure where to log; set log_file to /dev/null to disable to-file logs.
-	# JournalCTL logging is required right now.
-	[log_file]=/var/tmp/shell.log
+	# JournalCTL log tag
 	[log_tag]=bullsh
 	#
 	# Limitations

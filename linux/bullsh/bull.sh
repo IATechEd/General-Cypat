@@ -36,7 +36,7 @@ log() {
 		return 1
 		;;
 	esac
-	tee -a "${config[log_file]}" <<<"${msg}" | systemd-cat -t "${config[log_tag]}"
+	systemd-cat -t "${config[log_tag]}" <<< "${msg}"
 }
 #
 # Function to pass into the real shell
@@ -139,12 +139,6 @@ declare -rf log handover hash passwd_check
 
 #
 # The Honey
-#
-# Check for non-interactive commands
-if [[ -n ${SSH_ORIGINAL_COMMAND} ]]; then
-	log fail "${SSH_ORIGINAL_COMMAND} -- via non-interactive SSH execution"
-	exit 10
-fi
 #
 # Fake terminal loop
 while true; do

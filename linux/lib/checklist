@@ -12,7 +12,7 @@ checklist() {
 	while true; do
 		case "${1}" in
 			-m|--multi)
-				local multi=true
+				local multi=1
 				shift
 			;;
 			-t|--title)
@@ -45,11 +45,11 @@ checklist() {
 	else
 		printf '%s\n' 'Enter a single selection' '(i.e. "5")' >&"${ui}"
 	fi
-	read -erp 'Type your selection(s) then press [ENTER] to submit: ' -a selections >&"${ui}"
+	read -erp 'Type, then press [ENTER] to submit: ' -a selections >&"${ui}"
 	#
 	# Do nothing with empty responses and validate user choices then return the choices.
-	[[ -z "${selections[*]}" ]] && return 0
-	[[ -z "${multi}" && "${#selections[@]}" -gt 1 ]] && return 1
+	[[ "${#selections[@]}" == 0 ]] && return 0
+	((!multi)) && [[ "${#selections[@]}" -gt 1 ]] && return 1
 	for selection in "${selections[@]}"; do
 		[[
 			"${selection}" =~ ^[0-9]+$ &&
