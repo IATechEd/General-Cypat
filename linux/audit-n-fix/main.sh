@@ -96,18 +96,9 @@ fi
 #
 # Discovery & Execution
 #
-# Enumerate all scripts, select 1.
+# Enumerate all scripts, select 1 for execution.
 mapfile -td '' scripts < <(find scripts -name '*.sh' -print0 | sort -z)
 script="$(checklist -t 'Choose a script to run' "${scripts[@]}")"
-#
-# Find a valid file name for the log file
-session_id=1
-while compgen -G "*-${session_id}.log" > /dev/null; do ((session_id++)); done
-main_log="logs/$(basename "${script}" | sed 's/\.sh//g')-${session_id}.log"
-mkdir -p "$(dirname -- "${main_log}")" && : >> "${main_log}"
-#
-# Start logging and execute the selected script.
-exec &> >(tee -a "${main_log}")
 . "${script}"
 
 
@@ -118,7 +109,6 @@ exec &> >(tee -a "${main_log}")
 # Exit
 #
 # Fetch log files, clear the screen, & print the summary.
-mapfile -t log_files < <(timeout 5 find logs -maxdepth 1 -type f -name "*${session_id}.log")
 clear
 cat <<- EOF
 	  ---{=========}###[@]###{===========}---
@@ -132,12 +122,5 @@ cat <<- EOF
 	        good password hygiene and
 	         a good password manager.
 
-	-----<============>{x}<============>-----
 EOF
-if [[ ${#log_files[@]} -ge 1 ]]; then
-	printf 'Here are the log files from this session:\n'
-	printf '%s\n' "${log_files[@]}"
-else
-	log w "That's strange, no log files were detected."
-fi
 exit 0
