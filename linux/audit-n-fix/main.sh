@@ -9,10 +9,10 @@
 #
 # CD into the script's parent directory;
 # Source global functions and variables.
-cd "$(dirname "${0}")" || exit 69
+cd "$(dirname "${0}")" || exit 1
 #
 # Source library commands
-[[ -d "../lib/" ]] || exit 69
+[[ -d "../lib/" ]] || exit 1
 for function in "../lib/"*; do
 	. "${function}"
 done
@@ -41,7 +41,7 @@ set -o pipefail
 #
 # Load the PATH variable into an array, then all executables in the PATH into an array
 mapfile -td ':' paths < <(printf '%s' "${PATH}")
-mapfile -td '' binaries < <(find "${paths[@]}" -maxdepth 1 -type f -executable -print0)
+mapfile -td '' binaries < <(find -- "${paths[@]}" -maxdepth 1 -type f -executable -print0)
 #
 # Load all interactive, non-interactvie, and all users into their respective arrays
 mapfile -t int_users < <(
@@ -84,10 +84,9 @@ log i 'Running environment checks...'
 if [[ ${#errors[@]} -ge 1 ]]; then
 	log e "${errors[@]}"
 	log e "Failed ${#errors[@]} startup checks."
-	confirm 'Continue' || exit 69
-else
-	log i 'Passed startup checks.'
+	confirm 'Continue' || exit 2
 fi
+log i 'Passed startup checks.'
 
 
 
@@ -98,7 +97,7 @@ fi
 #
 # Enumerate all scripts, select 1 for execution.
 mapfile -td '' scripts < <(find scripts -name '*.sh' -print0 | sort -z)
-script="$(checklist -t 'Choose a script to run' "${scripts[@]}")"
+script="$(cl-new -t 'Choose a script to run' "${scripts[@]}")"
 . "${script}"
 
 
@@ -108,8 +107,7 @@ script="$(checklist -t 'Choose a script to run' "${scripts[@]}")"
 #
 # Exit
 #
-# Fetch log files, clear the screen, & print the summary.
-clear
+clear -x
 cat <<- EOF
 	  ---{=========}###[@]###{===========}---
 	        WINDOWS AT LOSS AT THE

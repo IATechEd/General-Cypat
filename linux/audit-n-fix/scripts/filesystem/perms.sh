@@ -17,11 +17,11 @@ fixes=(
 )
 select_fix() {
 	# Prompt for action
-	local preprompt_msg selection selections x y user group basename
-	preprompt_msg+="\"${1}\" is owned by $(stat -c '%U:%G/%u:%g' "${1}") with permissions $(stat -c '%a' "${1}")"
+	local PS3 selection selections x y user group basename
+	PS3+="\"${1}\" is owned by $(stat -c '%U:%G/%u:%g' "${1}") with permissions $(stat -c '%a' "${1}")"
 	#
 	# Act on selections
-	mapfile -t selections < <(checklist -t 'Select a method of remediation.' checklist "${fixes[@]}")
+	mapfile -t selections < <(cl-new -t 'Select a method of remediation.' checklist "${fixes[@]}")
 	for selection in "${selections[@]}"; do
 		# Prompt for new ownership
 		# Validate given user and group
@@ -63,7 +63,7 @@ export -f select_fix
 #
 # Invalidities
 #
-# Map out files /w broken ownership.
+# Map out files w/ broken ownership.
 mapfile -td '' paths < <(find / -xephem '(' -nouser -o -nogroup ')' -print0)
 for path in "${paths[@]}"; do (
 	# Verbosity: note invalidities, their type, and the UID/GID.
@@ -73,17 +73,17 @@ for path in "${paths[@]}"; do (
 		invalid_type+=GID
 	}
 	log i "${path} has an invalid owner ${invalid_type}; changed ownership to 0:0."
-	chown -h 0:0 "${path}"
+	chown -h 0:0 -- "${path}"
 ) done
 #
 # Remove invalid symlinks
 mapfile -td '' paths < <(find / -xephem -xtype l -print0)
 for path in "${paths[@]}"; do
 	log i "${path} is a broken symlink; removing..."
-	unlink "${path}"
+	unlink -- "${path}"
 done
 #
-# Ensure FHS temp directories are world-writable /w sticky-bit.
+# Ensure FHS temp directories are world-writable w/ sticky-bit.
 perm_fix -m 1777 -o 0 -g 0 /tmp /var/tmp /dev/shm
 
 
@@ -220,7 +220,7 @@ done
 			perm_fix -m 0600 -o 0 -g 0 "${path}"
 		done
 	fi
-	chmod -c 0750 "${auditd_log_dir}"
+	chmod -c 0750 -- "${auditd_log_dir}"
 )
 
 #
