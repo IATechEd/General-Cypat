@@ -8,7 +8,8 @@
 # Active Module Audit
 #
 # Fetch loaded kernel modules'...
-while IFS= read -r mod; do
+mapfile -td '' mods < <(grep -Eo '^[^ ]+' /proc/modules | sort)
+for mod in "${mods[@]}"; do
 	# Descriptions
 	desc="$(modinfo -d "${mod}" | tr -d '\n')"
 	[[ -z "${desc}" ]] && desc='No description.'
@@ -19,20 +20,18 @@ while IFS= read -r mod; do
 	#
 	# Combine.
 	readable+=("${mod}: ${desc} - Depends on ${deps}")
-done < <(grep -Eo '^[^ ]+' /proc/modules | sort)
+done
 #
-# Prompt for ones to disable.
-mapfile -td '' mods_disable < <(
-	cl-new -mt 'These are active kernel modules; select those to unload and disable.' "${readable[@]}" |
+# Unload & disable selected modules.
+mapfile -td '' selections < <(
+	PS2='These are active kernel modules; select ones to disable.' cl-new -mo "${readable[@]}" |
 		cut -d: -f1
 )
-#
-# Unload 'em.
-modprobe -r "${mods_disable[@]}"
-#
-# Disable 'em.
+if ! ((${#selections[@]})); then
+	log i 'No modules selected for disabling; ending script...'
+	exit 0
+fi
+modprobe -r "${selections[@]}"
 perm_fix -m 644 -o 0 -g 0 /etc/modprobe.d/hardening.conf
-for mod in "${mods_disable[@]}"; do
-	echo "install ${mod} /bin/false" >>/etc/modprobe.d/hardening.conf
-done
+printf 'install %s /bin/false' "${selections[@]}" >> /etc/modprobe.d/hardening.conf
 log i 'You can find blocked kernel modules @ "/etc/modprobe.d/hardening.conf"'
