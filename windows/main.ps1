@@ -1,0 +1,154 @@
+#Requires -Version 5.1
+[CmdletBinding(SupportsShouldProcess)]
+param(
+	# Comma-separated menu numbers or script names (e.g. 'LocalPolicy,Services'), or 'all'.
+	[string]$Category,
+	# No prompts: every Confirm-Action answers No. For headless/VM test runs.
+	[switch]$Unattended
+)
+
+$ErrorActionPreference = 'Stop'
+Set-Location -Path $PSScriptRoot
+
+foreach ($module in Get-ChildItem -Path (Join-Path $PSScriptRoot 'lib') -Filter '*.psm1') {
+	# -Global: category scripts are invoked with "&" below, which gives them a
+	# fresh scope that only sees module functions if those modules were
+	# imported globally. Category scripts assume Write-Log/Confirm-Action/
+	# Set-RegistryValue/Backup-CategoryState are already available - they
+	# must be run through this orchestrator, not standalone.
+	Import-Module $module.FullName -Force -Global
+}
+
+$timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$runDir = Join-Path $PSScriptRoot "state\$timestamp"
+# -WhatIf:$false - the run's own log/report folder is written even in a preview.
+New-Item -ItemType Directory -Path $runDir -Force -WhatIf:$false | Out-Null
+Set-LogFile -Path (Join-Path $runDir 'execution.log')
+Set-StateRoot -Path $runDir
+Set-Unattended -Enabled $Unattended.IsPresent
+Set-DryRun -Enabled ([bool]$WhatIfPreference)
+
+#
+# Scenario config - fill in cnf\scenario.psd1 from the README before running.
+# $Scenario is a plain variable (not module state), so it's readable by
+# category scripts invoked with "&" below via normal scope inheritance.
+#
+$scenarioPath = Join-Path $PSScriptRoot 'cnf\scenario.psd1'
+$Scenario = @{ CriticalServices = @(); RdpRequired = $false; RdpAllowedUsers = @() }
+if (Test-Path $scenarioPath) {
+	try {
+		$loaded = Import-PowerShellDataFile -Path $scenarioPath
+		foreach ($key in $loaded.Keys) { $Scenario[$key] = $loaded[$key] }
+	} catch {
+		Write-Log -Level Warn "Could not read cnf\scenario.psd1 ($($_.Exception.Message)); using empty defaults."
+	}
+} else {
+	Write-Log -Level Warn 'cnf\scenario.psd1 not found - running with no critical-services protection. Copy it in and fill it out from the scenario README first if this is a real image.'
+}
+# Critical services listed in the README are merged in automatically -
+# protecting a service is always the safe direction. CSSClient is the
+# CyberPatriot scoring client, which READMEs say never to stop or disable.
+$readmeText = Get-ScenarioReadmeText -NoOpen
+$fromReadme = @()
+if ($readmeText) {
+	foreach ($entry in (ConvertFrom-ReadmeText -Text $readmeText).CriticalServices) {
+		$svc = Get-Service -Name $entry -ErrorAction SilentlyContinue
+		if (-not $svc) { $svc = Get-Service -DisplayName $entry -ErrorAction SilentlyContinue }
+		if ($svc) { $fromReadme += @($svc | ForEach-Object Name) }
+		else { Write-Log -Level Warn "README critical service '$entry' doesn't match any installed service name - protect it by hand in cnf\scenario.psd1." }
+	}
+}
+$Scenario.CriticalServices = @(@($Scenario.CriticalServices) + $fromReadme + 'CSSClient' | Where-Object { $_ } | Select-Object -Unique)
+if ($fromReadme) { Write-Log -Level Info "Critical services from README: $($fromReadme -join ', ')" }
+Write-Log -Level Info ("Scenario: {0} critical service(s), RDP required = {1}" -f `
+	@($Scenario.CriticalServices).Count, $Scenario.RdpRequired)
+
+#
+# Precondition checks
+#
+$errors = @()
+if (-not (Test-IsAdministrator)) { $errors += 'Must run PowerShell as Administrator.' }
+if ($PSVersionTable.PSVersion -lt [version]'5.1') { $errors += 'Requires PowerShell 5.1 or newer.' }
+
+if ($errors.Count -ge 1) {
+	Write-Log -Level Error ($errors + "Failed $($errors.Count) startup checks.")
+	if (-not (Confirm-Action 'Proceed anyway')) { exit 3 }
+} else {
+	Write-Log -Level Info 'Passed environment checks.'
+}
+
+#
+# Category discovery & selection
+#
+$categoryScripts = Get-ChildItem -Path (Join-Path $PSScriptRoot 'scripts') -Filter '*.ps1' -Recurse | Sort-Object Name
+
+if ($categoryScripts.Count -eq 0) {
+	Write-Log -Level Error 'No category scripts found under scripts\.'
+	exit 4
+}
+
+Write-Host "`nAvailable hardening categories:`n"
+for ($i = 0; $i -lt $categoryScripts.Count; $i++) {
+	Write-Host ('  [{0}] {1}' -f ($i + 1), $categoryScripts[$i].BaseName)
+}
+
+if ($Unattended -and -not $Category) {
+	Write-Log -Level Error '-Unattended needs -Category (numbers, names, or all) - there is nobody to answer the menu.'
+	exit 5
+}
+$selection = if ($Category) { $Category } else { Read-Host "`nEnter numbers to run (comma-separated), or 'all'" }
+
+$selected = if ($selection -eq 'all') {
+	$categoryScripts
+} else {
+	$indices = $selection -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } | ForEach-Object {
+		$token = $_
+		if ($token -match '^\d+$') { [int]$token - 1 }
+		else { for ($i = 0; $i -lt $categoryScripts.Count; $i++) { if ($categoryScripts[$i].BaseName -eq $token) { $i } } }
+	} | Where-Object { $_ -ge 0 -and $_ -lt $categoryScripts.Count } | Select-Object -Unique
+	if (@($indices).Count -eq 0) { @() } else { $categoryScripts | Select-Object -Index $indices }
+}
+
+if (@($selected).Count -eq 0) {
+	Write-Log -Level Error "No valid categories selected from input '$selection'."
+	exit 5
+}
+
+#
+# Execution
+#
+$results = @()
+foreach ($script in $selected) {
+	Write-Log -Level Info "Running $($script.BaseName)..."
+	try {
+		if ($WhatIfPreference) { & $script.FullName -WhatIf } else { & $script.FullName }
+		$results += [pscustomobject]@{ Category = $script.BaseName; Status = 'OK' }
+		Write-Log -Level Info "$($script.BaseName) completed."
+	} catch {
+		Write-Log -Level Error "$($script.BaseName) failed: $($_.Exception.Message)"
+		$results += [pscustomobject]@{ Category = $script.BaseName; Status = "FAILED: $($_.Exception.Message)" }
+	}
+}
+
+#
+# Summary
+#
+Write-Host "`n=== Summary ===" -ForegroundColor Magenta
+$results | Format-Table -AutoSize
+#
+# Review report: users/groups vs README, forensic questions, clues, app
+# settings and audit findings in one page. Read-only, so it runs in every
+# mode (including -WhatIf); failures here never fail the run.
+#
+try {
+	$findingsFile = Join-Path $runDir 'SystemAudit\findings.txt'
+	$findings = if (Test-Path $findingsFile) { @(Get-Content $findingsFile) } else { @() }
+	$report = New-ReviewReport -OutDir $runDir -Findings $findings
+	$desktopCopy = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Hardening Review.html'
+	Copy-Item -Path $report -Destination $desktopCopy -Force -WhatIf:$false -ErrorAction SilentlyContinue
+	Write-Log -Level Info "Review report: $report (copy on your Desktop: 'Hardening Review.html')"
+} catch {
+	Write-Log -Level Warn "Could not build the review report: $($_.Exception.Message)"
+}
+Write-Log -Level Info "Run artifacts saved under $runDir"
+if (@($results | Where-Object { $_.Status -ne 'OK' }).Count -gt 0) { exit 1 }

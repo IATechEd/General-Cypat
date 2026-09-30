@@ -502,4 +502,67 @@ Set to `Disabled`:
 - Turn off heap termination on corruption: `Disabled`
 - Turn off shell protocol protected mode: `Disabled`
 
-**Notice:** _Not all settings were included._ 
+**Notice:** _Not all settings were included._
+
+---
+
+## Lessons from practice-image answer keys
+
+Collected from the Windows 10/11 and Server 2019/2022 walkthroughs and
+answer keys on https://titanturtles.org/practiceimages (Cincinnati Zoo,
+Aperture Science, Santa's Workshop, My Little Pony, Princeton-Plainsboro,
+King Arthur's Castle, Mushroom Kingdom, Sunrise Foundation, Baldi's Basics,
+Dead by Daylight, ETHS Policy Violations). Most of these are automated or
+reported by the scripts in this folder; this is the manual view.
+
+**How items are scored (Aeacus configs)**
+- Policies are scored by *state*, not absence: "Turn off real-time
+  protection: **Disabled**" means the value is set to 0. Deleting it
+  ("Not configured") scores nothing.
+- Legacy audit categories ("Audit Logon Events", "Audit Privilege Use") only
+  read Success/Failure when *every* subcategory is on:
+  `auditpol /set /category:* /success:enable /failure:enable`.
+- Check the **local Group Policy** file too (`gpedit.msc`, or
+  `C:\Windows\System32\GroupPolicy\Machine\Registry.pol`): images plant
+  values there, and a registry-only fix is reverted on the next
+  `gpupdate`/reboot.
+- On domain controllers, set account policy and user rights in `gpmc.msc`
+  (Default Domain / Default Domain Controllers Policy). Local secpol is
+  overridden.
+
+**Frequently scored items**
+- Services planted as *Disabled*: Windows Update (set **Automatic**),
+  EventLog, Dhcp, Server (LanmanServer), Windows Firewall, Defender.
+- Exploit protection → System settings → **DEP on** (separate from `bcdedit nx`).
+- User rights with a *named user* in them (Act as part of the OS, Log on as
+  a service, Replace a process level token → Everyone): remove the user.
+- Defender: planted exclusions, ASR exclusions, passive mode
+  (`ForceDefenderPassiveMode`), severe threat action set to Allow, hidden
+  Windows Security pages (UILockdown).
+- Backdoors: scheduled tasks or Run keys launching a `.bat`/`.vbs`/`.ps1`
+  from AppData. Delete the task *and* the payload folder (e.g. `.jar` +
+  bundled JRE), and kill the running process first.
+- Accessibility backdoors (sethc/utilman IFEO debugger, or swapped binaries → `sfc /scannow`).
+- Unquoted service paths; services hidden via SDDL; malicious AMSI/SIP
+  providers; `ServerLevelPluginDll` on DNS servers; WER `Hangs\Debugger`.
+- Remove PowerShell 2.0, SMBv1, the Telnet client; enable Windows RE.
+- Application settings: FileZilla minimum TLS 1.3, `sshd_config`
+  (PermitEmptyPasswords no, PasswordAuthentication/rules per README),
+  Firefox prefs.
+- Accounts: README roster (unauthorized users, wrong admins, missing
+  users, disabled authorized users), **change weak passwords** of every
+  other user, "password never expires" cleared, custom groups (e.g. a user
+  "trapped" in a group the README mentions).
+
+**Forensic-question techniques that recur**
+- Account renames: Security log event **4781** (old → new name). Start the
+  EventLog service first if it's planted as disabled.
+- Hidden text: user descriptions, service descriptions (plain text on a
+  Windows service), deep folder trees (count with `robocopy <dir> NUL /L /S /B`
+  to get past deny ACLs).
+- Encodings: base64, rail fence (hint: "N fences"), XOR with a known
+  plaintext fragment, binary/QR, polyglot files (rename `.pdf` → `.zip`).
+- Tools: Everything (voidtools), Autoruns, Process Explorer/Procmon,
+  `Get-SmbShare`, `Get-Acl`/SDDL, MSI install events (`MsiInstaller` in the
+  Application log).
+
