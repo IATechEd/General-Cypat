@@ -1,52 +1,56 @@
 #!/usr/bin/env bash
 reconfig() {
 	# Parse arguments
+	local OPTIND=1 delimiter=' ' exception='abort' create_nonexistent=0 duplicate=0
 	while getopts 'd:x:p' arg; do
 		case "${arg}" in
-		d) local delimiter="${OPTARG}" ;;
-		x) local exception="${OPTARG}" ;;
-		p) local create_nonexistent=true ;;
+		d)
+			delimiter="${OPTARG}"
+			;;
+		x)
+			exception="${OPTARG}"
+			;;
+		p)
+			create_nonexistent=1
+			;;
 		*)
-			log e "Invalid argument."
+			log e "perm_fix: invalid short-form option: ${arg@Q}"
 			return 1
 			;;
 		esac
 	done
-	delimiter="${delimiter:-' '}"
-	exception="${exception:-'abort'}"
-	create_nonexistent="${create_nonexistent:-'false'}"
 	shift "$((OPTIND - 1))"
 	#
 	# Create non-existent path if specified.
-	if [[ -f "${3}" || "${create_nonexistent}" == true ]]; then
-		mkdir -p "$(dirname "${3}")" && : >>"${3}"
+	[[ -f "${3}" ]] || if ((create_nonexistent)); then
+		mkdir -p "$(dirname "${3}")" && true >> "${3}"
+	elif [[ -d "${3}" ]]; then
+		log e "reconfig: cannot write to a directory: ${3@Q}"
 	else
-		log e "The provided path \"${3}\" doesn't exist!"
+		log e "reconfig: ${3@Q} doesn't exist."
 		return 3
 	fi
 	#
-	# Detect duplicates
-	local duplicate=false
-	grep -qE "^[^#].*${1}${delimiter}.*$" <"${3}" && duplicate=true
-	#
 	# Handle duplicate entries accordingly
-	[[ "${duplicate}" == true ]] && case "${exception}" in
+	grep -qE "^[^#].*${1}${delimiter}.*$" "${3}" && duplicate=1
+	((duplicate)) && case "${exception}" in
 	replace)
 		sed -i "s/^[^#]*${1}.*$/${1}${delimiter}${2}/" "${3}"
-		echo "${1}${delimiter}${2}"
-		[[ "${create_nonexistent}" == true ]] && mkdir -p "$(dirname "${3}")" && : >>"${3}"
+		return
 		;;
 	append)
-		echo "${1}${delimiter}${2}" >>"${3}"
+		echo "${1}${delimiter}${2}" >> "${3}"
+		return
 		;;
 	abort)
-		log e "The key \"${1}\" was already defined in \"${3}\". The operation was aborted and \"${1}\" was not set to \"${2}\"."
+		log e "perm_fix: operation aborted: ${1@Q} was already defined in ${3@Q}."
 		return 2
 		;;
 	*)
-		log e "The value \"${exception}\" for the -x opt is invalid. The valid values are:"$'\n\t"replace", "append", or "abort".'
+		log e "${exception} is not a valid value for -x. Valid values are:"$'\n\t"replace", "append", or "abort".'
 		return 1
 		;;
 	esac
+	echo "${1}${delimiter}${2}" >> "${3}"
 }
 export -f reconfig

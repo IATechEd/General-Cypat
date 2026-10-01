@@ -59,8 +59,8 @@ until ((pass)); do
 		# Validate domain, type (soft, hard, or -), item, and integer (plus -1 or 'unlimited')
 		if ! {
 			[[ "${domain}" =~ ^@[0-9]+(:[0-9]+)?$ || "${domain}" =~ ^[0-9]+(:[0-9]+)?$ || "${domain}" == '*' ]] ||
-			{ [[ "${domain}" =~ ^[@%]([a-zA-Z_.-]{1,32})$ ]] && getent group "${BASH_REMATCH[1]}" &>/dev/null; } ||
-			{ [[ "${domain}" =~ ^([a-zA-Z_.-]{1,32})$ ]] && getent passwd "${BASH_REMATCH[1]}" &>/dev/null; }
+			{ [[ "${domain}" =~ ^[@%]([a-zA-Z_.-]{1,32})$ ]] && getent group "${BASH_REMATCH[1]}" &> /dev/null; } ||
+			{ [[ "${domain}" =~ ^([a-zA-Z_.-]{1,32})$ ]] && getent passwd "${BASH_REMATCH[1]}" &> /dev/null; }
 		} || ! {
 			[[ "${type}" =~ ^(soft|hard|-)$ ]] &&
 			[[ "${value}" =~ ^(-1|[0-9]+|unlimited)$ ]] &&
@@ -73,7 +73,7 @@ until ((pass)); do
 
 	if ((! pass)); then
 		log w 'There was a syntax error in your limits.conf.'
-		read -rp "Press [ENTER] to re-edit, or wait 10 seconds to exit." -t 10 || exit 10
+		read -erp "Press [ENTER] to re-edit, or wait 10 seconds to exit." -t 10 || exit 10
 	fi
 done
 

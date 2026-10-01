@@ -1,62 +1,72 @@
 #!/usr/bin/env bash
 perm_fix() {
-	local errors path before after
-	#
 	# Parse arguments
+	local OPTIND=1 errors=() mode='' owner='' group='' force=0
 	while getopts 'm:o:g:f' arg; do
 		case "${arg}" in
-			m) local mode="${OPTARG}";;
-			o) local owner="${OPTARG}";;
-			g) local group="${OPTARG}";;
-			f) local force=true;;
-			*)
-				log e "Invalid opt."
-				return 1
+		m)
+			mode="${OPTARG}"
+			[[ "${mode}" =~ ^[01234567]{3,4}$ ]] ||
+				errors+=("perm_fix: ${mode@Q} is an invalid octal mode.")
 			;;
+		o)
+			owner="${OPTARG}"
+			[[ "${owner}" =~ ^[0-9]+$ ]] ||
+				getent passwd -- "${owner}" &> /dev/null ||
+				errors+=("perm_fix: ${owner@Q} is an invalid user.")
+			;;
+		g)
+			group="${OPTARG}"
+			[[ "${group}" =~ ^[0-9]+$ ]] ||
+				getent group -- "${group}" &> /dev/null ||
+				errors+=("perm_fix: ${group@Q} is an invalid group.")
+			;;
+		f)
+			force=1
+			;;
+		*)
+			log e "perm_fix: invalid short-form option: ${arg@Q}."
+			return 1
+		;;
 		esac
 	done
-	#
-	# Validate user:group/octal permissions
-	[[ -n "${owner}" && ! "${owner}" =~ ^[0-9]+$ ]] &&
-		getent passwd -- "${owner}" &>/dev/null ||
-		errors+=("${owner} is an invalid user.")
-	[[ -n "${group}" && ! "${group}" =~ ^[0-9]+$ ]] &&
-		getent group -- "${group}" &>/dev/null ||
-		errors+=("${group} is an invalid group.")
-	[[ -n "${mode}" && ! "${mode}" =~ ^[01234567]{3,4} ]] &&
-		errors+=("${mode} is an invalid octal mode.")
-	if [[ "${#errors[@]}" -ge 1 ]]; then
-		log e "${errors[@]}"
-		return 1
-	fi
-	#
-	# Shift by the amount of getopts to get our paths
 	shift "$((OPTIND - 1))"
 	#
 	# Iterate over every path
-	for path in "$@"; do
+	paths=("${@}")
+	for ((i=0; i<${#paths[@]}; i++)); do
 		# Validate path
-		[[ -L "${path}" ]] && log w "\"${path}\" is a symlink to \"$(realpath -- "${path}")\"."
-		[[ -L "${path}" && "${force}" == true ]] && { log e 'Refused to process symlinks without the "-f" opt...'; return 2; }
-		#
-		# Create non-existent files
-		if [[ ! -e "${path}" ]]; then
-			mkdir -- -p "$(dirname -- "${path}")"
-			: >>"${path}"
+		if [[ ! -e ${paths[${i}]} ]]; then
+			log e "perm_fix: cannot access ${paths["${i}"]@Q}: No such file or directory."
+			unset "paths[${i}]"
 		fi
-		#
-		# Save stats for file pre-change
-		before="$(stat -- -c '%a %u/%U:%g/%G' "${path}")"
-		#
-		# Attempt the change
-		chown -- -h "${owner}:${group}" "${path}" || return 3
-		[[ -n "${mode}" ]] && chmod -- "${mode}" "${path}" || return 4
-		#
-		# Check stats for file post-change
-		after="$(stat -- -c '%a %u/%U:%g/%G' "${path}")"
-		#
-		# Log diffs bewteen pre and post stats
-		[[ "${before}" != "${after}" ]] && log w "${path} with \"${before}\" deviated from, and was restored to \"${after}\"."
+		if [[ -L ${paths[${i}]} ]] && ((!force)); then
+			log e 'perm_fix: Refused to process symlink without option -f.'
+			unset "paths[${i}]"
+		fi
+		[[ -L ${paths[${i}]} ]] && log w "perm_fix: \"${paths[${i}]@Q}\" is a symlink to \"$(realpath -- "${paths["${i}"]}")\"."
 	done
+	#
+	# Validate args
+	if ((!${#paths[@]})) || [[ -z ${mode} && -z ${owner} && -z ${group} ]]; then
+		errors+=('perm_fix: Insufficient operand(s)')
+	fi
+	if ((${#errors[@]})); then
+		log e "${errors[@]}"
+		return 1
+	fi
+	((${#paths[@]})) || return 5
+	#
+	# Apply changes
+	if [[ -n ${owner} && -n ${group} ]]; then
+		printf '%s\0' "${paths[@]}" | xargs -0 -L 250 chown -c -- "${owner}:${group}" || return 3
+	elif [[ -n ${owner} && -z ${group} ]]; then
+		printf '%s\0' "${paths[@]}" | xargs -0 -L 250 chown -c -- "${owner}" || return 3
+	elif [[ -z ${owner} && -n ${group} ]]; then
+		printf '%s\0' "${paths[@]}" | xargs -0 -L 250 chgrp -c -- "${group}" || return 3
+	fi
+	if [[ -n ${mode} ]]; then
+		printf '%s\0' "${paths[@]}" | xargs -0 -L 250 chmod -c -- "${mode}" || return 4
+	fi
 }
 export -f perm_fix
