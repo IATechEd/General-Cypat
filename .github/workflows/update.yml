@@ -1,0 +1,27 @@
+name: sync-scripts
+permissions:
+  contents: write
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - run: |
+          git config user.name "sync-bot"
+          git config user.email "sync-bot@users.noreply.github.com"
+          rm -rf ./linux
+          mkdir linux
+          cd linux
+          git clone https://github.com/JustAundre/linsec .
+          git submodule update --init --recursive
+          rm -rf ./.git* ./lib/.git*
+          cd ..
+          git add linux
+          git diff --cached --quiet || git commit -m "update: bump linux script versions--see https://github.com/JustAundre/linsec for changelog."
+          git push
