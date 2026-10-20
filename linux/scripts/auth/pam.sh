@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+
+
+
+
+
+#
+# PAM Configuration
+#
+mapfile -td '' selections < <(PS2='Select patches to apply.' cl-new -mo 'Enforce password quality' 'Enforce minimum password length' 'Fail locking' 'Reject passwordless logins')
+case "${os_info['ID']} ${os_info['ID_LIKE']}" in
+*fedora*)
+	for selection in "${selections[@]}"; do
+		case "${selection}" in
+		'Enforce password quality')
+			args+=('with-pwquality')
+			install -m 640 -o 0 -g 0 -Dv cnf/auth/pwquality.conf /etc/security/pwquality.conf
+			;;
+		'Fail locking')
+			args+=('with-faillock')
+			;;
+		'Reject passwordless logins')
+			args+=('without-nullok')
+			;;
+		*)
+			log e "Unknown selection ${response@Q}."
+			;;
+		esac
+	done
+	authselect select sssd with-pamaccess with-pwhistory with-mkhomedir with-sudo "${args[@]}" --force
+	authselect apply-changes
+	;;
+*debian*|*ubuntu*)
+	for selection in "${selections[@]}"; do
+		case "${selection}" in
+		'Enforce password quality')
+			install -m 640 -o 0 -g 0 -Dv cnf/auth/pwquality /usr/share/pam-configs/pwquality
+			install -m 640 -o 0 -g 0 -Dv cnf/auth/pwquality.conf /etc/security/pwquality.conf
+			;;
+		'Enforce minimum password length')
+			if ! grep -qE 'pam_unix\.so.+minlen=' /etc/pam.d/common-password; then
+				log w 'A minimum password length is already being enforced.'
+				confirm 'Continue anyway' || continue
+			fi
+			echo 'Enter a minimum password length:'
+			until [[ "${response}" =~ ^[0-9]$ ]]; do
+				read -erp '> ' response
+			done
+			sed -i "/pam_unix\.so/s/\s+minlength=\d+\b/\tminlen=${response}/" /etc/pam.d/common-password
+			sed -i "/pam_unix\.so/s/$/\tminlen=${response}/" /etc/pam.d/common-password
+			;;
+		'Fail locking')
+			install -m 640 -o 0 -g 0 -Dv cnf/auth/faillock /usr/share/pam-configs/faillock
+			install -m 640 -o 0 -g 0 -Dv cnf/auth/faillock_reset /usr/share/pam-configs/faillock_reset
+			install -m 640 -o 0 -g 0 -Dv cnf/auth/faillock_notify /usr/share/pam-configs/faillock_notify
+			log i 'Enabled faillock.'
+			;;
+		'Reject passwordless logins')
+			if ! grep -q 'nullok' /usr/share/pam-configs/unix; then
+				log i 'Logins for passwordless users are already rejected.'
+				continue
+			fi
+			sed -i 's/\s*nullok//g' /usr/share/pam-configs/unix &&
+				log i 'Logins for passwordless users are now rejected.'
+			;;
+		*)
+			log e "Unknown selection ${response@Q}."
+			;;
+		esac
+	done
+	#
+	# Update PAM configurations
+	pam-auth-update --force --package
+	;;
+*freebsd*)
+	# TODO: TESTING NEEDED
+	# Download base image for FreeBSD system
+	trap '[[ -f base.txz ]] && rm -v base.txz' EXIT
+	base_sys_url="https://download.freebsd.org/releases/$(uname -m)/$(freebsd-version | cut -d'-' -f1,2)/base.txz"
+	log i "Fetching base system image from \"${base_sys_url}\"..."
+	fetch -o 'base.txz' -asr "${base_sys_url}" 2>&1 1>&2 | log e || exit 12
+	#
+	# Backup existing /etc/pam.d directory and extract base.
+	mv /etc/pam.d{,~}
+	tar -xf base.txz -C /etc/pam.d/ etc/pam.d
+	#
+	# Audit PAM configuration overrides
+	mapfile -td '' paths < <(find /usr/local/etc/pam.d/ -type f -print0)
+	for path in "${paths[@]}"; do
+		# TODO: Automatically reinstall
+		pkg which -q -- "${path}"
+		if (($? == 1)); then
+			log w "Unidentified PAM configuration override found: ${path@Q}"
+			printf '%s\0' "${path}" >> "${log_dir}/unidentified-pam-overrides.txt"
+		fi
+	done
+	#
+	# Enable password quality checks
+	pkg install -f pam_pwquality
+	install -m 640 -o 0 -g 0 -Dv cnf/auth/pwquality.conf /usr/local/etc/security/pwquality.conf
+	;;
+*)
+	log e 'Operating system not supported.'
+	exit 11
+	;;
+esac
