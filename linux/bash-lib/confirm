@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+confirm() {
+	local REPLY=''
+	until [[ "${REPLY}" =~ ^[YyNn]$ ]]; do
+		printf "${ansii[rev]}${ansii[lime]}Q: %s? [y/n]: ${ansii[reset]}\n" "${1}"
+		read -er REPLY
+		REPLY="${REPLY:0:1}"
+	done
+	[[ "${REPLY}" =~ ^[Yy]$ ]]
+}
+export -f confirm
