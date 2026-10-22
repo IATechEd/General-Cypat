@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 #
 # Versioned git pre-commit hook, installed via hooks/install.sh
-# (git config core.hooksPath hooks). Runs the repository linter scoped to
-# the files staged for this commit.
+# (git config core.hooksPath hooks).
+#
 
 set -u
-exec "$(cd "$(dirname "${0}")" && pwd)/lint.sh" --staged
+cd "$(dirname "${0}")/.." || exit 1
+./hooks/lint.sh --staged --fix
+./hooks/standardize-perms.sh --staged --fix
