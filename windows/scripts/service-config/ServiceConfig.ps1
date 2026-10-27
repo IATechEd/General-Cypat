@@ -1,0 +1,497 @@
+[CmdletBinding(SupportsShouldProcess)]
+param()
+
+# Configuration hardening for the server roles competition images ship: web
+# (IIS/Apache/PHP), FTP, file sharing, SSH, Remote Desktop, DNS, DHCP and
+# databases. Only roles that are actually installed are checked.
+#
+# - Every check is written to state\<run>\ServiceConfig\service-review.csv
+#   (and the review report), insecure or not.
+# - Fixes are grouped per service and ASKED first: a scenario can depend on
+#   a setting, so nothing here is automatic.
+# - Nothing is stopped, disabled or uninstalled. Config files are backed up
+#   to state\<run>\ServiceConfig\backup\ before an edit, and validated with
+#   the program's own syntax check where one exists (rolled back on failure).
+
+Write-Log -Level Info 'Service config: checking installed server roles.'
+$outDir = Join-Path (Get-StateRoot) 'ServiceConfig'
+$backupDir = Join-Path $outDir 'backup'
+$rows = [System.Collections.Generic.List[object]]::new()
+
+function Add-Check {
+	# Records one setting; returns $true when it's insecure.
+	param([string]$Service, [string]$Setting, $Current, [string]$Recommended, [bool]$Insecure, [ValidateSet('Fix', 'Report')][string]$Action = 'Fix', [string]$Note = '')
+	$rows.Add([pscustomobject]@{
+			Service = $Service; Setting = $Setting; Current = "$Current"; Recommended = $Recommended
+			Status = $(if ($Insecure) { 'Insecure' } else { 'OK' }); Action = $(if ($Insecure) { $Action } else { '' }); Note = $Note
+		})
+	if ($Insecure) { Write-Log -Level Warn "[$Service] $Setting is '$Current' (recommended: $Recommended)$(if ($Action -eq 'Report') { ' - review by hand' })" }
+	return $Insecure
+}
+
+function Backup-ConfigFile {
+	param([string]$Path)
+	if (Test-DryRun) { return }
+	New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+	$name = ($Path -replace '[:\\/ ]+', '_').Trim('_')
+	Copy-Item -LiteralPath $Path -Destination (Join-Path $backupDir $name) -Force
+}
+
+function Invoke-ServiceFixes {
+	# One prompt per service listing every change; each change runs on its own
+	# so one failure doesn't block the rest.
+	param([string]$Service, [object[]]$Fixes)
+	$Fixes = @($Fixes | Where-Object { $_ })
+	if ($Fixes.Count -eq 0) { return }
+	$labels = ($Fixes | ForEach-Object { $_.Label }) -join '; '
+	if (-not (Confirm-Action "Harden $Service ($($Fixes.Count) change(s)): $labels")) { return }
+	foreach ($fix in $Fixes) {
+		if (-not $PSCmdlet.ShouldProcess($Service, $fix.Label)) { continue }
+		if (Test-DryRun) { continue }
+		# Values travel in .Args (not closures): a closure can't see this
+		# script's helper functions.
+		try { & $fix.Action $fix.Args; Write-Log -Level Info "[$Service] $($fix.Label) - done." }
+		catch { Write-Log -Level Warn "[$Service] $($fix.Label) failed: $($_.Exception.Message)" }
+	}
+}
+
+#
+# Plain-text config helpers (sshd_config, php.ini, my.ini, httpd.conf).
+#
+function Get-ConfigValue {
+	# Last active (uncommented) value of Key, or $null.
+	param([string[]]$Lines, [string]$Key)
+	$value = $null
+	foreach ($l in $Lines) { if ($l -match "^\s*$([regex]::Escape($Key))\s*(=|\s)\s*(.*?)\s*$") { $value = $Matches[2].Trim('"') } }
+	return $value
+}
+
+function Set-ConfigValue {
+	# Sets Key to Value: replaces the active line, else the first commented
+	# one, else inserts it (before -InsertBefore's first match, or right after
+	# -Section's header, or at the end). Returns the new line array.
+	param([string[]]$Lines, [string]$Key, [string]$Value, [string]$Separator = ' ', [string]$Section, [string]$InsertBefore)
+	$k = [regex]::Escape($Key)
+	$newLine = "$Key$Separator$Value"
+	$list = [System.Collections.Generic.List[string]]::new([string[]]$Lines)
+	$active = -1; $commented = -1
+	for ($i = 0; $i -lt $list.Count; $i++) {
+		if ($list[$i] -match "^\s*$k\s*(=|\s)") { $active = $i }
+		elseif ($commented -lt 0 -and $list[$i] -match "^\s*[#;]\s*$k\s*(=|\s)") { $commented = $i }
+	}
+	if ($active -ge 0) { $list[$active] = $newLine; return , $list.ToArray() }
+	if ($commented -ge 0 -and -not $InsertBefore) { $list[$commented] = $newLine; return , $list.ToArray() }
+	$at = $list.Count
+	if ($InsertBefore) { for ($i = 0; $i -lt $list.Count; $i++) { if ($list[$i] -match $InsertBefore) { $at = $i; break } } }
+	elseif ($Section) { for ($i = 0; $i -lt $list.Count; $i++) { if ($list[$i].Trim() -ieq "[$Section]") { $at = $i + 1; break } } }
+	$list.Insert($at, $newLine)
+	return , $list.ToArray()
+}
+
+function ConvertTo-NoIndexes {
+	# Apache rejects mixing relative (+x/-x) and absolute options on one line,
+	# so: relative style -> make it -Indexes; absolute style -> drop the word
+	# (Options None if nothing is left).
+	param([string]$Line)
+	if ($Line -notmatch '^(\s*Options)\s+(.*?)\s*$') { return $Line }
+	$indent = $Matches[1]; $opts = @($Matches[2] -split '\s+' | Where-Object { $_ })
+	if (@($opts | Where-Object { $_ -match '^[+-]' }).Count -gt 0) {
+		$opts = @($opts | ForEach-Object { if ($_ -match '^[+-]?Indexes$') { '-Indexes' } else { $_ } })
+	} else {
+		$opts = @($opts | Where-Object { $_ -ne 'Indexes' })
+		if ($opts.Count -eq 0) { $opts = @('None') }
+	}
+	return "$indent $($opts -join ' ')"
+}
+
+function Write-ConfigFile {
+	param([string]$Path, [string[]]$Lines)
+	# No BOM: OpenSSH and Apache choke on one.
+	[IO.File]::WriteAllLines($Path, $Lines, [Text.UTF8Encoding]::new($false))
+}
+
+function Test-ServiceInstalled { param([string]$Name) return [bool](Get-Service -Name $Name -ErrorAction SilentlyContinue) }
+
+function Restart-ServiceIfRunning {
+	# Bounded restart (see Stop-ServiceBounded): a service with a hostile
+	# component (e.g. a malicious DNS plugin DLL) can hang in STOP_PENDING.
+	param([string]$Name)
+	$svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
+	if (-not $svc -or $svc.Status -ne 'Running') { return }
+	if (-not (Stop-ServiceBounded -Name $Name -Seconds 60 -KillIfStuck)) { throw "$Name would not stop - restart it after a reboot to apply the change" }
+	Start-Service -Name $Name -ErrorAction Stop
+	Write-Log -Level Info "Restarted $Name to apply changes."
+}
+
+function Invoke-NativeWithTimeout {
+	# Runs a console tool with a time limit (management tools can block when
+	# the service they talk to is broken).
+	param([string]$FilePath, [string]$Arguments, [int]$Seconds = 60)
+	$p = Start-Process -FilePath $FilePath -ArgumentList $Arguments -PassThru -WindowStyle Hidden
+	if (-not $p.WaitForExit($Seconds * 1000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; throw "$FilePath $Arguments timed out after ${Seconds}s" }
+	if ($p.ExitCode -ne 0) { throw "$FilePath $Arguments exited $($p.ExitCode)" }
+}
+
+$roleServices = @()   # role services found - offered restart-on-failure at the end
+
+#
+# IIS web server
+#
+$appcmd = "$env:windir\System32\inetsrv\appcmd.exe"
+if ((Test-ServiceInstalled 'W3SVC') -and (Test-Path $appcmd)) {
+	$roleServices += 'W3SVC', 'WAS'
+	$fixes = @()
+	$sites = @(& $appcmd list site /text:name 2>$null | Where-Object { $_ })
+	$serverLevel = { param($section) (& $appcmd list config /section:$section 2>$null) -join "`n" }
+	foreach ($site in $sites) {
+		$cfg = (& $appcmd list config "$site/" /section:directoryBrowse 2>$null) -join "`n"
+		if (Add-Check 'IIS' "Directory browsing ($site)" $(if ($cfg -match 'enabled="true"') { 'on' } else { 'off' }) 'off' ($cfg -match 'enabled="true"')) {
+			$fixes += @{ Label = "directory browsing off for '$site'"; Args = @{ Site = $site }; Action = { param($a) & $appcmd set config "$($a.Site)/" /section:directoryBrowse /enabled:false /commit:apphost | Out-Null } }
+		}
+		$auth = (& $appcmd list config "$site/" /section:anonymousAuthentication 2>$null) -join "`n"
+		$null = Add-Check 'IIS' "Anonymous authentication ($site)" $(if ($auth -match 'enabled="true"') { 'on' } else { 'off' }) 'per README (public sites need it)' ($auth -match 'enabled="true"') 'Report'
+	}
+	$errors = & $serverLevel 'httpErrors'
+	$mode = if ($errors -match 'errorMode="(\w+)"') { $Matches[1] } else { 'DetailedLocalOnly' }
+	if (Add-Check 'IIS' 'Error pages' $mode 'DetailedLocalOnly or Custom' ($mode -eq 'Detailed')) {
+		$fixes += @{ Label = 'detailed errors only shown locally'; Action = { & $appcmd set config /section:httpErrors /errorMode:DetailedLocalOnly /commit:apphost | Out-Null } }
+	}
+	$protocol = & $serverLevel 'httpProtocol'
+	if (Add-Check 'IIS' 'X-Powered-By header' $(if ($protocol -match 'X-Powered-By') { 'sent' } else { 'not sent' }) 'not sent' ($protocol -match 'X-Powered-By')) {
+		$fixes += @{ Label = 'remove X-Powered-By header'; Action = { & $appcmd set config /section:httpProtocol "/-customHeaders.[name='X-Powered-By']" /commit:apphost | Out-Null } }
+	}
+	$filtering = & $serverLevel 'requestFiltering'
+	if (Add-Check 'IIS' 'Server version header' $(if ($filtering -match 'removeServerHeader="true"') { 'removed' } else { 'sent' }) 'removed (IIS 10+)' ($filtering -notmatch 'removeServerHeader="true"')) {
+		$fixes += @{ Label = 'remove Server header'; Action = { & $appcmd set config /section:requestFiltering /removeServerHeader:true /commit:apphost | Out-Null } }
+	}
+	$logging = & $serverLevel 'httpLogging'
+	if (Add-Check 'IIS' 'HTTP logging' $(if ($logging -match 'dontLog="true"') { 'off' } else { 'on' }) 'on' ($logging -match 'dontLog="true"')) {
+		$fixes += @{ Label = 'HTTP logging on'; Action = { & $appcmd set config /section:httpLogging /dontLog:false /commit:apphost | Out-Null } }
+	}
+	$modules = (& $appcmd list module 2>$null) -join "`n"
+	$null = Add-Check 'IIS' 'WebDAV module' $(if ($modules -match 'WebDAV') { 'installed' } else { 'absent' }) 'absent unless the README needs it' ($modules -match 'WebDAV') 'Report'
+	Invoke-ServiceFixes 'IIS' $fixes
+}
+
+#
+# IIS FTP
+#
+$appHostConfig = "$env:windir\System32\inetsrv\config\applicationHost.config"
+if ((Test-ServiceInstalled 'FTPSVC') -and (Test-Path $appHostConfig)) {
+	$roleServices += 'FTPSVC'
+	$fixes = @()
+	try { [xml]$apphost = Get-Content -LiteralPath $appHostConfig -Raw } catch { $apphost = $null }
+	$ftpSites = @(if ($apphost) { $apphost.configuration.'system.applicationHost'.sites.site | Where-Object { $_.bindings.binding | Where-Object { $_.protocol -eq 'ftp' } } })
+	foreach ($site in $ftpSites) {
+		$sec = $site.ftpServer.security
+		$anon = $sec.authentication.anonymousAuthentication.enabled -eq 'true'
+		if (Add-Check 'FTP' "Anonymous logon ($($site.name))" $(if ($anon) { 'allowed' } else { 'blocked' }) 'blocked' $anon) {
+			$fixes += @{ Label = "anonymous FTP off for '$($site.name)'"; Args = @{ Site = $site.name }; Action = { param($a) & $appcmd set site "$($a.Site)" -ftpServer.security.authentication.anonymousAuthentication.enabled:false | Out-Null } }
+		}
+		$ssl = "$($sec.ssl.controlChannelPolicy)"
+		$null = Add-Check 'FTP' "SSL on control channel ($($site.name))" $(if ($ssl) { $ssl } else { 'SslAllow (default)' }) 'SslRequire (needs a certificate)' ($ssl -ne 'SslRequire') 'Report' 'Requiring SSL without a bound certificate breaks FTP - set it in IIS Manager > FTP SSL Settings.'
+	}
+	Invoke-ServiceFixes 'IIS FTP' $fixes
+}
+
+#
+# SMB file sharing
+#
+if ((Get-Service -Name LanmanServer -ErrorAction SilentlyContinue).Status -eq 'Running') {
+	$fixes = @()
+	$smb = try { Get-SmbServerConfiguration -ErrorAction Stop } catch { $null }
+	if ($smb) {
+		$settings = @()
+		if (Add-Check 'SMB' 'SMBv1 server' $smb.EnableSMB1Protocol $false $smb.EnableSMB1Protocol) { $settings += 'EnableSMB1Protocol' }
+		if (Add-Check 'SMB' 'Require signing' $smb.RequireSecuritySignature $true (-not $smb.RequireSecuritySignature)) { $settings += 'RequireSecuritySignature' }
+		if (Add-Check 'SMB' 'Encrypt data' $smb.EncryptData 'True (SMB 3 clients only)' (-not $smb.EncryptData)) { $settings += 'EncryptData' }
+		if (Add-Check 'SMB' 'Reject unencrypted access' $smb.RejectUnencryptedAccess $true (-not $smb.RejectUnencryptedAccess)) { $settings += 'RejectUnencryptedAccess' }
+		if ($settings) {
+			$fixes += @{ Label = "server settings ($($settings -join ', '))"; Action = {
+					Set-SmbServerConfiguration -EnableSMB1Protocol $false -RequireSecuritySignature $true -EncryptData $true -RejectUnencryptedAccess $true -Force -ErrorAction Stop } }
+		}
+	}
+	# Shares open to Everyone/Guests/Anonymous for writing -> read only.
+	foreach ($share in @(Get-SmbShare -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^(ADMIN\$|IPC\$|[A-Z]\$|print\$)$' })) {
+		$open = @(Get-SmbShareAccess -Name $share.Name -ErrorAction SilentlyContinue |
+				Where-Object { $_.AccessControlType -eq 'Allow' -and $_.AccountName -match '(?i)Everyone|Guest|ANONYMOUS' -and $_.AccessRight -in 'Full', 'Change' })
+		$null = Add-Check 'SMB' "Share '$($share.Name)' ($($share.Path))" 'exists' 'only shares the README needs' $true 'Report'
+		foreach ($ace in $open) {
+			if (Add-Check 'SMB' "Share '$($share.Name)' access for $($ace.AccountName)" $ace.AccessRight 'Read' $true) {
+				$fixes += @{ Label = "'$($share.Name)': $($ace.AccountName) -> Read"; Args = @{ Share = $share.Name; Account = $ace.AccountName }; Action = {
+						param($a)
+						Revoke-SmbShareAccess -Name $a.Share -AccountName $a.Account -Force -ErrorAction Stop | Out-Null
+						Grant-SmbShareAccess -Name $a.Share -AccountName $a.Account -AccessRight Read -Force -ErrorAction Stop | Out-Null } }
+			}
+		}
+	}
+	Invoke-ServiceFixes 'SMB file sharing' $fixes
+}
+
+#
+# OpenSSH server
+#
+$sshdConfig = "$env:ProgramData\ssh\sshd_config"
+if ((Test-ServiceInstalled 'sshd') -and (Test-Path $sshdConfig)) {
+	$roleServices += 'sshd'
+	$lines = [IO.File]::ReadAllLines($sshdConfig)
+	$want = [ordered]@{ PermitEmptyPasswords = 'no'; IgnoreRhosts = 'yes'; HostbasedAuthentication = 'no'; X11Forwarding = 'no'
+		PermitUserEnvironment = 'no'; MaxAuthTries = '4'; LoginGraceTime = '60'; LogLevel = 'VERBOSE' }
+	$change = [ordered]@{}
+	foreach ($k in $want.Keys) {
+		$v = Get-ConfigValue $lines $k
+		if (Add-Check 'OpenSSH' $k $(if ($null -ne $v) { $v } else { '(default)' }) $want[$k] ($v -ne $want[$k])) { $change[$k] = $want[$k] }
+	}
+	foreach ($k in 'PasswordAuthentication', 'PubkeyAuthentication', 'Port', 'AllowUsers', 'DenyUsers', 'AllowGroups') {
+		$v = Get-ConfigValue $lines $k
+		$null = Add-Check 'OpenSSH' $k $(if ($null -ne $v) { $v } else { '(default)' }) 'per README' $false 'Report' 'Scenario-specific - set from the README.'
+	}
+	$fixes = @()
+	if ($change.Count) {
+		$fixes += @{ Label = "sshd_config: $(($change.Keys | ForEach-Object { "$_ $($change[$_])" }) -join ', ')"; Action = {
+				Backup-ConfigFile $sshdConfig
+				$new = [IO.File]::ReadAllLines($sshdConfig)
+				# Global directives must come before any Match block.
+				foreach ($k in $change.Keys) { $new = Set-ConfigValue $new $k $change[$k] ' ' -InsertBefore '^\s*Match\s' }
+				Write-ConfigFile $sshdConfig $new
+				$sshdExe = "$env:windir\System32\OpenSSH\sshd.exe"
+				if (Test-Path $sshdExe) {
+					& $sshdExe -t 2>&1 | Out-Null
+					if ($LASTEXITCODE -ne 0) { Copy-Item -LiteralPath (Join-Path $backupDir (($sshdConfig -replace '[:\\/ ]+', '_').Trim('_'))) -Destination $sshdConfig -Force; throw 'sshd -t rejected the new config - original restored' }
+				}
+				Restart-ServiceIfRunning 'sshd' } }
+	}
+	Invoke-ServiceFixes 'OpenSSH' $fixes
+}
+
+#
+# Remote Desktop (only when it's on)
+#
+$ts = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server'
+if ((Get-ItemProperty -Path $ts -Name fDenyTSConnections -ErrorAction SilentlyContinue).fDenyTSConnections -eq 0) {
+	$rdpTcp = "$ts\WinStations\RDP-Tcp"
+	$p = Get-ItemProperty -Path $rdpTcp -ErrorAction SilentlyContinue
+	$want = [ordered]@{ UserAuthentication = 1; SecurityLayer = 2; MinEncryptionLevel = 3 }
+	$labels = @{ UserAuthentication = 'Network Level Authentication'; SecurityLayer = 'TLS security layer'; MinEncryptionLevel = 'High encryption' }
+	$fixes = @()
+	foreach ($k in $want.Keys) {
+		if (Add-Check 'Remote Desktop' $labels[$k] $p.$k $want[$k] ($p.$k -ne $want[$k])) {
+			$fixes += @{ Label = "$($labels[$k]) on"; Args = @{ Name = $k; Value = $want[$k] }; Action = { param($a) Set-RegistryValue -Path $rdpTcp -Name $a.Name -Type DWord -Value $a.Value -SnapshotDir $outDir } }
+		}
+	}
+	$rdpUsers = @(Get-LocalGroupMember -Group 'Remote Desktop Users' -ErrorAction SilentlyContinue | ForEach-Object { ($_.Name -split '\\')[-1] })
+	$null = Add-Check 'Remote Desktop' 'Remote Desktop Users members' ($rdpUsers -join ', ') 'only users the README allows' ($rdpUsers.Count -gt 0) 'Report'
+	Invoke-ServiceFixes 'Remote Desktop' $fixes
+}
+
+#
+# DNS Server
+#
+if ((Test-ServiceInstalled 'DNS') -and (Get-Command Get-DnsServerZone -ErrorAction SilentlyContinue)) {
+	$roleServices += 'DNS'
+	$fixes = @()
+	$dnsParams = 'HKLM:\SYSTEM\CurrentControlSet\Services\DNS\Parameters'
+	$plugin = (Get-ItemProperty -Path $dnsParams -Name ServerLevelPluginDll -ErrorAction SilentlyContinue).ServerLevelPluginDll
+	if (Add-Check 'DNS' 'ServerLevelPluginDll' $(if ($plugin) { $plugin } else { 'none' }) 'none (a plugin DLL runs as SYSTEM - classic persistence)' ([bool]$plugin)) {
+		$fixes += @{ Label = "remove plugin DLL registration ($plugin)"; Action = { Remove-RegistryValue -Path $dnsParams -Name ServerLevelPluginDll -SnapshotDir $outDir | Out-Null; Restart-ServiceIfRunning 'DNS' } }
+	}
+	$versionQuery = (Get-ItemProperty -Path $dnsParams -Name EnableVersionQuery -ErrorAction SilentlyContinue).EnableVersionQuery
+	if (Add-Check 'DNS' 'Version query' $(if ($null -eq $versionQuery) { 'default (answered)' } else { $versionQuery }) '0 (disabled)' ($versionQuery -ne 0)) {
+		$fixes += @{ Label = 'version query off'; Action = {
+				# Registry first (applies at the next DNS start), then the live
+				# setting - retried, since DNS may still be starting (exit 21).
+				Set-RegistryValue -Path $dnsParams -Name EnableVersionQuery -Type DWord -Value 0 -SnapshotDir $outDir
+				$ok = $false
+				for ($try = 1; $try -le 3 -and -not $ok; $try++) { try { Invoke-NativeWithTimeout 'dnscmd.exe' '/config /EnableVersionQuery 0' 60; $ok = $true } catch { Start-Sleep -Seconds 10 } }
+				if (-not $ok) { Write-Log -Level Warn '[DNS] version query set in the registry; it applies when DNS next restarts.' } } }
+	}
+	# The DNS management interface can be broken (e.g. by a malicious plugin
+	# DLL); its cmdlets then throw even with SilentlyContinue. Record that and
+	# carry on so the other checks and fixes still run.
+	$zones = @(try { Get-DnsServerZone -ErrorAction Stop } catch { $null = Add-Check 'DNS' 'Zone list' "unavailable: $($_.Exception.Message)" 'readable' $true 'Report' 'DNS management (RPC) is failing - re-run ServiceConfig after removing any plugin DLL / restarting DNS.' })
+	foreach ($zone in @($zones | Where-Object { $_ -and -not $_.IsAutoCreated -and $_.ZoneType -eq 'Primary' -and $_.ZoneName -ne 'TrustAnchors' })) {
+		$z = $zone.ZoneName
+		if (Add-Check 'DNS' "Zone transfers ($z)" $zone.SecureSecondaries 'NoTransfer or TransferToZoneNameServer' ($zone.SecureSecondaries -eq 'TransferAnyServer')) {
+			$fixes += @{ Label = "no zone transfers for $z"; Args = @{ Zone = $z }; Action = { param($a) Set-DnsServerPrimaryZone -Name $a.Zone -SecureSecondaries NoTransfer -ErrorAction Stop } }
+		}
+		if ($zone.DynamicUpdate -eq 'NonsecureAndSecure') {
+			if ($zone.IsDsIntegrated) {
+				$null = Add-Check 'DNS' "Dynamic updates ($z)" $zone.DynamicUpdate 'Secure' $true
+				$fixes += @{ Label = "secure-only updates for $z"; Args = @{ Zone = $z }; Action = { param($a) Set-DnsServerPrimaryZone -Name $a.Zone -DynamicUpdate Secure -ErrorAction Stop } }
+			} else {
+				$null = Add-Check 'DNS' "Dynamic updates ($z)" $zone.DynamicUpdate 'None (file-backed zones cannot be Secure)' $true 'Report'
+			}
+		}
+	}
+	$scav = try { Get-DnsServerScavenging -ErrorAction Stop } catch { $null }
+	if ($scav -and (Add-Check 'DNS' 'Stale record scavenging' $scav.ScavengingState 'True' (-not $scav.ScavengingState))) {
+		$fixes += @{ Label = 'scavenging on'; Action = { Set-DnsServerScavenging -ScavengingState $true -ApplyOnAllZones -ErrorAction Stop } }
+	}
+	$rec = try { Get-DnsServerRecursion -ErrorAction Stop } catch { $null }
+	if ($rec) { $null = Add-Check 'DNS' 'Recursion' $rec.Enable 'off unless this server resolves for clients' $rec.Enable 'Report' 'Turning recursion off breaks lookups for clients that use this server.' }
+	Invoke-ServiceFixes 'DNS Server' $fixes
+}
+
+#
+# DHCP Server
+#
+if ((Test-ServiceInstalled 'DHCPServer') -and (Get-Command Get-DhcpServerAuditLog -ErrorAction SilentlyContinue)) {
+	$roleServices += 'DHCPServer'
+	$fixes = @()
+	$audit = try { Get-DhcpServerAuditLog -ErrorAction Stop } catch { $null = Add-Check 'DHCP' 'Server settings' "unavailable: $($_.Exception.Message)" 'readable' $true 'Report'; $null }
+	if ($audit -and (Add-Check 'DHCP' 'Audit logging' $audit.Enable 'True' (-not $audit.Enable))) {
+		$fixes += @{ Label = 'audit logging on'; Action = { Set-DhcpServerAuditLog -Enable $true -ErrorAction Stop } }
+	}
+	$setting = try { Get-DhcpServerSetting -ErrorAction Stop } catch { $null }
+	if ($setting) {
+		if (Add-Check 'DHCP' 'Conflict detection attempts' $setting.ConflictDetectionAttempts '1-2' ($setting.ConflictDetectionAttempts -lt 1)) {
+			$fixes += @{ Label = 'conflict detection 2 attempts'; Action = { Set-DhcpServerSetting -ConflictDetectionAttempts 2 -ErrorAction Stop } }
+		}
+		$null = Add-Check 'DHCP' 'Authorized in AD' $setting.IsAuthorized 'True (domain only)' ($setting.IsDomainJoined -and -not $setting.IsAuthorized) 'Report' 'Authorize in the DHCP console (needs domain admin).'
+	}
+	foreach ($scope in @(try { Get-DhcpServerv4Scope -ErrorAction Stop } catch { $null })) {
+		if (-not $scope) { continue }
+		$dns = try { Get-DhcpServerv4DnsSetting -ScopeId $scope.ScopeId -ErrorAction Stop } catch { $null }
+		if ($dns -and (Add-Check 'DHCP' "Name protection (scope $($scope.ScopeId))" $dns.NameProtection 'True' (-not $dns.NameProtection))) {
+			$fixes += @{ Label = "name protection for scope $($scope.ScopeId)"; Args = @{ Id = $scope.ScopeId }; Action = { param($a) Set-DhcpServerv4DnsSetting -ScopeId $a.Id -NameProtection $true -ErrorAction Stop } }
+		}
+	}
+	Invoke-ServiceFixes 'DHCP Server' $fixes
+}
+
+#
+# MySQL / MariaDB
+#
+foreach ($db in @(Get-CimInstance -ClassName Win32_Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)^(mysql|mariadb)' -or $_.PathName -match '(?i)mysqld' })) {
+	$roleServices += $db.Name
+	$ini = if ($db.PathName -match '(?i)--defaults-file="?([^"]+?\.(ini|cnf))"?') { $Matches[1] } else {
+		@("$env:ProgramData\MySQL\MySQL Server *\my.ini", "$env:SystemDrive\xampp\mysql\bin\my.ini", "$env:ProgramFiles\MariaDB*\data\my.ini") |
+			ForEach-Object { Get-Item -Path $_ -ErrorAction SilentlyContinue } | Select-Object -First 1 -ExpandProperty FullName }
+	if (-not $ini -or -not (Test-Path -LiteralPath $ini)) { $null = Add-Check 'MySQL' "Config for $($db.Name)" 'not found' 'my.ini reviewed' $true 'Report'; continue }
+	$lines = [IO.File]::ReadAllLines($ini)
+	$li = Get-ConfigValue $lines 'local_infile'; if ($null -eq $li) { $li = Get-ConfigValue $lines 'local-infile' }
+	$fixes = @()
+	if (Add-Check 'MySQL' "local_infile ($ini)" $(if ($null -ne $li) { $li } else { '(default)' }) '0' ("$li" -notin '0', 'OFF', 'off')) {
+		$fixes += @{ Label = 'local_infile=0 (restarts the service)'; Args = @{ Path = $ini; Svc = $db.Name }; Action = {
+				param($a)
+				Backup-ConfigFile $a.Path
+				Write-ConfigFile $a.Path (Set-ConfigValue ([IO.File]::ReadAllLines($a.Path)) 'local_infile' '0' '=' -Section 'mysqld')
+				Restart-ServiceIfRunning $a.Svc } }
+	}
+	$tls = Get-ConfigValue $lines 'require_secure_transport'
+	$null = Add-Check 'MySQL' 'require_secure_transport' $(if ($tls) { $tls } else { '(default OFF)' }) 'ON if clients support TLS' ("$tls" -notin 'ON', '1') 'Report'
+	$bind = Get-ConfigValue $lines 'bind-address'
+	$null = Add-Check 'MySQL' 'bind-address' $(if ($bind) { $bind } else { '(all interfaces)' }) '127.0.0.1 unless remote clients need it' (-not $bind -or $bind -in '0.0.0.0', '*') 'Report'
+	Invoke-ServiceFixes "MySQL ($($db.Name))" $fixes
+}
+
+#
+# PHP
+#
+$phpInis = @(@("$env:SystemDrive\PHP\php.ini", "$env:SystemDrive\xampp\php\php.ini", "$env:SystemDrive\tools\php*\php.ini", "$env:ProgramFiles\PHP*\php.ini", "$env:ProgramFiles\PHP\*\php.ini", "${env:ProgramFiles(x86)}\PHP*\php.ini") |
+		ForEach-Object { Get-Item -Path $_ -ErrorAction SilentlyContinue } | Select-Object -ExpandProperty FullName -Unique)
+foreach ($ini in $phpInis) {
+	$lines = [IO.File]::ReadAllLines($ini)
+	$want = [ordered]@{ expose_php = 'Off'; display_errors = 'Off'; display_startup_errors = 'Off'; log_errors = 'On'; allow_url_include = 'Off'; 'session.cookie_httponly' = '1' }
+	$change = [ordered]@{}
+	foreach ($k in $want.Keys) {
+		$v = Get-ConfigValue $lines $k
+		if (Add-Check 'PHP' "$k ($ini)" $(if ($null -ne $v) { $v } else { '(default)' }) $want[$k] ("$v" -ne $want[$k])) { $change[$k] = $want[$k] }
+	}
+	$dangerous = 'exec', 'shell_exec', 'system', 'passthru', 'popen', 'proc_open', 'pcntl_exec'
+	$disabled = @((Get-ConfigValue $lines 'disable_functions') -split '\s*,\s*' | Where-Object { $_ })
+	$missing = @($dangerous | Where-Object { $_ -notin $disabled })
+	if (Add-Check 'PHP' "disable_functions ($ini)" ($disabled -join ',') "includes $($dangerous -join ',')" ($missing.Count -gt 0)) {
+		$change['disable_functions'] = (@($disabled) + $missing | Select-Object -Unique) -join ','
+	}
+	if ($change.Count) {
+		Invoke-ServiceFixes "PHP ($ini)" @(@{ Label = "$(($change.Keys | ForEach-Object { "$_=$($change[$_])" }) -join ', ') (restart the web server afterwards)"
+				Args = @{ Path = $ini; Change = $change }; Action = {
+					param($a)
+					Backup-ConfigFile $a.Path
+					$new = [IO.File]::ReadAllLines($a.Path)
+					foreach ($k in $a.Change.Keys) { $new = Set-ConfigValue $new $k $a.Change[$k] ' = ' -Section 'PHP' }
+					Write-ConfigFile $a.Path $new } })
+	}
+}
+
+#
+# Apache httpd
+#
+$apacheConfs = @(@(Get-CimInstance -ClassName Win32_Service -ErrorAction SilentlyContinue | Where-Object { $_.PathName -match '(?i)httpd\.exe' } | ForEach-Object {
+			$exe = if ($_.PathName -match '^"([^"]+)"') { $Matches[1] } else { ($_.PathName -split ' ')[0] }
+			Join-Path (Split-Path -Parent (Split-Path -Parent $exe)) 'conf\httpd.conf' }) +
+	@("$env:SystemDrive\Apache24\conf\httpd.conf", "$env:SystemDrive\xampp\apache\conf\httpd.conf") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -Unique)
+foreach ($conf in $apacheConfs) {
+	$lines = [IO.File]::ReadAllLines($conf)
+	$want = [ordered]@{ ServerTokens = 'Prod'; ServerSignature = 'Off'; TraceEnable = 'Off' }
+	$change = [ordered]@{}
+	foreach ($k in $want.Keys) {
+		$v = Get-ConfigValue $lines $k
+		if (Add-Check 'Apache' "$k ($conf)" $(if ($null -ne $v) { $v } else { '(default)' }) $want[$k] ("$v" -ne $want[$k])) { $change[$k] = $want[$k] }
+	}
+	$indexes = @($lines | Where-Object { $_ -match '^\s*Options\s.*(?<![-\w])Indexes' })
+	if (@($lines | Where-Object { $_ -match '^\s*Options\s.*\bAll\b' }).Count -gt 0) {
+		$null = Add-Check 'Apache' "Options All ($conf)" 'All (includes Indexes, ExecCGI, Includes)' 'list only the options the site needs' $true 'Report'
+	}
+	$listing = Add-Check 'Apache' "Directory listing ($conf)" $(if ($indexes) { 'Options Indexes' } else { 'off' }) 'no Indexes' ($indexes.Count -gt 0)
+	if ($change.Count -or $listing) {
+		$exe = Join-Path (Split-Path -Parent (Split-Path -Parent $conf)) 'bin\httpd.exe'
+		$label = @($change.Keys | ForEach-Object { "$_ $($change[$_])" }) + @(if ($listing) { 'directory listing off' })
+		Invoke-ServiceFixes "Apache ($conf)" @(@{ Label = ($label -join ', '); Args = @{ Path = $conf; Change = $change; Exe = $exe }; Action = {
+					param($a)
+					Backup-ConfigFile $a.Path
+					$new = [IO.File]::ReadAllLines($a.Path)
+					foreach ($k in $a.Change.Keys) { $new = Set-ConfigValue $new $k $a.Change[$k] ' ' }
+					$new = @($new | ForEach-Object { if ($_ -match '^\s*Options\s') { ConvertTo-NoIndexes $_ } else { $_ } })
+					Write-ConfigFile $a.Path $new
+					if (Test-Path $a.Exe) {
+						& $a.Exe -t -f $a.Path 2>&1 | Out-Null
+						if ($LASTEXITCODE -ne 0) { Copy-Item -LiteralPath (Join-Path $backupDir (($a.Path -replace '[:\\/ ]+', '_').Trim('_'))) -Destination $a.Path -Force; throw 'httpd -t rejected the new config - original restored' }
+					}
+					Get-CimInstance Win32_Service | Where-Object { $_.PathName -match [regex]::Escape($a.Exe) } | ForEach-Object { Restart-ServiceIfRunning $_.Name } } })
+	}
+}
+
+#
+# Report only: servers whose settings live in their own consoles.
+#
+$consoleOnly = @{
+	'FileZilla Server' = '(?i)filezilla.?server'
+	'MailEnable'       = '(?i)mailenable|^ME[A-Z]{3,4}$'
+	'hMailServer'      = '(?i)hmailserver'
+	'Microsoft SQL Server' = '(?i)^MSSQL'
+	'Tomcat'           = '(?i)tomcat'
+}
+$allServices = @(Get-Service -ErrorAction SilentlyContinue)
+foreach ($label in $consoleOnly.Keys) {
+	$found = @($allServices | Where-Object { $_.Name -match $consoleOnly[$label] -or $_.DisplayName -match $consoleOnly[$label] })
+	if ($found) {
+		$roleServices += $found.Name
+		$null = Add-Check $label 'Installed' (($found | ForEach-Object { $_.Name }) -join ', ') 'review its own security settings (TLS, anonymous users, logging)' $true 'Report' 'Configured in its own admin console - check the README for what it must allow.'
+	}
+}
+
+#
+# Restart-on-failure for critical and server-role services (scored as
+# "<service> restarts upon failure" on some images; harmless otherwise).
+#
+$recoveryFor = @(@($Scenario.CriticalServices) + $roleServices | Where-Object { $_ -and $_ -ne 'CSSClient' -and (Test-ServiceInstalled $_) } | Select-Object -Unique)
+$noRestart = @(foreach ($name in $recoveryFor) {
+		$q = (sc.exe qfailure $name 2>$null) -join "`n"
+		if ($q -notmatch 'RESTART') { $null = Add-Check 'Service recovery' $name 'no restart on failure' 'restart after 1 min' $true; $name }
+	})
+if ($noRestart) {
+	Invoke-ServiceFixes 'service recovery' @(@{ Label = "restart on failure for $($noRestart -join ', ')"; Action = {
+				foreach ($n in $noRestart) { sc.exe failure $n reset= 86400 actions= restart/60000/restart/60000/restart/60000 | Out-Null } } })
+}
+
+if ($rows.Count -gt 0) {
+	New-Item -ItemType Directory -Path $outDir -Force -WhatIf:$false | Out-Null
+	$rows | Export-Csv -Path (Join-Path $outDir 'service-review.csv') -NoTypeInformation -WhatIf:$false
+	$bad = @($rows | Where-Object Status -eq 'Insecure').Count
+	Write-Log -Level Info "Service config: $($rows.Count) setting(s) checked, $bad need attention - $outDir\service-review.csv."
+} else {
+	Write-Log -Level Info 'Service config: no server roles found to check.'
+}
+Write-Log -Level Info 'Service config: done.'

@@ -5,10 +5,8 @@ a `main.ps1` menu that runs category scripts, each with its own safety net.
 
 ## Usage
 
-1. **Fill in `cnf\scenario.psd1`** with critical services that must not be
-   touched and whether RDP is required, per the scenario README. Skipping
-   this means Services.ps1 runs with no scenario-specific protection.
-   (Authorized users/admins aren't configured here — see UserAudit below.)
+1. **Fill in `cnf\scenario.psd1`** from the README (critical services, RDP,
+   no-updates). See [Scenario file](#scenario-file-cnfscenariopsd1) below.
 2. Open PowerShell **as Administrator** on the target machine.
 3. `Set-ExecutionPolicy Bypass -Scope Process -Force`
 4. `cd windows`
@@ -17,6 +15,49 @@ a `main.ps1` menu that runs category scripts, each with its own safety net.
 7. Headless/test runs: `.\main.ps1 -Category all -Unattended` (or
    `-Category LocalPolicy,Services`). `-Unattended` answers **No** to every
    confirm prompt, and the exit code is non-zero if any category failed.
+
+## Scenario file (`cnf\scenario.psd1`)
+
+This file tells the scripts what the README needs kept. It only ever makes
+them **more careful**: nothing in it turns on a risky change. Fill it in
+right after reading the README and before the first run.
+
+| Setting | Put here | Effect |
+|---|---|---|
+| `CriticalServices` | Service **names** of every critical/required service (`W3SVC`, `FTPSVC`, `LanmanServer`, `DNS`, `MSSQL$X`, `sshd`…) | Never stopped or disabled; role services in it are not even offered for disabling. Firewall: its built-in inbound rules are enabled, or a third-party service gets an allow rule for its exe. `LanmanServer`/`TermService` keep NTLM deny-all off; `LanmanServer` keeps NetBIOS on. ServiceConfig offers restart-on-failure for each. |
+| `RdpRequired` | `$true` only if the README says RDP must stay available | `$true`: RDP stays on, Remote Desktop firewall rules enabled, NTLM deny-all skipped. `$false`: RDP turned off (asked first if you're on RDP or the README mentions it). |
+| `RdpAllowedUsers` | Users who need RDP (with `RdpRequired = $true`) | Added to *Remote Desktop Users*. |
+| `DefaultPassword` | A password that passes the policy (14+, upper/lower/digit/symbol) | Used when Accounts creates or resets users (after asking). Never applied to you. `''` = random per account, saved to `state\<run>\Accounts\new-passwords.txt`. |
+| `NoUpdates` | `$true` if the README says not to update | Skips all update settings, app updates and update checks; Windows Update isn't forced to Automatic. |
+
+**How to fill it in**
+1. Read the README's critical-services line, then find each service's name:
+   `Get-Service | Sort-Object DisplayName | Format-Table Name, DisplayName`
+   (e.g. "IIS" = `W3SVC` + `WAS`, "SMB/file sharing" = `LanmanServer`,
+   "SQL Server" = `MSSQLSERVER` or `MSSQL$<instance>`).
+2. Edit with Notepad: strings in `'single quotes'`, lists as `@('a', 'b')`,
+   `$true`/`$false`.
+3. Preview: `.\main.ps1 -WhatIf`. The log line `Scenario: N critical
+   service(s)` and `Protected by cnf\scenario.psd1` show what was picked up.
+
+**Guards against mistakes:** a syntax error, or a service name that matches
+nothing installed, stops the run and asks before continuing without that
+protection (`-Unattended` stops). Display names are converted to service
+names automatically. Critical services found in a readable README are
+added automatically, and the CyberPatriot scoring service (`CSSClient`) is
+always protected.
+
+**What it does *not* do**
+- It doesn't **start** a critical service that is stopped or disabled. Set
+  those to Automatic and start them yourself (check in `services.msc`).
+- It doesn't hold **users/admins**: those come from the README and every
+  account change is asked first.
+- It doesn't hold **required applications**. The scripts never uninstall
+  software, so there's nothing to protect. The *Installed software* table
+  in the review report marks each program as mentioned/not mentioned in the
+  README so you can decide. If a required app runs as a service (FileZilla
+  Server, MySQL, Apache, Tomcat), list that service in `CriticalServices`
+  so it isn't stopped and its firewall access is kept.
 
 ## Review report
 
@@ -50,8 +91,44 @@ manually with the matching restore command (`secedit`, `auditpol`,
 `netsh advfirewall`, or the saved service/registry values).
 
 Categories included: Accounts, UserAudit, SystemAudit, Applications, Local
-Policy, Audit Policy, Firewall, Services, Administrative Templates, Defender &
-Malware, Features, Updates & Cleanup.
+Policy, Audit Policy, Firewall, Services, ServiceConfig, Administrative
+Templates, Defender & Malware, Features, Updates & Cleanup, Active Directory.
+
+`ActiveDirectory` runs on domain controllers only (skipped elsewhere) and
+uses LDAP directly, so it works even when AD Web Services is disabled.
+Ask-first: require Kerberos pre-authentication, clear reversible
+encryption / password-not-required / DES flags, mark privileged accounts
+"sensitive and cannot be delegated", `ms-DS-MachineAccountQuota` = 0, block
+anonymous LDAP (only the 7th `dSHeuristics` character), remove Anonymous
+Logon/Everyone from Pre-Windows 2000 Compatible Access. Report-only
+(`state\<run>\ActiveDirectory\ad-review.csv` + review report): privileged
+group membership vs README admins, "Managed by" on those groups, DCSync and
+full-control rights on the domain root / AdminSDHolder, delegation, SPNs on
+users, SID history, orphaned `adminCount`, krbtgt age, LDAP signing and
+channel binding, Recycle Bin, fine-grained password policies, custom GPOs.
+krbtgt, the scoring engine's accounts and Guest are never changed.
+
+`ServiceConfig` hardens the *configuration* of server roles that are
+installed. It never stops, disables or uninstalls anything. Every check goes
+to `state\<run>\ServiceConfig\service-review.csv` and the review report.
+Fixes are offered per service (ask-first). Config files are backed up to
+`ServiceConfig\backup\` and, for sshd and Apache, syntax-checked with the
+program itself (rolled back if rejected).
+
+| Role | Fix offered | Report only |
+|---|---|---|
+| IIS | directory browsing, detailed errors, X-Powered-By / Server headers, logging | anonymous auth, WebDAV |
+| IIS FTP | anonymous logon | SSL requirement (needs a certificate) |
+| SMB | SMB1, signing, encryption; Everyone/Guest write on shares → read | which shares exist |
+| OpenSSH | empty passwords, rhosts, X11, auth tries, grace time, logging | password auth, port, allow/deny users |
+| Remote Desktop (if on) | NLA, TLS, high encryption | Remote Desktop Users members |
+| DNS Server | zone transfers, insecure dynamic updates, version query, scavenging, plugin DLL | recursion |
+| DHCP Server | audit log, conflict detection, name protection | AD authorization |
+| MySQL/MariaDB | `local_infile=0` | TLS requirement, bind address |
+| PHP | expose_php, display_errors, allow_url_include, log_errors, exec-style functions, httponly cookies | — |
+| Apache | ServerTokens, ServerSignature, TRACE, directory listing | `Options All` |
+| FileZilla Server, MailEnable, hMailServer, SQL Server, Tomcat | — | presence (configure in their consoles) |
+| Critical + role services | restart on failure | — |
 
 Policy values are chosen to land inside every range seen in practice-image
 scoring configs, which is why some are stricter than the checklist's
@@ -113,6 +190,31 @@ state, including any exclusions removed, for manual re-adding. Account changes
 (`Accounts\users.csv` is a reference copy) and Updates are undone by hand
 (e.g. `net user Guest /active:yes`).
 
+The scenario README is found on any Desktop (`.txt/.rtf/.docx/.html/.url/.lnk`,
+"readme" anywhere in the name) or in `C:\CyberPatriot\` / `C:\aeacus\assets\`.
+This toolkit's own folder is ignored, so running it from the Desktop is fine.
+The scoring client's Defender exclusion (`C:\CyberPatriot\`) is never removed.
+
+Built-in safeguards (learned from running on real images):
+- **No lockout from the new password policy.** When the maximum password
+  age is applied, the account running the script, the README's "(you)"
+  and the auto-login user are set to "password never expires" if their
+  password is already older than the new maximum. Otherwise they'd be
+  forced to change it at the next logon, and auto-login stops working. This
+  matters on domain controllers, where `net accounts` changes the *domain*
+  policy.
+- **System accounts are never touched** by password resets, deletion or
+  expiry changes: `krbtgt`, the scoring engine's accounts (Magistrate,
+  CCS/CyberPatriot, Aeacus, …) and any account a service or scheduled task
+  runs as.
+- **"Do not update" READMEs are respected.** When the README says not to
+  update the machine (or `NoUpdates = $true` in `cnf\scenario.psd1`), all
+  update settings, app updates and update checks are skipped.
+- **Nothing can hang the run.** Service stops and restarts are time-limited.
+  A service stuck stopping (e.g. one with a malicious plugin DLL loaded) has
+  its own process ended after 60 s, never a shared `svchost`. Management
+  tools like `dnscmd` are time-limited too.
+
 ## Safety tiers
 
 - **Applies automatically**: settings that are fully reversible and can't
@@ -143,7 +245,7 @@ state, including any exclusions removed, for manual re-adding. Account changes
     tools like services.msc.
   - Exploit Protection system defaults (DEP, SEHOP, bottom-up/high-entropy
     ASLR) switched back on when an image has turned them off. The old
-    settings are saved to `AdminTemplates\exploit-protection-before.xml`.
+    settings are saved to `AdminTemplates\mitigations-before.xml`.
   - Firewall default-deny never cuts off a critical service. The standard
     rule group for each critical Windows service is enabled (File and
     Printer Sharing for LanmanServer, Remote Desktop, IIS, FTP, DNS,
@@ -159,25 +261,51 @@ state, including any exclusions removed, for manual re-adding. Account changes
 - **Asks first, one "y" each** (what the review report lists, turned into fixes):
   - *Accounts vs README*: delete accounts the README doesn't list, remove
     non-admins from Administrators, add missing admins, enable disabled
-    authorized accounts, create missing accounts, and set new strong
-    passwords for every authorized user except you. Generated passwords are
-    saved to `state\<run>\Accounts\new-passwords.txt`.
+    authorized accounts, and create missing accounts.
+  - *Passwords*: give **every local user except you** (the account running
+    the script, plus the README's "(you)") a new password. This works even
+    without a readable README. The password is `DefaultPassword` in
+    `cnf\scenario.psd1` (`CyberSecure1!2026`; change it there, or type
+    another at the prompt). It must be 14+ characters with upper, lower,
+    digit and symbol to pass the policy the script sets. If it's left empty,
+    random per-account passwords are saved to
+    `state\<run>\Accounts\new-passwords.txt`.
   - *Backdoors*: scheduled tasks and Run keys that launch a script from a
     user/ProgramData/Temp folder. The task is deleted and the script is
     moved into `state\<run>\Quarantine\`, not deleted. If the script sits in
     a non-standard folder (usually next to its payload, e.g. a `.jar` plus a
     bundled JRE), the whole folder is quarantined, and anything running from
     it is stopped first.
-  - *Applications*: uninstall prohibited-looking software (hacking,
-    remote-access, P2P tools) that the README doesn't mention, via its silent
-    uninstaller, and set FileZilla's minimum TLS to 1.3.
+  - *Applications*: set FileZilla's minimum TLS to 1.3.
+  - *Scenario services*: web/FTP server, SNMP, Telnet, Remote Registry,
+    Routing and Remote Access, and Print Spooler are offered for disabling
+    together, and skipped if the README mentions them. Remote Desktop
+    denial and the NTLM "deny all" restriction are also asked.
+  - *App updates*: `winget upgrade --all` (needs internet; in-place, so apps
+    stay at their default location).
 - **Asks first (session-safety)**: RDP denial when your *current* session is itself on RDP,
   disabling SSH/WinRM when it looks like your only path in, renaming
   Administrator/Guest (needs you to supply new names anyway), disabling
   autologon (and its plaintext stored password), and "only elevate signed
   executables" (blocks unsigned installers afterwards). RDP's actual
   on/off state is driven by `RdpRequired` in the scenario file, not guessed.
-- **Reports, never acts**: `UserAudit.ps1` cross-checks local accounts
+- **Reports, never acts**:
+  - *Software*: nothing is ever uninstalled. Third-party programs the
+    README doesn't mention, hacking/remote-access/P2P tools, and copied-in
+    tool folders are listed in the log, the review report and
+    `state\<run>\Applications\software-review.csv`, with each program's
+    uninstall command.
+  - *Files*: a system-wide inventory of potentially malicious or unwanted
+    files is written to `state\<run>\SystemAudit\suspicious-items.csv`. It
+    covers user folders, Public, ProgramData, non-standard `C:\` folders,
+    Temp, and binaries planted in System32/SysWOW64. Each row has a
+    severity (High/Medium/Low), category, path, reason, signature, size, date
+    and hash. It catches exploit/tool names, double extensions, unsigned
+    programs, scripts, credential files, hidden files, alternate data
+    streams, extensionless notes, media, archives and Defender detections.
+    Nothing is moved or deleted. Filter it with
+    `Import-Csv suspicious-items.csv | Where Severity -eq High`.
+  - `UserAudit.ps1` cross-checks local accounts
   against the README it finds on the Desktop and logs a warning for anything
   that looks off — it never deletes or demotes an account itself, since
   removing the wrong one is worse than leaving a wrong one in place. It's a

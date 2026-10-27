@@ -125,27 +125,44 @@ function Get-WebText {
 	catch { Write-Log -Level Warn "README points to $Uri but it couldn't be fetched: $($_.Exception.Message)"; return $null }
 }
 
+# The folder this toolkit lives in - its own README.md/scenario.psd1 must
+# never be mistaken for the scenario README (people run it from the Desktop).
+$script:ToolRoot = Split-Path -Parent $PSScriptRoot
+
+function Find-ScenarioReadme {
+	$docTypes = '.txt', '.rtf', '.docx', '.html', '.htm', '.url', '.lnk', '.pdf'
+	# "readme" anywhere in the name (official images use "CyberPatriot README"),
+	# scenario/instructions only as a fallback name.
+	$isCandidate = {
+		param($f)
+		$f.Extension -in $docTypes -and $f.Name -match '(?i)read.?me|scenario|instructions' -and
+		-not $f.FullName.StartsWith($script:ToolRoot, [StringComparison]::OrdinalIgnoreCase)
+	}
+	$desktops = @("$env:PUBLIC\Desktop", "$env:USERPROFILE\Desktop") +
+		@(Get-ChildItem -Path "$env:SystemDrive\Users" -Directory -Force -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'Desktop' }) |
+		Select-Object -Unique | Where-Object { Test-Path $_ }
+	$files = @(foreach ($d in $desktops) { Get-ChildItem -LiteralPath $d -File -Force -ErrorAction SilentlyContinue | Where-Object { & $isCandidate $_ } })
+	# Where the scoring engines keep it, regardless of Desktop shortcuts.
+	foreach ($dir in 'C:\CyberPatriot', 'C:\aeacus\assets') {
+		$files += @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { & $isCandidate $_ })
+	}
+	if ($files.Count -eq 0) {
+		$files = @(foreach ($d in $desktops) {
+				Get-ChildItem -LiteralPath $d -Recurse -Depth 2 -File -Force -ErrorAction SilentlyContinue | Where-Object { & $isCandidate $_ }
+			})
+	}
+	return @($files | Sort-Object FullName -Unique)
+}
+
 # Returns the combined README text, or $null. PDFs are opened for the
 # operator (not parsed) unless -NoOpen.
 function Get-ScenarioReadmeText {
 	param([switch]$NoOpen)
-	$pattern = '(?i)^(read.?me|scenario|instructions)'
-	# Every profile's Desktop: the script is often run from a different admin
-	# account (or over SSH) than the one the image logs into.
-	$roots = @("$env:PUBLIC\Desktop", "$env:USERPROFILE\Desktop") +
-		@(Get-ChildItem -Path "$env:SystemDrive\Users" -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'Desktop' }) |
-		Select-Object -Unique | Where-Object { Test-Path $_ }
-	$files = @(foreach ($root in $roots) { Get-ChildItem -Path $root -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $pattern } })
-	# Aeacus-scored practice images keep it here regardless of Desktop shortcuts.
-	if (Test-Path 'C:\aeacus\assets\ReadMe.html') { $files += Get-Item 'C:\aeacus\assets\ReadMe.html' }
-	if ($files.Count -eq 0) {
-		$files = @(foreach ($root in $roots) { Get-ChildItem -Path $root -Recurse -Depth 2 -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $pattern } })
-	}
+	$files = Find-ScenarioReadme
 	if ($files.Count -eq 0) { return $null }
-	Write-Log -Level Info "README candidate(s): $(($files | ForEach-Object FullName | Select-Object -Unique) -join ', ')"
-
+	Write-Log -Level Info "README candidate(s): $(($files | ForEach-Object { $_.FullName }) -join ', ')"
 	$text = ''
-	foreach ($f in ($files | Sort-Object FullName -Unique)) {
+	foreach ($f in $files) {
 		if ($f.Extension -eq '.pdf') {
 			if (-not $NoOpen) {
 				Write-Log -Level Warn "'$($f.Name)' is a PDF - not parsed. Opening it for you instead."
@@ -159,4 +176,14 @@ function Get-ScenarioReadmeText {
 	if ($text.Trim()) { return $text } else { return $null }
 }
 
-Export-ModuleMember -Function ConvertFrom-Html, ConvertFrom-ReadmeText, Get-DocumentText, Get-ScenarioReadmeText
+# README instructions that change what's safe to automate.
+function Test-ReadmeForbidsUpdates {
+	param([string]$Text)
+	# About the machine itself ("do not update the server"), not an app
+	# ("don't update Firefox").
+	$verb = "(do not|don't|dont|never|should not|must not)\s+(update|upgrade|patch)"
+	$target = "(\s+(the|this|any))?\s*(server|machine|computer|system|windows|os\b|operating system|[.!]|$)"
+	return [bool]($Text -and ($Text -match "(?im)$verb$target" -or $Text -match '(?i)no (windows |os )?updates (should|may|are to) be installed'))
+}
+
+Export-ModuleMember -Function ConvertFrom-Html, ConvertFrom-ReadmeText, Get-DocumentText, Find-ScenarioReadme, Get-ScenarioReadmeText, Test-ReadmeForbidsUpdates

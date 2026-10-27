@@ -72,7 +72,7 @@ function Get-ReviewData {
 			Flag        = if ($actions | Where-Object { $_ -match 'Not in README|Remove from|invisible' }) { 'bad' } elseif ($actions) { 'warn' } else { '' }
 		}
 	}
-	$missing = @($authorized | Where-Object { $_ -notin @(Get-LocalUser | ForEach-Object Name) } | ForEach-Object {
+	$missing = @($authorized | Where-Object { $_ -notin @(Get-LocalUser | ForEach-Object { $_.Name }) } | ForEach-Object {
 			[pscustomobject]@{ Name = $_; README = $(if ($_ -in $admins) { 'Admin' } else { 'User' }); Action = 'Listed in README but no account exists: create it'; Flag = 'bad' }
 		})
 
@@ -170,7 +170,29 @@ function Get-ReviewData {
 		}
 	}
 
+	#
+	# Installed software vs README (review before removing anything).
+	#
+	$suspect = @(Get-SuspectSoftware | ForEach-Object { $_.DisplayName })
+	$software = @(Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+			'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+			'Registry::HKEY_USERS\*\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+			Where-Object { $_.DisplayName -and $_.SystemComponent -ne 1 -and -not $_.ParentKeyName -and $_.Publisher -notmatch '(?i)^Microsoft' -and
+				$_.DisplayName -notmatch '(?i)Visual C\+\+|\.NET|Redistributable|Runtime|WebView2|VMware|Update Health' } |
+			Sort-Object DisplayName -Unique | ForEach-Object {
+				$word = @($_.DisplayName -split '[\s\-\(\),]+' | Where-Object { $_.Length -ge 3 -and $_ -notmatch '^\d' -and $_ -notmatch '^(google|mozilla|oracle|adobe|apple|the)$' }) | Select-Object -First 1
+				$inReadme = [bool]($readmeText -and $word -and $readmeText -match "(?i)(?<![A-Za-z0-9])$([regex]::Escape($word))(?![A-Za-z0-9])")
+				$isSuspect = $_.DisplayName -in $suspect
+				[pscustomobject]@{
+					Program = $_.DisplayName; Version = $_.DisplayVersion; Publisher = $_.Publisher
+					README = $(if (-not $readmeText) { '?' } elseif ($inReadme) { 'mentioned' } else { 'not mentioned' })
+					Note = $(if ($isSuspect -and -not $inReadme) { 'hacking/remote/P2P tool - likely prohibited' } elseif ($isSuspect) { 'tool the README mentions - required or prohibited?' } elseif ($readmeText -and -not $inReadme) { 'not in README - authorized?' } else { '' })
+					Flag = $(if ($isSuspect -and -not $inReadme) { 'bad' } elseif ($readmeText -and -not $inReadme) { 'warn' } else { '' })
+				}
+			})
+
 	return [pscustomobject]@{
+		Software = $software
 		Roster = $roster; Users = @($users); Missing = $missing; Groups = @($groups)
 		Forensics = @($forensics); Hints = $hints; Apps = $apps
 	}
@@ -179,6 +201,15 @@ function Get-ReviewData {
 function New-ReviewReport {
 	param([Parameter(Mandatory)][string]$OutDir, [string[]]$Findings = @())
 	$d = Get-ReviewData
+	$serviceCsv = Join-Path $OutDir 'ServiceConfig\service-review.csv'
+	$serviceRows = @(if (Test-Path $serviceCsv) { Import-Csv $serviceCsv | Where-Object Status -eq 'Insecure' |
+				ForEach-Object { $_ | Add-Member -NotePropertyName Flag -NotePropertyValue $(if ($_.Action -eq 'Fix') { 'bad' } else { 'warn' }) -PassThru } })
+	$adCsv = Join-Path $OutDir 'ActiveDirectory\ad-review.csv'
+	$adRows = @(if (Test-Path $adCsv) { Import-Csv $adCsv | Where-Object Status -eq 'Insecure' |
+				ForEach-Object { $_ | Add-Member -NotePropertyName Flag -NotePropertyValue $(if ($_.Action -eq 'Fix') { 'bad' } else { 'warn' }) -PassThru } })
+	$inventoryCsv = Join-Path $OutDir 'SystemAudit\suspicious-items.csv'
+	$inventory = @(if (Test-Path $inventoryCsv) { Import-Csv $inventoryCsv | Where-Object Severity -in 'High', 'Medium' | Select-Object -First 300 |
+				ForEach-Object { $_ | Add-Member -NotePropertyName Flag -NotePropertyValue $(if ($_.Severity -eq 'High') { 'bad' } else { 'warn' }) -PassThru } })
 	$r = $d.Roster
 	$css = 'body{font-family:Segoe UI,Arial,sans-serif;margin:24px;color:#222}h1{font-size:22px}h2{font-size:17px;margin-top:28px;border-bottom:1px solid #ccc}' +
 	'table{border-collapse:collapse;font-size:13px;width:100%}th,td{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top}' +
@@ -201,6 +232,10 @@ function New-ReviewReport {
 <h2>Users vs README</h2>$(New-HtmlTable -Rows $d.Users -Columns Name, Enabled, Admin, README, PasswordSet, Description, Action)
 $(if ($d.Missing) { '<h3>Missing accounts</h3>' + (New-HtmlTable -Rows $d.Missing -Columns Name, README, Action) })
 <h2>Groups</h2>$(New-HtmlTable -Rows $d.Groups -Columns Group, Members, Notes)
+<h2>Installed software</h2><p class="muted">Third-party programs vs the README. Remove what's prohibited or unauthorized; keep what the README requires (removing a required app is a penalty).</p>$(New-HtmlTable -Rows $d.Software -Columns Program, Version, Publisher, README, Note)
+<h2>Server roles &amp; service configuration</h2><p class="muted">Insecure settings found in installed server roles (web, FTP, SMB, SSH, RDP, DNS, DHCP, databases, PHP, Apache). Red = a fix was offered (re-run ServiceConfig to apply); yellow = review by hand against the README. Full list: <code>$(ConvertTo-HtmlText $serviceCsv)</code>.</p>$(New-HtmlTable -Rows $serviceRows -Columns Service, Setting, Current, Recommended, Note)
+$(if (Test-Path $adCsv) { "<h2>Active Directory</h2><p class=""muted"">Domain controller checks. Red = a fix was offered (re-run ActiveDirectory to apply); yellow = decide by hand against the README (group membership, permissions, delegation). Full list: <code>$(ConvertTo-HtmlText $adCsv)</code>.</p>" + (New-HtmlTable -Rows $adRows -Columns Area, Object, Current, Recommended, Note) })
+<h2>Suspicious files</h2><p class="muted">High and Medium items from the system-wide file inventory (nothing was removed). Full list incl. Low (media, archives): <code>$(ConvertTo-HtmlText $inventoryCsv)</code> - open in Excel or <code>Import-Csv</code>.</p>$(New-HtmlTable -Rows $inventory -Columns Severity, Category, Path, Reason, Signed, Modified)
 <h2>Forensic questions</h2>$(New-HtmlTable -Rows $d.Forensics -Columns File, Question, Answer)
 <h2>Forensic hints</h2><p class="muted">Free text found in places that normally hold none - often a planted clue or message.</p>$(New-HtmlTable -Rows $d.Hints -Columns Where, Text)
 <h2>Application settings</h2>$(New-HtmlTable -Rows $d.Apps -Columns App, Setting, Value, Recommended)

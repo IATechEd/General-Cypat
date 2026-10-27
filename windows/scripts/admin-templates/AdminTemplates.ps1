@@ -156,7 +156,7 @@ if ($bitlockerOn) {
 # the boot-level nx flag above. Restored to Windows' own defaults: DEP,
 # SEHOP, bottom-up and high-entropy ASLR on. Mandatory ASLR stays off (it
 # can crash old apps). The previous settings are exported for rollback:
-# Set-ProcessMitigation -PolicyFilePath <exploit-protection-before.xml>
+# Set-ProcessMitigation -PolicyFilePath <mitigations-before.xml>
 #
 $mitigation = Get-ProcessMitigation -System -ErrorAction SilentlyContinue
 if ($mitigation) {
@@ -167,9 +167,9 @@ if ($mitigation) {
 	if ($mitigation.ASLR.HighEntropy -eq 'OFF') { $off += 'HighEntropy' }
 	if ($off -and $PSCmdlet.ShouldProcess('Exploit protection (system)', "Enable $($off -join ', ')")) {
 		if (-not (Test-DryRun)) {
-			$tmp = Join-Path $env:TEMP "exploit-protection-$PID.xml"
+			$tmp = Join-Path $env:TEMP "mitigations-$PID.xml"
 			Get-ProcessMitigation -RegistryConfigFilePath $tmp -ErrorAction SilentlyContinue | Out-Null
-			if (Test-Path $tmp) { Move-Item -Path $tmp -Destination (Join-Path $snapshot 'exploit-protection-before.xml') -Force }
+			if (Test-Path $tmp) { Move-Item -Path $tmp -Destination (Join-Path $snapshot 'mitigations-before.xml') -Force }
 			Set-ProcessMitigation -System -Enable $off
 		}
 		Write-Log -Level Info "Exploit protection system defaults re-enabled: $($off -join ', ')."

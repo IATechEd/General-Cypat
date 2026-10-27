@@ -22,7 +22,20 @@ Set-RegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name 'Limi
 # password is older than the max age must change it at its *next* logon -
 # the current session isn't affected.
 #
-$builtInRid = '-(500|501|503|504)$'
+$builtInRid = '-(500|501|502|503|504)$'   # Administrator, Guest, krbtgt, DefaultAccount, WDAGUtility
+# Accounts no account action may touch (password reset, deletion, expiry):
+# built-ins, the scoring engine's own accounts, and anything a service or
+# scheduled task runs as - changing those breaks Kerberos, scoring or the
+# service.
+$serviceAccountNames = @(@(Get-CimInstance -ClassName Win32_Service -ErrorAction SilentlyContinue | ForEach-Object { $_.StartName }) +
+	@(Get-ScheduledTask -ErrorAction SilentlyContinue | ForEach-Object { $_.Principal.UserId }) |
+	Where-Object { $_ } | ForEach-Object { ($_ -split '\\|@')[-1] -replace '^\.\\', '' } |
+	Where-Object { $_ -notmatch '^(LocalSystem|SYSTEM|LOCAL SERVICE|NETWORK SERVICE|LocalService|NetworkService)$' } | Select-Object -Unique)
+$isSystemAccount = {
+	param($u)
+	$u.SID.Value -match $builtInRid -or $u.Name -in $serviceAccountNames -or
+	"$($u.Name) $($u.FullName) $($u.Description)" -match '(?i)magistrate|scoring|cyber ?patriot|\bccs\b|aeacus|phocus|sarpedon'
+}
 # The primary/auto-login account keeps a non-expiring password: READMEs warn
 # that changing it "may lock you out", and an expired password forces exactly
 # that change at the next logon.
@@ -33,7 +46,7 @@ $readmeText = Get-ScenarioReadmeText -NoOpen
 if ($readmeText) { $you = (ConvertFrom-ReadmeText -Text $readmeText).You; if ($you) { $protected += $you } }
 Write-Log -Level Info "Password expiry left alone for primary account(s): $(($protected | Select-Object -Unique) -join ', ')"
 
-foreach ($u in (Get-LocalUser | Where-Object { $_.SID.Value -notmatch $builtInRid })) {
+foreach ($u in (Get-LocalUser | Where-Object { -not (& $isSystemAccount $_) })) {
 	if (-not $u.PasswordRequired -and $PSCmdlet.ShouldProcess($u.Name, 'Require a password')) {
 		net user $u.Name /passwordreq:yes | Out-Null
 		Write-Log -Level Info "Account '$($u.Name)': password now required."
@@ -91,30 +104,45 @@ if (Confirm-Action 'Rename the built-in Administrator and Guest accounts') {
 # is parsed from text, so a human confirms. Never touches built-in accounts,
 # the README's "(you)" account, or the account running this script.
 #
+# Shared by the README fixes and the password reset below: one password for
+# every created/reset account.
+$accountsDir = Join-Path (Get-StateRoot) 'Accounts'
+$newPasswords = [ordered]@{}
+# One password for every created/reset account: typed at the first
+# prompt, else cnf\scenario.psd1's DefaultPassword, else random per account.
+$meetsPolicy = { param($plain) $plain.Length -ge 14 -and $plain -cmatch '[A-Z]' -and $plain -cmatch '[a-z]' -and $plain -match '\d' -and $plain -match '[^A-Za-z0-9]' }
+$getPassword = {
+	param($user)
+	if ($null -eq $script:chosenPassword) {
+		$default = "$($Scenario.DefaultPassword)"
+		$hint = if ($default) { "Enter = '$default' from cnf\scenario.psd1" } else { 'Enter = random per account, saved to the run folder' }
+		$entered = Read-Host "Password for created/reset accounts ($hint)" -AsSecureString
+		$plain = if ($entered -and $entered.Length -gt 0) { [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($entered)) } else { $default }
+		if ($plain -and -not (& $meetsPolicy $plain)) {
+			Write-Log -Level Warn 'That password is shorter than 14 characters or lacks upper/lower/digit/symbol - it will be rejected by the password policy. Using random passwords instead.'
+			$plain = ''
+		}
+		$script:chosenPassword = if ($plain) { ConvertTo-SecureString $plain -AsPlainText -Force } else { $false }
+		if ($plain) { Write-Log -Level Info 'Created/reset accounts use the chosen password (not written to disk).' }
+	}
+	if ($script:chosenPassword) { return $script:chosenPassword }
+	$plain = New-RandomPassword
+	$newPasswords[$user] = $plain
+	return (ConvertTo-SecureString $plain -AsPlainText -Force)
+}
+$script:chosenPassword = $null
+$self = @($env:USERNAME, $(if ($readmeText) { (ConvertFrom-ReadmeText -Text $readmeText).You })) | Where-Object { $_ } | Select-Object -Unique
+$missing = @()
+
 $roster = if ($readmeText) { ConvertFrom-ReadmeText -Text $readmeText } else { $null }
 if ($roster -and $roster.Parsed) {
 	$authAdmins = @($roster.Administrators)
 	$authorized = $authAdmins + @($roster.Users)
-	$self = @($env:USERNAME, $roster.You) | Where-Object { $_ }
-	$local = @(Get-LocalUser | Where-Object { $_.SID.Value -notmatch $builtInRid })
+	$local = @(Get-LocalUser | Where-Object { -not (& $isSystemAccount $_) })
 	$adminNames = @(Get-LocalGroupMember -Group 'Administrators' -ErrorAction SilentlyContinue |
 			Where-Object { $_.ObjectClass -eq 'User' -and $_.PrincipalSource -eq 'Local' } | ForEach-Object { ($_.Name -split '\\')[-1] })
-	$accountsDir = Join-Path (Get-StateRoot) 'Accounts'
-	$newPasswords = [ordered]@{}
-	$getPassword = {
-		param($user)
-		if ($null -eq $script:chosenPassword) {
-			$entered = Read-Host 'Password for created/reset accounts (Enter = random per account, saved to the run folder)' -AsSecureString
-			$script:chosenPassword = if ($entered -and $entered.Length -gt 0) { $entered } else { $false }
-		}
-		if ($script:chosenPassword) { return $script:chosenPassword }
-		$plain = New-RandomPassword
-		$newPasswords[$user] = $plain
-		return (ConvertTo-SecureString $plain -AsPlainText -Force)
-	}
-	$script:chosenPassword = $null
 
-	$unlisted = @($local | Where-Object { $_.Name -notin $authorized -and $_.Name -notin $self } | ForEach-Object Name)
+	$unlisted = @($local | Where-Object { $_.Name -notin $authorized -and $_.Name -notin $self } | ForEach-Object { $_.Name })
 	if ($unlisted -and (Confirm-Action "Delete account(s) not in the README: $($unlisted -join ', ')")) {
 		foreach ($n in $unlisted) {
 			if ($PSCmdlet.ShouldProcess($n, 'Delete local account')) { Remove-LocalUser -Name $n; Write-Log -Level Warn "Deleted unauthorized account '$n'." }
@@ -132,7 +160,7 @@ if ($roster -and $roster.Parsed) {
 			if ($PSCmdlet.ShouldProcess($n, 'Add to Administrators')) { Add-LocalGroupMember -Group 'Administrators' -Member $n; Write-Log -Level Info "Added '$n' to Administrators." }
 		}
 	}
-	$disabled = @($local | Where-Object { $_.Name -in $authorized -and -not $_.Enabled } | ForEach-Object Name)
+	$disabled = @($local | Where-Object { $_.Name -in $authorized -and -not $_.Enabled } | ForEach-Object { $_.Name })
 	if ($disabled -and (Confirm-Action "Enable authorized account(s) that are disabled: $($disabled -join ', ')")) {
 		foreach ($n in $disabled) { if ($PSCmdlet.ShouldProcess($n, 'Enable')) { Enable-LocalUser -Name $n; Write-Log -Level Info "Enabled '$n'." } }
 	}
@@ -147,19 +175,26 @@ if ($roster -and $roster.Parsed) {
 			}
 		}
 	}
-	# Weak/unknown passwords are the most common scored account item and
-	# can't be detected - resetting every other user is the reliable fix.
-	$resettable = @(Get-LocalUser | Where-Object { $_.SID.Value -notmatch $builtInRid -and $_.Name -notin $self -and $_.Name -in $authorized -and $_.Name -notin $missing } | ForEach-Object Name)
-	if ($resettable -and (Confirm-Action "Set a new strong password for every authorized user except you: $($resettable -join ', ')")) {
-		foreach ($n in $resettable) {
-			if ($PSCmdlet.ShouldProcess($n, 'Set new password')) { Set-LocalUser -Name $n -Password (& $getPassword $n); Write-Log -Level Info "New password set for '$n'." }
-		}
+}
+
+#
+# Tier 2: new password for every local user except you (the account running
+# this and the README's "(you)") - works with or without a readable README.
+#
+# Weak/unknown passwords are the most common scored account item and
+# can't be detected - resetting every other user is the reliable fix.
+$resettable = @(Get-LocalUser | Where-Object { -not (& $isSystemAccount $_) -and $_.Name -notin $self -and $_.Name -notin $missing } | ForEach-Object { $_.Name })
+$skipped = @(Get-LocalUser | Where-Object { (& $isSystemAccount $_) -and $_.SID.Value -notmatch '-(500|501|503|504)$' } | ForEach-Object { $_.Name })
+if ($skipped) { Write-Log -Level Info "Left alone (krbtgt / scoring engine / service accounts): $($skipped -join ', ')" }
+if ($resettable -and (Confirm-Action "Set the new password for every user except you ($($self -join '/')): $($resettable -join ', ')")) {
+	foreach ($n in $resettable) {
+		if ($PSCmdlet.ShouldProcess($n, 'Set new password')) { Set-LocalUser -Name $n -Password (& $getPassword $n); Write-Log -Level Info "New password set for '$n'." }
 	}
-	if ($newPasswords.Count -gt 0 -and -not (Test-DryRun)) {
-		New-Item -ItemType Directory -Path $accountsDir -Force | Out-Null
-		$newPasswords.GetEnumerator() | ForEach-Object { "{0}`t{1}" -f $_.Key, $_.Value } | Set-Content -Path (Join-Path $accountsDir 'new-passwords.txt')
-		Write-Log -Level Warn "Generated passwords saved to $accountsDir\new-passwords.txt - keep it, delete it after the round."
-	}
+}
+if ($newPasswords.Count -gt 0 -and -not (Test-DryRun)) {
+	New-Item -ItemType Directory -Path $accountsDir -Force | Out-Null
+	$newPasswords.GetEnumerator() | ForEach-Object { "{0}`t{1}" -f $_.Key, $_.Value } | Set-Content -Path (Join-Path $accountsDir 'new-passwords.txt')
+	Write-Log -Level Warn "Generated passwords saved to $accountsDir\new-passwords.txt - keep it, delete it after the round."
 }
 
 Write-Log -Level Info 'Accounts: done.'

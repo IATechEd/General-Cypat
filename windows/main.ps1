@@ -34,13 +34,34 @@ Set-DryRun -Enabled ([bool]$WhatIfPreference)
 # category scripts invoked with "&" below via normal scope inheritance.
 #
 $scenarioPath = Join-Path $PSScriptRoot 'cnf\scenario.psd1'
-$Scenario = @{ CriticalServices = @(); RdpRequired = $false; RdpAllowedUsers = @() }
+$Scenario = @{ CriticalServices = @(); RdpRequired = $false; RdpAllowedUsers = @(); DefaultPassword = ''; NoUpdates = $false }
 if (Test-Path $scenarioPath) {
 	try {
 		$loaded = Import-PowerShellDataFile -Path $scenarioPath
 		foreach ($key in $loaded.Keys) { $Scenario[$key] = $loaded[$key] }
 	} catch {
-		Write-Log -Level Warn "Could not read cnf\scenario.psd1 ($($_.Exception.Message)); using empty defaults."
+		# A typo here would otherwise silently drop every protection.
+		Write-Log -Level Error "Could not read cnf\scenario.psd1: $($_.Exception.Message)"
+		if (-not (Confirm-Action 'Continue WITHOUT critical-service/RDP protection (n = stop and fix the file)')) { exit 2 }
+	}
+	# Entries must be service *names*; accept a display name and convert it,
+	# and stop on anything that matches no installed service (a typo there
+	# means that service isn't protected).
+	$resolved = @()
+	foreach ($entry in @($Scenario.CriticalServices | Where-Object { $_ })) {
+		$svc = Get-Service -Name $entry -ErrorAction SilentlyContinue
+		if (-not $svc) { $svc = Get-Service -DisplayName $entry -ErrorAction SilentlyContinue }
+		if ($svc) {
+			$resolved += @($svc | ForEach-Object { $_.Name })
+			if (@($svc | ForEach-Object { $_.Name }) -notcontains $entry) { Write-Log -Level Info "cnf\scenario.psd1: '$entry' is a display name - protecting service '$(@($svc | ForEach-Object { $_.Name }) -join ', ')'." }
+		} else {
+			Write-Log -Level Error "cnf\scenario.psd1: CriticalServices entry '$entry' matches no installed service (check: Get-Service *name*)."
+			if (-not (Confirm-Action "Continue with '$entry' unprotected")) { exit 2 }
+		}
+	}
+	$Scenario.CriticalServices = $resolved
+	foreach ($user in @($Scenario.RdpAllowedUsers | Where-Object { $_ })) {
+		if (-not (Get-LocalUser -Name $user -ErrorAction SilentlyContinue)) { Write-Log -Level Warn "cnf\scenario.psd1: RdpAllowedUsers entry '$user' is not a local user - it won't be added to Remote Desktop Users." }
 	}
 } else {
 	Write-Log -Level Warn 'cnf\scenario.psd1 not found - running with no critical-services protection. Copy it in and fill it out from the scenario README first if this is a real image.'
@@ -54,7 +75,7 @@ if ($readmeText) {
 	foreach ($entry in (ConvertFrom-ReadmeText -Text $readmeText).CriticalServices) {
 		$svc = Get-Service -Name $entry -ErrorAction SilentlyContinue
 		if (-not $svc) { $svc = Get-Service -DisplayName $entry -ErrorAction SilentlyContinue }
-		if ($svc) { $fromReadme += @($svc | ForEach-Object Name) }
+		if ($svc) { $fromReadme += @($svc | ForEach-Object { $_.Name }) }
 		else { Write-Log -Level Warn "README critical service '$entry' doesn't match any installed service name - protect it by hand in cnf\scenario.psd1." }
 	}
 }
@@ -152,3 +173,6 @@ try {
 }
 Write-Log -Level Info "Run artifacts saved under $runDir"
 if (@($results | Where-Object { $_.Status -ne 'OK' }).Count -gt 0) { exit 1 }
+# Explicit: otherwise the last native command's exit code (e.g. winget
+# without internet) leaks out as the script's exit code.
+exit 0

@@ -1,1 +1,21 @@
 .direnv/
+
+# Never commit VM images, run output or logs
+VMImage/
+**/VMImage/
+state/
+**/state/
+*.log
+*.evtx
+*.vmdk
+*.vmx
+*.vmem
+*.vmss
+*.nvram
+*.qcow2
+*.7z
+*.ova
+
+# Official answer keys / practice material
+feed/
+**/feed/

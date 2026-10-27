@@ -60,4 +60,14 @@ foreach ($name in ($critical | Where-Object { $_ -ne 'CSSClient' } | Select-Obje
 	}
 }
 
+# Report: third-party programs listening for connections. Inbound is now
+# default-deny, so if the README needs one of these reachable, add its
+# service to CriticalServices in cnf\scenario.psd1 and re-run Firewall.
+Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Sort-Object LocalPort -Unique | ForEach-Object {
+	$proc = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue
+	if ($proc.Path -and $proc.Path -notlike "$env:windir\*" -and $proc.Path -notmatch '(?i)\\(CyberPatriot|aeacus)\\') {
+		Write-Log -Level Warn "Listening, now subject to default-deny: port $($_.LocalPort) by $($proc.ProcessName) ($($proc.Path)) - allow it if the README needs it."
+	}
+}
+
 Write-Log -Level Info 'Firewall: done.'

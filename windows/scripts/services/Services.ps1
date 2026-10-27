@@ -19,7 +19,7 @@ function Disable-ServiceSafely {
 	if ($null -eq $svc) { return }
 	if ($svc.StartType -eq 'Disabled' -and $svc.Status -eq 'Stopped') { return }
 	if ($PSCmdlet.ShouldProcess($Name, 'Stop and disable')) {
-		if ($svc.Status -ne 'Stopped') { Stop-Service -Name $Name -Force -ErrorAction SilentlyContinue }
+		if ($svc.Status -ne 'Stopped') { $null = Stop-ServiceBounded -Name $Name }
 		Set-Service -Name $Name -StartupType Disabled -ErrorAction SilentlyContinue
 		Write-Log -Level Info "Disabled service: $Name"
 	}
@@ -29,11 +29,40 @@ function Disable-ServiceSafely {
 # Tier 1: safe to disable unconditionally (subject to the CriticalServices guard above).
 #
 $safeDisable = @(
-	'BTAGService', 'IISADMIN', 'SharedAccess', 'FTPSVC', 'MSiSCSI',
-	'wercplsupport', 'RasAuto', 'simptcp', 'SNMP', 'WMPNetworkSvc',
-	'RemoteRegistry', 'TlntSvr', 'RemoteAccess', 'SSDPSRV', 'upnphost'
+	'BTAGService', 'SharedAccess', 'MSiSCSI', 'wercplsupport', 'RasAuto',
+	'WMPNetworkSvc', 'SSDPSRV', 'upnphost'
 )
 foreach ($name in $safeDisable) { Disable-ServiceSafely -Name $name }
+
+#
+# Tier 2: services a scenario may *need* (web/FTP server, SNMP, printing,
+# remote administration). Disabling a required one is a penalty, so they're
+# listed and asked about together - and left out entirely when the README
+# mentions them.
+#
+$readmeText = Get-ScenarioReadmeText -NoOpen
+$roleServices = [ordered]@{
+	IISADMIN       = 'IIS Admin (web server)'
+	W3SVC          = 'World Wide Web Publishing (IIS web server)'
+	FTPSVC         = 'Microsoft FTP Service'
+	SNMP           = 'SNMP Service'
+	simptcp        = 'Simple TCP/IP Services'
+	TlntSvr        = 'Telnet Server'
+	RemoteRegistry = 'Remote Registry'
+	RemoteAccess   = 'Routing and Remote Access'
+	Spooler        = 'Print Spooler (printing)'
+}
+$readmeWords = @{ IISADMIN = 'IIS|web ?server|website|http'; W3SVC = 'IIS|web ?server|website|http'; FTPSVC = 'FTP'; SNMP = 'SNMP'
+	simptcp = 'simple TCP'; TlntSvr = 'telnet'; RemoteRegistry = 'remote registry'; RemoteAccess = 'routing|VPN|remote access'; Spooler = 'print' }
+$offer = @(foreach ($name in $roleServices.Keys) {
+		$svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+		if (-not $svc -or ($svc.StartType -eq 'Disabled' -and $svc.Status -eq 'Stopped') -or $critical -contains $name) { continue }
+		if ($readmeText -and $readmeText -match "(?i)$($readmeWords[$name])") { Write-Log -Level Info "Left '$name' ($($roleServices[$name])) alone: the README mentions it."; continue }
+		$name
+	})
+if ($offer -and (Confirm-Action "Disable service(s) not mentioned in the README: $(($offer | ForEach-Object { "$_ ($($roleServices[$_]))" }) -join ', ')")) {
+	foreach ($name in $offer) { Disable-ServiceSafely -Name $name -Label $roleServices[$name] }
+}
 
 #
 # Tier 1: images plant vulns by *disabling* core services too (seen on a
@@ -58,8 +87,9 @@ $mustRun = [ordered]@{
 }
 foreach ($name in $critical) { if (-not $mustRun.Contains($name)) { $mustRun[$name] = 'Automatic' } }
 
-# Scoring checks Windows Update as "set to automatic", not just "not disabled".
-$raiseToAutomatic = @('wuauserv')
+# Scoring checks Windows Update as "set to automatic", not just "not disabled"
+# - unless the README says not to update.
+$raiseToAutomatic = @(if (-not ((Test-ReadmeForbidsUpdates $readmeText) -or $Scenario.NoUpdates)) { 'wuauserv' })
 
 foreach ($name in $mustRun.Keys) {
 	$svc = Get-Service -Name $name -ErrorAction SilentlyContinue
@@ -67,7 +97,9 @@ foreach ($name in $mustRun.Keys) {
 	$startType = $mustRun[$name]
 	if ($svc.StartType -eq 'Automatic' -and $svc.Status -eq 'Stopped' -and $PSCmdlet.ShouldProcess($name, 'Start')) {
 		Start-Service -Name $name -ErrorAction SilentlyContinue
-		Write-Log -Level Info "Started stopped automatic service: $name"
+		Start-Sleep -Seconds 2
+		if ((Get-Service -Name $name).Status -eq 'Running') { Write-Log -Level Info "Started stopped automatic service: $name" }
+		else { Write-Log -Level Warn "Automatic service $name will not stay running - something is breaking it (check its event log entries, binary and permissions)." }
 		continue
 	}
 	$needsChange = $svc.StartType -eq 'Disabled' -or ($name -in $raiseToAutomatic -and $svc.StartType -ne 'Automatic')
@@ -114,7 +146,7 @@ foreach ($name in $sessionRisk.Keys) {
 
 	if (Confirm-Action "Disable service '$name' ($($sessionRisk[$name]))") {
 		if ($PSCmdlet.ShouldProcess($name, 'Stop and disable')) {
-			if ($svc.Status -ne 'Stopped') { Stop-Service -Name $name -Force -ErrorAction SilentlyContinue }
+			if ($svc.Status -ne 'Stopped') { $null = Stop-ServiceBounded -Name $name }
 			Set-Service -Name $name -StartupType Disabled -ErrorAction SilentlyContinue
 			Write-Log -Level Info "Disabled service: $name"
 		}
@@ -139,9 +171,6 @@ Get-ChildItem -Path 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction Silen
 	Write-Log -Level Info "Quoted unquoted service path for '$($_.PSChildName)': $fixed"
 }
 
-# Print Spooler: checklist item, and printing is essentially never needed on
-# a competition image - promoted to auto-apply (PrintNightmare-class risk too).
-Disable-ServiceSafely -Name 'Spooler'
 
 #
 # RDP - this is the registry setting Aeacus actually scores ("Remote desktop
@@ -155,8 +184,10 @@ if ($Scenario.RdpRequired) {
 		try { Add-LocalGroupMember -Group 'Remote Desktop Users' -Member $user -ErrorAction Stop }
 		catch { Write-Log -Level Warn "Could not add '$user' to Remote Desktop Users: $($_.Exception.Message)" }
 	}
-} elseif ($isRdpSession) {
-	if (Confirm-Action 'Deny Remote Desktop connections (your current session is on RDP - this can strand you)') {
+} elseif ($isRdpSession -or ($readmeText -and $readmeText -match '(?i)remote desktop|\bRDP\b')) {
+	# On RDP right now, or the README talks about Remote Desktop (it may be
+	# required) - ask instead of switching it off.
+	if (Confirm-Action 'Deny Remote Desktop connections (you are on RDP, or the README mentions Remote Desktop - check it is not required)') {
 		Set-RegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Type DWord -Value 1 -SnapshotDir $snapshot
 		Write-Log -Level Info 'RDP denied via registry.'
 	} else {

@@ -62,7 +62,9 @@ foreach ($share in (Get-SmbShare -ErrorAction SilentlyContinue)) {
 		Add-Finding 'Shares' "Non-default share '$($share.Name)' -> $($share.Path) (check the README; remove if not required)."
 	}
 	$open = Get-SmbShareAccess -Name $share.Name -ErrorAction SilentlyContinue |
-		Where-Object { $_.AccountName -match 'Everyone|ANONYMOUS' -and $_.AccessControlType -eq 'Allow' }
+		Where-Object { $_.AccountName -match 'Everyone|ANONYMOUS' -and $_.AccessControlType -eq 'Allow' } |
+		# Everyone:Read on a DC's NETLOGON/SYSVOL is the default.
+		Where-Object { -not ($share.Name -in 'NETLOGON', 'SYSVOL' -and $_.AccessRight -eq 'Read') }
 	foreach ($ace in $open) { Add-Finding 'Shares' "'$($share.Name)' grants $($ace.AccountName) $($ace.AccessRight)." }
 }
 
@@ -134,6 +136,22 @@ if ($winlogon.Shell -and $winlogon.Shell -ne 'explorer.exe') { Add-Finding 'Pers
 if ($winlogon.Userinit -and $winlogon.Userinit.TrimEnd(',').Trim() -notmatch '^[A-Za-z]:\\Windows\\system32\\userinit\.exe$') {
 	Add-Finding 'Persistence' "Winlogon Userinit is '$($winlogon.Userinit)' (expected C:\Windows\system32\userinit.exe,)."
 }
+# AppInit_DLLs load into every GUI process.
+foreach ($key in 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Windows') {
+	$w = Get-ItemProperty -Path $key -ErrorAction SilentlyContinue
+	if ($w.AppInit_DLLs) { Add-Finding 'Persistence' "AppInit_DLLs = '$($w.AppInit_DLLs)' (LoadAppInit_DLLs = $($w.LoadAppInit_DLLs)) in $key - loads into every program." }
+}
+# System PATH entries a normal user can write to, or that sit in user/temp
+# folders: a planted DLL or exe there is run in place of the real one.
+foreach ($dir in ([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';' | Where-Object { $_ } | Select-Object -Unique)) {
+	$expanded = [Environment]::ExpandEnvironmentVariables($dir)
+	if ($expanded -match '(?i)\\Users\\|\\Temp\\?|\\ProgramData\\|\\Public\\') { Add-Finding 'Persistence' "System PATH contains '$dir' (user/temp folder - check what's in it)." ; continue }
+	if (-not (Test-Path -LiteralPath $expanded)) { continue }
+	$weak = (Get-Acl -LiteralPath $expanded -ErrorAction SilentlyContinue).Access | Where-Object {
+		$_.AccessControlType -eq 'Allow' -and $_.IdentityReference -match '(?i)Everyone|\\Users$|Authenticated Users|INTERACTIVE' -and
+		$_.FileSystemRights -match 'FullControl|Modify|Write' }
+	if ($weak) { Add-Finding 'Persistence' "System PATH folder '$expanded' is writable by $(@($weak | ForEach-Object { $_.IdentityReference } | Select-Object -Unique) -join ', ')." }
+}
 $ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
 foreach ($k in (Get-ChildItem -Path $ifeo -ErrorAction SilentlyContinue)) {
 	$dbg = $k.GetValue('Debugger')
@@ -194,15 +212,114 @@ Get-SuspectSoftware | ForEach-Object {
 }
 
 #
-# Media and archives in user profiles - the usual "prohibited files" points.
-# Capped so a big profile can't flood the log; the full list goes to file.
+# Inventory of potentially malicious or unwanted FILES across the system.
+# Listed only (nothing is moved or deleted) to state\<run>\SystemAudit\
+# suspicious-items.csv - open it in Excel, or filter it in PowerShell:
+#   Import-Csv suspicious-items.csv | Where Severity -eq High | Format-Table
 #
-$mediaExt = '.mp3', '.mp4', '.wav', '.flac', '.ogg', '.m4a', '.aac', '.wma', '.avi', '.mkv', '.mov', '.wmv', '.zip', '.7z', '.rar', '.tar', '.gz'
-$media = @(Get-ChildItem -Path "$env:SystemDrive\Users" -Recurse -File -Force -ErrorAction SilentlyContinue |
-		Where-Object { $_.Extension -in $mediaExt -and $_.FullName -notmatch '\\AppData\\(Local\\(Microsoft|Packages|Temp)|Roaming\\Microsoft)\\' -and
-			$_.FullName -notmatch '\\\.[^\\]+\\' })  # skip tool caches in dot-folders (.m2, .gradle, .vscode)
-foreach ($f in ($media | Select-Object -First 50)) { Add-Finding 'Files' "Media/archive: $($f.FullName)" }
-if ($media.Count -gt 50) { Add-Finding 'Files' "...and $($media.Count - 50) more media/archive files (see findings.txt)." }
+$items = [System.Collections.Generic.List[object]]::new()
+function Add-Item {
+	param([ValidateSet('High', 'Medium', 'Low')][string]$Severity, [string]$Category, $File, [string]$Reason, [string]$Signed = '')
+	$hash = ''
+	if ($Severity -ne 'Low' -and $File.Length -lt 50MB) { $hash = (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash }
+	$items.Add([pscustomobject]@{
+			Severity = $Severity; Category = $Category; Path = $File.FullName; Reason = $Reason; Signed = $Signed
+			SizeKB = [math]::Round($File.Length / 1KB, 1); Modified = $File.LastWriteTime.ToString('yyyy-MM-dd HH:mm'); SHA256 = $hash
+		})
+}
+$toolRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)   # this toolkit (its state\ and Quarantine\)
+$toolNames = '(?i)exploit|shellshock|payload|backdoor|keylog|mimikatz|meterpreter|reverse.?shell|rev.?shell|bind.?shell|rootkit|ransom|keygen|hacktool|netcat|(?<![a-z])nc(64)?\.exe$|powersploit|bloodhound|sharphound|lazagne|psexec|crackmapexec|(?<![a-z])hydra(?![a-z])|sqlmap|(?<![a-z])pwn|cheat.?engine|trojan|\brat\.exe$|webshell|(?<![a-z0-9])(c99|r57)(?![a-z0-9])|juicypotato|printspoofer|rubeus|kerbrute|responder|(?<![a-z])tini\.exe$|(?<![a-z])ncat|powercat|nishang|dnscat|chisel|ngrok|(?<![a-z])plink\.exe$|(?<![a-z])socat'
+$credNames = '(?i)passw(or)?d|passwd|creds?\b|credential|secret|login|\.kdbx$|id_rsa|\.pem$|\.ppk$|\.key$|wallet'
+$execExt = '.exe', '.dll', '.sys', '.scr', '.com', '.cpl', '.msi'
+$scriptExt = '.ps1', '.psm1', '.bat', '.cmd', '.vbs', '.vbe', '.js', '.jse', '.hta', '.wsf', '.py', '.pyw', '.sh', '.pl', '.rb', '.jar'
+$mediaExt = '.mp3', '.mp4', '.wav', '.flac', '.ogg', '.m4a', '.aac', '.wma', '.avi', '.mkv', '.mov', '.wmv', '.m4v', '.mpg', '.mpeg', '.gif'
+$archiveExt = '.zip', '.7z', '.rar', '.tar', '.gz', '.tgz', '.iso', '.cab'
+$skip = '(?i)\\AppData\\(Local\\(Microsoft|Packages|Temp\\(chrome|msedge)|Google|Mozilla|Comms|ConnectedDevicesPlatform|D3DSCache|CrashDumps)|Roaming\\(Microsoft|Mozilla))\\|\\\.(m2|gradle|vscode|nuget|cache)\\|\\(node_modules|site-packages|__pycache__)\\'
+# Where planted files live: every profile, Public, ProgramData (non-Microsoft),
+# non-standard folders at the drive root, and the Windows temp folder.
+$standardRoot = '^(Windows|Program Files|Program Files \(x86\)|ProgramData|Users|PerfLogs|Recovery|\$Recycle\.Bin|System Volume Information|Documents and Settings|CyberPatriot|aeacus|inetpub|\$WinREAgent|OneDriveTemp|Config\.Msi)$'
+$scanRoots = @(Get-ChildItem -Path "$env:SystemDrive\Users" -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notin 'All Users', 'Default User' } | ForEach-Object { $_.FullName }) +
+	@(Get-ChildItem -Path $env:ProgramData -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^(Microsoft|Packages|regid\.|USOShared|USOPrivate|ssh|Package Cache|VMware|cypat-agent)' } | ForEach-Object { $_.FullName }) +
+	@(Get-ChildItem -Path "$env:SystemDrive\" -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch $standardRoot } | ForEach-Object { $_.FullName }) +
+	@("$env:windir\Temp") + @(Get-ChildItem -Path "$env:SystemDrive\" -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+$allFiles = foreach ($r in $scanRoots) {
+	if (Test-Path -LiteralPath $r -PathType Leaf) { Get-Item -LiteralPath $r -Force -ErrorAction SilentlyContinue }
+	else { Get-ChildItem -LiteralPath $r -Recurse -File -Force -ErrorAction SilentlyContinue }
+}
+$allFiles = @($allFiles)
+# Every copy of this toolkit (main.ps1 + lib\Report.psm1) - its scripts,
+# run logs and Quarantine\ are not findings.
+$toolRoots = @($toolRoot) + @($allFiles | Where-Object { $_.Name -eq 'Report.psm1' -and $_.Directory.Name -eq 'lib' -and (Test-Path -LiteralPath (Join-Path $_.Directory.Parent.FullName 'main.ps1')) } |
+		ForEach-Object { $_.Directory.Parent.FullName }) | Select-Object -Unique
+$files = @($allFiles | Where-Object {
+		$p = $_.FullName
+		$p -notmatch $skip -and -not ($toolRoots | Where-Object { $p.StartsWith($_ + '\', [StringComparison]::OrdinalIgnoreCase) })
+	})
+
+foreach ($f in $files) {
+	# One unreadable/locked file must not abort the whole scan.
+	try {
+	$name = $f.Name; $ext = $f.Extension.ToLower()
+	if ($name -match '(?i)^(desktop\.ini|thumbs\.db|ntuser\.|usrclass\.dat|pagefile|swapfile|hiberfil|DumpStack)') { continue }
+	if ($name -match $toolNames) { Add-Item High 'Hacking tool / exploit' $f 'Name matches a known tool or exploit keyword'; continue }
+	if ($name -match '(?i)\.(pdf|docx?|xlsx?|txt|jpe?g|png|mp[34])\.(exe|scr|com|bat|cmd|vbs|js|hta|lnk)$') { Add-Item High 'Disguised executable' $f 'Double extension'; continue }
+	if ($ext -in $execExt) {
+		$sig = (Get-AuthenticodeSignature -LiteralPath $f.FullName -ErrorAction SilentlyContinue).Status
+		if ($sig -ne 'Valid') { Add-Item $(if ($f.FullName -match '(?i)\\(Temp|Downloads|Public|AppData)\\') { 'High' } else { 'Medium' }) 'Unsigned program' $f 'Executable outside Program Files that is not validly signed' "$sig" }
+		elseif ($f.FullName -match '(?i)\\Users\\[^\\]+\\(Desktop|Documents|Downloads|Music|Pictures|Videos)\\') { Add-Item Low 'Program in user folder' $f 'Signed executable stored in a user folder' 'Valid' }
+		continue
+	}
+	if ($ext -in $scriptExt) {
+		# Scripts inside per-user program installs (AppData) are usually part of the app.
+		if ($f.FullName -match '(?i)\\AppData\\') { Add-Item Low 'Script' $f 'Script inside AppData (often part of an installed app)' }
+		else { Add-Item Medium 'Script' $f 'Script in a user/shared folder - check what it does' }
+		continue
+	}
+	if ($name -match $credNames) { Add-Item Medium 'Possible credentials' $f 'Name suggests stored passwords/keys'; continue }
+	if ($f.Attributes -band [IO.FileAttributes]::Hidden -and $f.FullName -match '(?i)\\Users\\' -and $f.FullName -notmatch '(?i)\\AppData\\' -and
+		$name -notmatch '(?i)\.(search-ms|mui|LOG\d?|regtrans-ms|blf|dat|ini|lnk|tmp)$' -and $f.FullName -notmatch '(?i)BitLockerDiscoveryVolumeContents|\\appcompat\\') { Add-Item Medium 'Hidden file' $f 'Hidden file in a user folder'; continue }
+	if ($ext -in $mediaExt) { Add-Item Low 'Media' $f 'Media file (prohibited on most images)'; continue }
+	if ($ext -in $archiveExt) { Add-Item Low 'Archive' $f 'Archive - may contain prohibited files or tools'; continue }
+	if (-not $ext -and $f.FullName -match '(?i)\\Users\\' -and $f.FullName -notmatch '(?i)\\AppData\\') { Add-Item Low 'No extension' $f 'Extensionless file in a user folder - often a planted note or password file' }
+	} catch { Write-Verbose "Skipped $($f.FullName): $($_.Exception.Message)" }
+}
+# Alternate data streams hide content behind an innocent file.
+foreach ($f in ($files | Where-Object { $_.FullName -match '(?i)\\Users\\[^\\]+\\(Desktop|Documents|Downloads|Pictures|Music|Videos)\\' } | Select-Object -First 3000)) {
+	try {
+		$streams = @(Get-Item -LiteralPath $f.FullName -Stream * -ErrorAction Stop | Where-Object { $_.Stream -notin ':$DATA', 'Zone.Identifier', 'SmartScreen' })
+		foreach ($st in $streams) { Add-Item Medium 'Alternate data stream' $f "Hidden stream '$($st.Stream)' ($($st.Length) bytes)" }
+	} catch { Write-Verbose "No stream info for $($f.FullName)" }
+}
+# Binaries planted in the Windows folders after install and not validly
+# signed (e.g. a rogue SIP/AMSI DLL in System32).
+$installed = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction SilentlyContinue).InstallDate
+if ($installed) {
+	foreach ($dir in "$env:windir\System32", "$env:windir\SysWOW64", "$env:windir\System32\drivers", "$env:windir") {
+		Get-ChildItem -LiteralPath $dir -File -Force -ErrorAction SilentlyContinue |
+			Where-Object { $_.Extension -in '.exe', '.dll', '.sys', '.scr', '.cpl', '.bat', '.ps1', '.vbs' -and $_.LastWriteTime -gt $installed.AddDays(1) } | ForEach-Object {
+				try {
+					$sig = (Get-AuthenticodeSignature -LiteralPath $_.FullName -ErrorAction Stop).Status
+					if ($sig -ne 'Valid') { Add-Item High 'Planted system file' $_ "Added to $dir after Windows was installed and not validly signed" "$sig" }
+				} catch { Write-Verbose "Could not check $($_.FullName)" }
+			}
+	}
+}
+# What Defender itself has caught.
+foreach ($t in @(Get-MpThreatDetection -ErrorAction SilentlyContinue)) {
+	foreach ($res in @($t.Resources)) {
+		$items.Add([pscustomobject]@{ Severity = 'High'; Category = 'Defender detection'; Path = "$res"; Reason = "Defender threat ID $($t.ThreatID) at $($t.InitialDetectionTime)"
+				Signed = ''; SizeKB = ''; Modified = ''; SHA256 = '' })
+	}
+}
+
+$auditDir = Join-Path (Get-StateRoot) 'SystemAudit'
+New-Item -ItemType Directory -Path $auditDir -Force -WhatIf:$false | Out-Null
+$order = @{ High = 0; Medium = 1; Low = 2 }
+$sorted = @($items | Sort-Object { $order[$_.Severity] }, Category, Path)
+$sorted | Export-Csv -Path (Join-Path $auditDir 'suspicious-items.csv') -NoTypeInformation -WhatIf:$false
+foreach ($i in ($sorted | Where-Object Severity -eq 'High')) { Add-Finding 'Files' "$($i.Category): $($i.Path) - $($i.Reason)" }
+Write-Log -Level Info ("File inventory: {0} High, {1} Medium, {2} Low - {3}\suspicious-items.csv (nothing was removed)." -f
+	@($sorted | Where-Object Severity -eq 'High').Count, @($sorted | Where-Object Severity -eq 'Medium').Count, @($sorted | Where-Object Severity -eq 'Low').Count, $auditDir)
 
 #
 # PATH directories non-admins can write to (planted-binary hijack).
@@ -227,12 +344,15 @@ if ($wd) {
 	$wdExe = Resolve-BinaryPath $wd.ImagePath
 	if ($wdExe -notmatch 'MsMpEng\.exe$' -or -not (Test-Path -LiteralPath $wdExe)) { Add-Finding 'Defender' "WinDefend ImagePath looks wrong: $($wd.ImagePath)" }
 	if (@($wd.DependOnService) -join ',' -ne 'RpcSs') { Add-Finding 'Defender' "WinDefend DependOnService is '$(@($wd.DependOnService) -join ',')' (expected RpcSs)." }
+	$wdSvc = Get-Service -Name WinDefend -ErrorAction SilentlyContinue
+	if ($wdSvc -and $wdSvc.Status -ne 'Running') {
+		Add-Finding 'Defender' "WinDefend is $($wdSvc.Status) (start type $($wdSvc.StartType)) - Defender is not protecting this machine. Check its Platform folder permissions, a renamed/replaced MsMpEng.exe, tampered service registry values, or a third-party AV; 'sfc /scannow' can repair system files."
+	}
 	if ($null -ne $wd.LaunchProtected -and $wd.LaunchProtected -ne 3) { Add-Finding 'Defender' "WinDefend LaunchProtected is $($wd.LaunchProtected) (expected 3 = protected process)." }
 }
 
 $dir = Join-Path (Get-StateRoot) 'SystemAudit'
 New-Item -ItemType Directory -Path $dir -Force -WhatIf:$false | Out-Null
-# @() on both sides: List[string] + array has no op_Addition in PowerShell 5.1.
-@($findings) + @($media | Select-Object -Skip 50 | ForEach-Object { "[Files] $($_.FullName)" }) |
+@($findings) |
 	Set-Content -Path (Join-Path $dir 'findings.txt') -WhatIf:$false
 Write-Log -Level Info "System Audit: $($findings.Count) finding(s), written to $dir\findings.txt."

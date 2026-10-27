@@ -35,6 +35,47 @@ if ($PSCmdlet.ShouldProcess('Local account policy', 'Apply password/lockout base
 }
 
 #
+# Never lock out the people running this. A new maximum password age
+# instantly expires any password older than it - including the primary
+# account's (images are built years before the round), and on a domain
+# controller net accounts changes the *domain* policy. Protected accounts
+# (you, the README's "(you)", the auto-login user) whose password is already
+# past the new maximum are set to "password never expires".
+#
+$maxAgeDays = 90
+$readmeText = Get-ScenarioReadmeText -NoOpen
+$winlogon = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction SilentlyContinue
+$protectedNames = @(@($env:USERNAME, $winlogon.DefaultUserName, $(if ($readmeText) { (ConvertFrom-ReadmeText -Text $readmeText).You })) |
+		Where-Object { $_ } | Select-Object -Unique)
+foreach ($name in $protectedNames) {
+	$local = Get-LocalUser -Name $name -ErrorAction SilentlyContinue
+	if ($local) {
+		if ($local.PasswordExpires -and $local.PasswordLastSet -and $local.PasswordLastSet -lt (Get-Date).AddDays(-$maxAgeDays) -and
+			$PSCmdlet.ShouldProcess($name, 'Password never expires (would be expired by the new policy)')) {
+			Set-LocalUser -Name $name -PasswordNeverExpires $true
+			Write-Log -Level Warn "'$name' (you / primary account) has a password older than $maxAgeDays days - set it to never expire so the new policy doesn't lock you out."
+		}
+		continue
+	}
+	if ($isDomainJoined) {
+		try {
+			$found = ([adsisearcher]"(&(objectCategory=person)(sAMAccountName=$name))").FindOne()
+			if (-not $found) { continue }
+			$entry = $found.GetDirectoryEntry()
+			$uac = [int]$entry.Properties['userAccountControl'].Value
+			$lastSet = [DateTime]::FromFileTimeUtc($found.Properties['pwdlastset'][0])
+			$neverExpires = ($uac -band 0x10000) -ne 0
+			if (-not $neverExpires -and $lastSet -lt (Get-Date).ToUniversalTime().AddDays(-$maxAgeDays) -and
+				$PSCmdlet.ShouldProcess("domain account $name", 'Password never expires (would be expired by the new policy)')) {
+				$entry.Properties['userAccountControl'].Value = $uac -bor 0x10000
+				$entry.CommitChanges()
+				Write-Log -Level Warn "Domain account '$name' (you / primary account) has a password older than $maxAgeDays days - set it to never expire so the new policy doesn't lock you out."
+			}
+		} catch { Write-Log -Level Warn "Could not check domain account '$name' for expiry: $($_.Exception.Message) - make sure you can still log in." }
+	}
+}
+
+#
 # Password complexity and reversible encryption have no net accounts switch -
 # they only live in secedit's System Access area. User Rights Assignment goes
 # in the same INF. Only the keys listed are written, so everything net
@@ -49,6 +90,17 @@ $serviceAccounts = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Silen
 $userRights = Get-UserRightsPlan -Current (Read-PrivilegeRights -InfPath (Join-Path $snapshot 'secedit.inf')) -ServiceAccounts $serviceAccounts
 foreach ($note in $userRights.Notes) {
 	if ($note -like 'REVIEW*') { Write-Log -Level Warn "User rights $note" } else { Write-Log -Level Info "User rights $note" }
+}
+# "Access this computer from the network" holds Everyone by default. Swapping
+# it for Authenticated Users is scored, but stops guest/anonymous access to
+# shares - which a scenario may need - so it's asked, not automatic.
+$networkRight = 'SeNetworkLogonRight'
+$networkMembers = if ($userRights.Changes.Contains($networkRight)) { @($userRights.Changes[$networkRight]) }
+else { @((Read-PrivilegeRights -InfPath (Join-Path $snapshot 'secedit.inf'))[$networkRight] | ForEach-Object { $_ -replace '^\*', '' }) }
+if ($networkMembers -contains 'S-1-1-0' -and
+	(Confirm-Action "Replace Everyone with Authenticated Users in 'Access this computer from the network' (guest/anonymous share access stops - say n if the README needs it)")) {
+	$userRights.Changes[$networkRight] = @(@($networkMembers | Where-Object { $_ -ne 'S-1-1-0' }) + 'S-1-5-11' | Select-Object -Unique)
+	Write-Log -Level Info "User rights ${networkRight}: Everyone replaced with Authenticated Users."
 }
 $areas = 'SECURITYPOLICY'
 $privilegeSection = ''
@@ -187,6 +239,8 @@ if ($isDomainJoined) {
 	Write-Log -Level Warn 'Machine is domain-joined: skipped NTLM deny-all restrictions (would risk breaking domain auth).'
 } elseif ($ntlmDependent -or $Scenario.RdpRequired) {
 	Write-Log -Level Warn 'Scenario needs file sharing or RDP (cnf\scenario.psd1): skipped NTLM deny-all restrictions (would block remote logons).'
+} elseif (-not (Confirm-Action 'Block ALL incoming and outgoing NTLM authentication (breaks SMB/RDP logons to and from other machines with local accounts)')) {
+	Write-Log -Level Info 'Skipped NTLM deny-all restrictions (declined).'
 } else {
 	$ntlmSettings = @(
 		@{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0'; Name = 'RestrictSendingNTLMTraffic'; Type = 'DWord'; Value = 2 }

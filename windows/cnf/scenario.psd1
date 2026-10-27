@@ -1,22 +1,50 @@
 @{
-	# Fill this in from the scenario README/scoring page BEFORE running
-	# main.ps1 - this is what stops the script from guessing on anything
-	# that's specific to this image and could cost points if touched wrong.
+	# Scenario settings: fill in from the README BEFORE running main.ps1.
+	# Only five settings, all optional. When the README file is readable
+	# on the machine, critical services, "you" and "do not update" are also
+	# picked up from it automatically; this file is the backup for READMEs
+	# that only open in a browser/scoring app, and the place to add anything
+	# the README parser missed. Listing extra things here only ever makes
+	# the scripts MORE careful.
 	#
-	# Authorized-user/admin detection is NOT configured here on purpose -
-	# scripts\accounts\UserAudit.ps1 finds and reads the README on the
-	# Desktop directly instead, so there's nothing to transcribe by hand.
+	# Users/admins are NOT set here: the scripts read them from the README
+	# and only ever ask before changing accounts.
+	#
+	# Syntax: strings in single quotes, lists as @('a', 'b'), $true/$false.
+	# main.ps1 stops (and asks) if this file has a syntax error or a
+	# service name that doesn't exist, so a typo can't silently drop
+	# protection.
 
-	# Service Name values (not display names) that must NEVER be stopped or
-	# disabled, e.g. a scenario's required web/database/game server.
-	# Check with: Get-Service | Select-Object Name, DisplayName
+	# Services the README calls critical/required. Use the service NAME
+	# (display names are converted). Find names with:
+	#     Get-Service | Sort-Object DisplayName | Format-Table Name, DisplayName
+	# Common ones:
+	#     IIS web: 'W3SVC', 'WAS'    IIS FTP: 'FTPSVC'    File sharing: 'LanmanServer'
+	#     DNS: 'DNS'    AD DS: 'NTDS'    DHCP: 'DHCPServer'    OpenSSH: 'sshd'
+	#     RDP: 'TermService'    SQL Server: 'MSSQLSERVER' or 'MSSQL$<INSTANCE>'
+	#     MySQL: 'MySQL80'    Apache: 'Apache2.4'    FileZilla Server: 'filezilla-server'
+	# Example: CriticalServices = @('W3SVC', 'WAS', 'LanmanServer')
 	CriticalServices  = @()
 
-	# Set $true only if the scenario explicitly requires Remote Desktop to
-	# stay reachable. Leave $false (the common case) to have RDP denied.
+	# $true only if the README says Remote Desktop must stay available.
+	# $true  -> RDP stays on, its firewall rules are enabled, the users below
+	#           are added to Remote Desktop Users.
+	# $false -> RDP is turned off (you're asked first if you are on RDP right
+	#           now or the README mentions Remote Desktop).
 	RdpRequired       = $false
 
-	# Used only when RdpRequired is $true - these users get added to the
-	# local Remote Desktop Users group instead of leaving RDP wide open.
+	# With RdpRequired = $true: users who need RDP (existing accounts).
+	# Example: RdpAllowedUsers = @('jdoe', 'asmith')
 	RdpAllowedUsers   = @()
+
+	# Password for accounts the Accounts category creates or resets (it asks
+	# first; press Enter at its password prompt to use this). Never applied
+	# to you. Needs 14+ characters with upper, lower, digit and symbol.
+	# Set to '' for a random password per account (written to
+	# state\<run>\Accounts\new-passwords.txt).
+	DefaultPassword   = 'CyberSecure1!2026'
+
+	# $true if the README says not to update the machine: skips Windows
+	# Update settings, app updates and update checks.
+	NoUpdates         = $false
 }

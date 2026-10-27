@@ -6,26 +6,66 @@ $appDir = Join-Path (Get-StateRoot) 'Applications'
 $readmeText = Get-ScenarioReadmeText -NoOpen
 
 #
-# Tier 2: prohibited software (hacking tools, remote access, P2P, games)
-# that the README doesn't name. Only programs with a silent uninstaller are
-# offered; the rest are listed for removal by hand. Asked per program.
+# Report only: potentially unwanted software. Nothing is uninstalled - only
+# the README (and you) can say what an image needs, and removing a required
+# program is a penalty. The list goes to the log, to
+# state\<run>\Applications\software-review.csv, and to the review report.
 #
-foreach ($app in (Get-SuspectSoftware)) {
-	$firstWord = ($app.DisplayName -split '\s+')[0]
-	if ($readmeText -and $readmeText -match [regex]::Escape($firstWord)) {
-		Write-Log -Level Info "Kept '$($app.DisplayName)': the README mentions '$firstWord'."
-		continue
+$systemSoftware = '(?i)^(Microsoft|Windows|Update for|Security Update|Intel|Realtek|NVIDIA|AMD )|Visual C\+\+|\.NET|Redistributable|Runtime|WebView2|OneDrive|VMware|Hyper-V|PC Health|Update Health|CyberPatriot|CCS Client'
+$suspectNames = @(Get-SuspectSoftware | ForEach-Object { $_.DisplayName })
+$installed = @(Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+		'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+		'Registry::HKEY_USERS\*\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+		Where-Object { $_.DisplayName -and $_.SystemComponent -ne 1 -and -not $_.ParentKeyName -and $_.ReleaseType -notmatch 'Update|Hotfix' } |
+		Sort-Object DisplayName -Unique)
+
+function Test-MentionedInReadme {
+	param($Name)
+	if (-not $readmeText) { return $false }
+	# The product's own name word: skip vendors and filler ("Google Chrome" ->
+	# Chrome, "Jellyfin Media Player" -> Jellyfin). Only one word is used, so
+	# generic words like "Media" can't match README prose.
+	$vendors = '^(google|mozilla|oracle|adobe|apple|the|microsoft)$'
+	$word = @($Name -split '[\s\-\(\),]+' | Where-Object { $_.Length -ge 3 -and $_ -notmatch '^\d' -and $_ -notmatch $vendors }) | Select-Object -First 1
+	if (-not $word) { return $false }
+	return $readmeText -match "(?i)(?<![A-Za-z0-9])$([regex]::Escape($word))(?![A-Za-z0-9])"
+}
+
+$review = foreach ($app in $installed) {
+	$suspect = $app.DisplayName -in $suspectNames
+	$mentioned = Test-MentionedInReadme $app.DisplayName
+	$reason = if ($suspect -and -not $mentioned) { 'Hacking/remote-access/P2P tool, not in README - likely prohibited' }
+	elseif ($suspect) { 'Tool the README mentions - required or prohibited? Read the README' }
+	elseif ($readmeText -and -not $mentioned -and $app.DisplayName -notmatch $systemSoftware -and $app.Publisher -notmatch '(?i)^Microsoft') { 'Not mentioned in README - authorized?' }
+	else { $null }
+	if (-not $reason) { continue }
+	[pscustomobject]@{
+		Program     = $app.DisplayName
+		Version     = $app.DisplayVersion
+		Publisher   = $app.Publisher
+		InstallDate = $app.InstallDate
+		Location    = $(if ($app.InstallLocation) { $app.InstallLocation.Trim('"') } else { '' })
+		Reason      = $reason
+		Uninstall   = $app.UninstallString
 	}
-	if (-not $app.QuietUninstallString) {
-		Write-Log -Level Warn "Prohibited-looking software '$($app.DisplayName)' has no silent uninstaller - remove by hand if unauthorized: $($app.UninstallString)"
-		continue
+}
+# Tool folders copied in rather than installed (no uninstall entry).
+$toolFolders = '(?i)^(nmap|zenmap|burp\s?suite\w*|metasploit\w*|cain|john(theripper)?|hashcat|ophcrack|wireshark|netcat|mimikatz|angry ?ip ?scanner)$'
+foreach ($root in "$env:ProgramFiles", "${env:ProgramFiles(x86)}", "$env:SystemDrive\") {
+	foreach ($dir in (Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $toolFolders })) {
+		$registered = @($installed | Where-Object { $_.InstallLocation -and $_.InstallLocation.Trim('"').TrimEnd('\') -ieq $dir.FullName }).Count -gt 0
+		if ($registered) { continue }
+		$review += [pscustomobject]@{ Program = $dir.Name; Version = ''; Publisher = ''; InstallDate = ''; Location = $dir.FullName
+			Reason = 'Tool folder with no uninstall entry (copied in)'; Uninstall = 'delete the folder' }
 	}
-	if ((Confirm-Action "Uninstall '$($app.DisplayName)' ($($app.Publisher)) - not mentioned in the README") -and
-		$PSCmdlet.ShouldProcess($app.DisplayName, 'Uninstall')) {
-		$proc = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $app.QuietUninstallString -PassThru -WindowStyle Hidden
-		if ($proc.WaitForExit(300000)) { Write-Log -Level Warn "Uninstalled '$($app.DisplayName)' (exit $($proc.ExitCode))." }
-		else { Write-Log -Level Warn "Uninstall of '$($app.DisplayName)' still running after 5 min - check it by hand." }
-	}
+}
+$review = @($review)
+if ($review.Count -gt 0) {
+	$appDirOut = Join-Path (Get-StateRoot) 'Applications'
+	New-Item -ItemType Directory -Path $appDirOut -Force -WhatIf:$false | Out-Null
+	$review | Export-Csv -Path (Join-Path $appDirOut 'software-review.csv') -NoTypeInformation -WhatIf:$false
+	foreach ($r in $review) { Write-Log -Level Warn "Software to review: $($r.Program) $($r.Version) - $($r.Reason)" }
+	Write-Log -Level Info "Software review list: $appDirOut\software-review.csv (nothing was uninstalled)."
 }
 
 #
