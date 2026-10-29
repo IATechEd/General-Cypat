@@ -12,10 +12,12 @@ mapfile -t shells < <(grep -E '^/' /etc/shells)
 #
 # Compile vanity tags for display in checklists
 # Create reverse-lookup associative array for matching backwards-matching from vanity to IDs
+confirm 'Exclude system users from audit'
+exclude_sys_users="${?}"
 declare -A reverse_lookup
 for entry in "${passwd[@]}"; do
 	IFS=':' read -rd $'\n' user _ uid gid _ _ shell <<<"${entry}"
-	confirm 'Exclude system users from audit' && [[ "${shell}" =~ /(nologin|false)$ ]] && continue
+	((exclude_sys_users)) && [[ "${shell}" =~ /(nologin|false)$ ]] && continue
 	user_vanities+=("$(id -- "${user}") sh=${shell@Q}")
 	reverse_lookup["${user_vanities["$((${#user_vanities[@]} - 1))"]}"]="${user}"
 done
@@ -84,10 +86,9 @@ for selection in "${selections[@]}"; do
 		passwd "${user}"
 	fi
 	if ((index['Set random password'])); then
-		rng_passwd="$(tr < /dev/random --complement --delete '[0-9!@#$%^&*()[]{};,.`~]' | head -c 4)"
-		rng_passwd+="$(mktemp XXXXXXXX --dry-run)"
-		rng_passwd+="$(tr < /dev/random --complement --delete '[0-9!@#$%^&*()[]{};,.`~]' | head -c 4)"
-		echo "${user}:${rng_passwd}"
+		symbols="$(tr < /dev/random --complement --delete '[0-9!@#$%^&*()[]{};,.`~]' | head -c 8)"
+		alphanumerics+="$(mktemp XXXXXXXX --dry-run)"
+		echo "${user}:${symbols:0:4}${alphanumerics}${symbols:4:4}"
 		chpasswd <<<"${user}:${rng_passwd}"
 	fi
 	if ((index['Expire password'])); then
