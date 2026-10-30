@@ -19,3 +19,23 @@ state/
 # Official answer keys / practice material
 feed/
 **/feed/
+
+# Local AI agent instructions, memory, settings and conversation artifacts
+AGENTS.md
+CLAUDE.md
+HANDOFF.md
+TASKS.md
+GEMINI.md
+SKILL.md
+.claude/
+.codex/
+.agents/
+.cursor/
+.clinerules/
+.cursorrules
+.cursorignore
+.aider*
+.github/copilot-instructions.md
+.github/instructions/
+.github/prompts/
+*.chatlog
