@@ -17,31 +17,41 @@ function Backup-CategoryState {
 	)
 	if (-not $script:StateRoot) { throw 'State root not set. Call Set-StateRoot first.' }
 	$dir = Join-Path $script:StateRoot $Category
-	New-Item -ItemType Directory -Path $dir -Force | Out-Null
+	New-Item -ItemType Directory -Path $dir -Force -WhatIf:$false | Out-Null
 	switch ($Category) {
 		'LocalPolicy' {
-			secedit /export /cfg (Join-Path $dir 'secedit.inf') /quiet | Out-Null
+			# Stage locally because state may reside on a shared folder.
+			$tmp = Join-Path $env:TEMP ("hardening-policy-{0}.inf" -f [guid]::NewGuid())
+			try {
+				secedit /export /cfg $tmp /quiet | Out-Null
+				if ($LASTEXITCODE -ne 0 -or -not (Test-Path $tmp)) { throw "secedit export failed (exit $LASTEXITCODE); LocalPolicy will not run without a snapshot." }
+				Copy-Item -LiteralPath $tmp -Destination (Join-Path $dir 'secedit.inf') -Force -WhatIf:$false -ErrorAction Stop
+			} finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue -WhatIf:$false }
 		}
 		'AuditPolicy' {
 			# auditpol can't write to a UNC path (state\ on a VM shared folder
 			# silently got no backup), so stage it in local temp.
-			$tmp = Join-Path $env:TEMP "auditpol-$PID.csv"
-			auditpol /backup /file:$tmp | Out-Null
-			if (Test-Path $tmp) {
-				Move-Item -Path $tmp -Destination (Join-Path $dir 'auditpol.csv') -Force
-			} else {
-				Write-Log -Level Warn 'auditpol /backup produced no file - AuditPolicy rollback snapshot is missing.'
-			}
+			$tmp = Join-Path $env:TEMP ("hardening-audit-{0}.csv" -f [guid]::NewGuid())
+			try {
+				auditpol /backup /file:$tmp | Out-Null
+				if ($LASTEXITCODE -ne 0 -or -not (Test-Path $tmp)) { throw "auditpol backup failed (exit $LASTEXITCODE); AuditPolicy will not run without a snapshot." }
+				Copy-Item -LiteralPath $tmp -Destination (Join-Path $dir 'auditpol.csv') -Force -WhatIf:$false -ErrorAction Stop
+			} finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue -WhatIf:$false }
 		}
 		'Firewall' {
-			netsh advfirewall export (Join-Path $dir 'firewall.wfw') | Out-Null
+			$tmp = Join-Path $env:TEMP ("hardening-firewall-{0}.wfw" -f [guid]::NewGuid())
+			try {
+				netsh advfirewall export $tmp | Out-Null
+				if ($LASTEXITCODE -ne 0 -or -not (Test-Path $tmp)) { throw "firewall export failed (exit $LASTEXITCODE); Firewall will not run without a snapshot." }
+				Copy-Item -LiteralPath $tmp -Destination (Join-Path $dir 'firewall.wfw') -Force -WhatIf:$false -ErrorAction Stop
+			} finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue -WhatIf:$false }
 		}
 		'Services' {
 			# StartType round-trips as Automatic even for "Automatic (Delayed
 			# Start)" - Get-Service doesn't expose the delayed flag, so a
 			# restore can silently drop delayed-start on a handful of services.
 			Get-Service | Select-Object Name, StartType, Status |
-				Export-Csv -Path (Join-Path $dir 'services.csv') -NoTypeInformation
+				Export-Csv -Path (Join-Path $dir 'services.csv') -NoTypeInformation -WhatIf:$false
 		}
 		'AdminTemplates' {
 			# No native export for this category - Set-RegistryValue captures
@@ -52,18 +62,18 @@ function Backup-CategoryState {
 			# values this category removes/sets are captured in registry.csv.
 			Get-MpPreference -ErrorAction SilentlyContinue |
 				Select-Object -Property * -ExcludeProperty Cim* |
-				ConvertTo-Json -Depth 3 | Set-Content -Path (Join-Path $dir 'mppreference.json')
+				ConvertTo-Json -Depth 3 | Set-Content -Path (Join-Path $dir 'mppreference.json') -WhatIf:$false
 		}
 		'Features' {
 			# Reference copy - re-enable anything removed with
 			# Enable-WindowsOptionalFeature -Online -FeatureName <name>.
 			Get-WindowsOptionalFeature -Online -ErrorAction SilentlyContinue | Where-Object State -eq 'Enabled' |
-				Select-Object -ExpandProperty FeatureName | Set-Content -Path (Join-Path $dir 'enabled-features.txt')
+				Select-Object -ExpandProperty FeatureName | Set-Content -Path (Join-Path $dir 'enabled-features.txt') -WhatIf:$false
 		}
 		'Accounts' {
 			# Reference copy only - account changes are undone by hand.
 			Get-LocalUser | Select-Object Name, Enabled, PasswordRequired, PasswordExpires, UserMayChangePassword, SID |
-				Export-Csv -Path (Join-Path $dir 'users.csv') -NoTypeInformation
+				Export-Csv -Path (Join-Path $dir 'users.csv') -NoTypeInformation -WhatIf:$false
 		}
 	}
 	Write-Log -Level Info "Captured $Category state to $dir"
@@ -81,16 +91,24 @@ function Restore-CategoryState {
 		}
 		'LocalPolicy' {
 			$file = Join-Path $SnapshotDir 'secedit.inf'
-			secedit /configure /db "$env:windir\Security\Database\secedit.sdb" /cfg $file /overwrite /quiet | Out-Null
+			if (-not (Test-Path -LiteralPath $file)) { throw "Missing LocalPolicy snapshot: $file" }
+			$db = Join-Path $env:TEMP ("hardening-restore-{0}.sdb" -f [guid]::NewGuid())
+			try {
+				secedit /configure /db $db /cfg $file /areas SECURITYPOLICY USER_RIGHTS /quiet | Out-Null
+				if ($LASTEXITCODE -ne 0) { throw "LocalPolicy restore failed (secedit exit $LASTEXITCODE)." }
+				Restore-RegistryValues -SnapshotDir $SnapshotDir
+			} finally { Remove-Item -LiteralPath $db -Force -ErrorAction SilentlyContinue }
 		}
 		'AuditPolicy' {
 			$tmp = Join-Path $env:TEMP "auditpol-restore-$PID.csv"
 			Copy-Item -Path (Join-Path $SnapshotDir 'auditpol.csv') -Destination $tmp -Force
 			auditpol /restore /file:$tmp | Out-Null
+			if ($LASTEXITCODE -ne 0) { throw "AuditPolicy restore failed (auditpol exit $LASTEXITCODE)." }
 			Remove-Item -Path $tmp -Force -ErrorAction SilentlyContinue
 		}
 		'Firewall' {
 			netsh advfirewall import (Join-Path $SnapshotDir 'firewall.wfw') | Out-Null
+			if ($LASTEXITCODE -ne 0) { throw "Firewall restore failed (netsh exit $LASTEXITCODE)." }
 		}
 		'Services' {
 			Restore-RegistryValues -SnapshotDir $SnapshotDir

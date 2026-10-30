@@ -2,6 +2,9 @@
 param()
 
 Enable-RequiredService -Name EventLog
+if (-not (Test-DryRun) -and (Get-Service -Name EventLog -ErrorAction Stop).Status -ne 'Running') {
+	throw 'EventLog is not running; audit settings were left unchanged. Review the service permissions/start configuration and retry.'
+}
 Write-Log -Level Info 'Audit Policy: capturing rollback snapshot.'
 $snapshot = Backup-CategoryState -Category AuditPolicy
 
@@ -9,12 +12,12 @@ $snapshot = Backup-CategoryState -Category AuditPolicy
 # fast, and forensic questions often depend on events planted in it.
 if (-not (Test-DryRun)) {
 	$tmp = Join-Path $env:TEMP "Security-$PID.evtx"
-	wevtutil epl Security $tmp 2>$null
+	& { $ErrorActionPreference = 'Continue'; wevtutil epl Security $tmp 2>$null }
 	if ($LASTEXITCODE -eq 0 -and (Test-Path $tmp)) {
 		Move-Item -Path $tmp -Destination (Join-Path $snapshot 'Security-before.evtx') -Force
 		Write-Log -Level Info 'Saved a copy of the Security event log before changing auditing.'
 	} else {
-		Write-Log -Level Warn "Could not export the Security event log (wevtutil exit $LASTEXITCODE)."
+		throw "Could not preserve the Security event log (wevtutil exit $LASTEXITCODE); audit settings were left unchanged."
 	}
 }
 

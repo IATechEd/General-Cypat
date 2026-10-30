@@ -34,8 +34,12 @@ function Test-MentionedInReadme {
 $review = foreach ($app in $installed) {
 	$suspect = $app.DisplayName -in $suspectNames
 	$mentioned = Test-MentionedInReadme $app.DisplayName
-	$reason = if ($suspect -and -not $mentioned) { 'Hacking/remote-access/P2P tool, not in README - likely prohibited' }
-	elseif ($suspect) { 'Tool the README mentions - required or prohibited? Read the README' }
+	$mention = Get-ReadmeMention -Text $readmeText -Name $app.DisplayName
+	$says = if ($mention) { " README says: ""$($mention.Sentence)""" } else { '' }
+	$reason = if ($mention) { "README context: verify the instructions.$says" }
+	elseif ($suspect -and -not $mentioned) { 'Hacking/remote-access/P2P tool, not in README - likely prohibited' }
+	elseif ($suspect -and $mention.Stance -eq 'required') { "Tool the README seems to require - keep unless it says otherwise.$says" }
+	elseif ($suspect) { "Tool the README mentions - required or prohibited?$says" }
 	elseif ($readmeText -and -not $mentioned -and $app.DisplayName -notmatch $systemSoftware -and $app.Publisher -notmatch '(?i)^Microsoft') { 'Not mentioned in README - authorized?' }
 	else { $null }
 	if (-not $reason) { continue }

@@ -47,7 +47,7 @@ Set-ExecutionPolicy Bypass -Scope Process -Force
   audit policy, security options, firewall on, Defender policy, UAC, DEP).
 - **Asks first (y/n):** anything a scenario might depend on, such as
   stopping a role service, account/roster changes, password resets,
-  service-config fixes, AD fixes, RDP, NTLM, backdoor tasks. Say **n** when
+  service-config fixes, AD fixes, RDP and NTLM. Say **n** when
   the README needs the thing.
 - **Never done by the scripts:** uninstalling software, deleting files,
   deleting users the README might need, changing Domain/Enterprise/Schema
@@ -67,9 +67,9 @@ Set-ExecutionPolicy Bypass -Scope Process -Force
 ### User Auditing (usually the biggest category: 5-7 items)
 Scripts: compare users and admins with the README, and offer to
 fix/create/reset. Report: groups, descriptions, missing users.
-- [ ] Unauthorized users removed. **Double-check against the README before
-      deleting.** Look-alike names (`Administrat0r`, hidden characters) are
-      flagged in the report.
+- [ ] Unauthorized users: confirm each against the README; the script
+      **disables** them (ask-first), preserving their accounts. Look-alike
+      names (`Administrat0r`, hidden characters) are flagged in the report.
 - [ ] Wrong admins demoted; missing admins promoted.
 - [ ] **README tasks:** create user X, create group Y, add users A,B to Y,
       put specific users in Remote Desktop Users. Scored as their own
@@ -86,18 +86,18 @@ fix/create/reset. Report: groups, descriptions, missing users.
       README allows it (renaming is ask-first because it needs typed names).
 
 ### Account Policy / Local Policy
-Scripts apply password, lockout, audit, user rights and security options.
+Scripts apply password, lockout, audit and security options; user-rights changes are ask-first.
 - [ ] Spot-check in `secpol.msc` after the run (and after reboot).
 - [ ] **Domain controller:** verify the values in `gpmc.msc` > Default Domain
       Policy (password/lockout) and Default Domain Controllers Policy (user
       rights, security options). Domain GPOs override local settings.
-- [ ] User Rights holding a named user are cleaned automatically. **Everyone
+- [ ] Review proposed user-rights changes and role dependencies. **Everyone
       in "Access this computer from the network"** is ask-first: say y
       unless the README needs guest/anonymous share access (scored on CP-18
       Server).
 
 ### Defensive Countermeasures
-Scripts: firewall on (all profiles), Defender policy, ASR rules, exclusions
+Scripts: firewall on (all profiles), Defender policy, ask-first ASR rules, exclusions
 removed, tamper/UI lockdowns removed.
 - [ ] Windows Security opens and shows everything green; definitions update.
 - [ ] Firewall: look at **inbound allow rules** for odd ports/programs

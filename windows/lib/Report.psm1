@@ -33,27 +33,29 @@ function Get-ReviewData {
 	$builtInRid = '-(500|501|503|504)$'
 	$readmeText = Get-ScenarioReadmeText -NoOpen
 	$roster = if ($readmeText) { ConvertFrom-ReadmeText -Text $readmeText } else { $null }
+	$rosterUsable = $roster -and $roster.Parsed -and -not $roster.RosterNeedsReview
 	# @(...) around the whole if: a one-name list would otherwise become a
 	# plain string, and string + array concatenates instead of combining.
 	$admins = @(if ($roster) { $roster.Administrators })
 	$authUsers = @(if ($roster) { $roster.Users })
 	$authorized = @($admins) + @($authUsers)
 
-	$adminMembers = @(Get-LocalGroupMember -Group 'Administrators' -ErrorAction SilentlyContinue |
-			Where-Object { $_.ObjectClass -eq 'User' } | ForEach-Object { ($_.Name -split '\\')[-1] })
+	$adminGroup = Get-LocalGroup -SID 'S-1-5-32-544' -ErrorAction SilentlyContinue
+	$adminSids = @(if ($adminGroup) { Get-LocalGroupMember -Group $adminGroup.Name -ErrorAction SilentlyContinue |
+			Where-Object { $_.ObjectClass -eq 'User' } | ForEach-Object { $_.SID.Value } })
 
 	#
 	# Users vs README
 	#
 	$users = foreach ($u in Get-LocalUser) {
 		$builtIn = $u.SID.Value -match $builtInRid
-		$isAdmin = $adminMembers -contains $u.Name
-		$role = if ($u.Name -in $admins) { 'Admin' } elseif ($u.Name -in $authUsers) { 'User' } elseif ($builtIn) { 'built-in' } else { 'NOT LISTED' }
+		$isAdmin = if ($adminGroup) { $adminSids -contains $u.SID.Value } else { $null }
+		$role = if (-not $rosterUsable) { 'Unknown - review README' } elseif ($u.Name -in $admins) { 'Admin' } elseif ($u.Name -in $authUsers) { 'User' } elseif ($builtIn) { 'built-in' } else { 'NOT LISTED' }
 		$actions = @()
-		if ($roster -and $roster.Parsed -and -not $builtIn) {
-			if ($role -eq 'NOT LISTED') { $actions += 'Not in README: remove if unauthorized' }
-			elseif ($isAdmin -and $role -eq 'User') { $actions += 'Remove from Administrators' }
-			elseif (-not $isAdmin -and $role -eq 'Admin') { $actions += 'Add to Administrators' }
+		if ($rosterUsable -and -not $builtIn) {
+			if ($role -eq 'NOT LISTED') { $actions += $(if ($u.Enabled) { 'Not in README: verify and disable if unauthorized' } else { 'Not in README: disabled; verify against the README' }) }
+			elseif ($null -ne $isAdmin -and $isAdmin -and $role -eq 'User') { $actions += 'Remove from Administrators' }
+			elseif ($null -ne $isAdmin -and -not $isAdmin -and $role -eq 'Admin') { $actions += 'Add to Administrators' }
 			if ($role -in 'Admin', 'User' -and -not $u.Enabled) { $actions += 'Enable account' }
 		}
 		if (-not $builtIn -and $u.Name -ne $roster.You) {
@@ -72,9 +74,9 @@ function Get-ReviewData {
 			Flag        = if ($actions | Where-Object { $_ -match 'Not in README|Remove from|invisible' }) { 'bad' } elseif ($actions) { 'warn' } else { '' }
 		}
 	}
-	$missing = @($authorized | Where-Object { $_ -notin @(Get-LocalUser | ForEach-Object { $_.Name }) } | ForEach-Object {
+	$missing = @(if ($rosterUsable) { $authorized | Where-Object { $_ -notin @(Get-LocalUser | ForEach-Object { $_.Name }) } | ForEach-Object {
 			[pscustomobject]@{ Name = $_; README = $(if ($_ -in $admins) { 'Admin' } else { 'User' }); Action = 'Listed in README but no account exists: create it'; Flag = 'bad' }
-		})
+		} })
 
 	#
 	# Groups: privileged groups should only hold authorized admins; custom
@@ -88,10 +90,10 @@ function Get-ReviewData {
 		$custom = $g.SID.Value -match '^S-1-5-21-'
 		if (-not $members -and -not $custom) { continue }
 		$notes = @()
-		if ($g.Name -in $privileged -and $roster -and $roster.Parsed) {
+		if ($g.Name -in $privileged -and $rosterUsable) {
 			$extra = @($members | Where-Object { $_.ObjectClass -eq 'User' -and $_.PrincipalSource -eq 'Local' } |
 					ForEach-Object { ($_.Name -split '\\')[-1] } | Where-Object { $_ -notin $admins -and $_ -ne 'Administrator' })
-			if ($extra) { $notes += "Not an authorized admin: $($extra -join ', ')" }
+			if ($extra) { $notes += "Not listed as an administrator; verify group membership: $($extra -join ', ')" }
 		}
 		if ($custom) {
 			$notes += 'Custom group'
@@ -101,7 +103,7 @@ function Get-ReviewData {
 			Group   = $g.Name
 			Members = $names -join ', '
 			Notes   = $notes -join '; '
-			Flag    = if ($notes -match 'Not an authorized') { 'bad' } elseif ($custom) { 'warn' } else { '' }
+			Flag    = if ($notes -match 'Not listed as an administrator' -or $custom) { 'warn' } else { '' }
 		}
 	}
 
@@ -183,11 +185,15 @@ function Get-ReviewData {
 				$word = @($_.DisplayName -split '[\s\-\(\),]+' | Where-Object { $_.Length -ge 3 -and $_ -notmatch '^\d' -and $_ -notmatch '^(google|mozilla|oracle|adobe|apple|the)$' }) | Select-Object -First 1
 				$inReadme = [bool]($readmeText -and $word -and $readmeText -match "(?i)(?<![A-Za-z0-9])$([regex]::Escape($word))(?![A-Za-z0-9])")
 				$isSuspect = $_.DisplayName -in $suspect
+				$mention = Get-ReadmeMention -Text $readmeText -Name $_.DisplayName
+				$says = if ($mention) { " - README: ""$($mention.Sentence)""" } else { '' }
 				[pscustomobject]@{
 					Program = $_.DisplayName; Version = $_.DisplayVersion; Publisher = $_.Publisher
-					README = $(if (-not $readmeText) { '?' } elseif ($inReadme) { 'mentioned' } else { 'not mentioned' })
-					Note = $(if ($isSuspect -and -not $inReadme) { 'hacking/remote/P2P tool - likely prohibited' } elseif ($isSuspect) { 'tool the README mentions - required or prohibited?' } elseif ($readmeText -and -not $inReadme) { 'not in README - authorized?' } else { '' })
-					Flag = $(if ($isSuspect -and -not $inReadme) { 'bad' } elseif ($readmeText -and -not $inReadme) { 'warn' } else { '' })
+					README = $(if (-not $readmeText) { '?' } elseif ($mention.Stance) { "mentioned ($($mention.Stance))" } elseif ($inReadme) { 'mentioned' } else { 'not mentioned' })
+					Note = $(if ($mention) { "README context; verify instructions$says" }
+						elseif ($isSuspect -and -not $inReadme) { 'hacking/remote/P2P tool - review authorization' }
+						elseif ($readmeText -and -not $inReadme) { 'not in README - authorized?' } else { '' })
+					Flag = $(if ($mention.Stance -eq 'prohibited' -or ($isSuspect -and -not $inReadme)) { 'bad' } elseif (($isSuspect -and $mention.Stance -ne 'required') -or ($readmeText -and -not $inReadme)) { 'warn' } else { '' })
 				}
 			})
 
@@ -214,12 +220,12 @@ function New-ReviewReport {
 	$css = 'body{font-family:Segoe UI,Arial,sans-serif;margin:24px;color:#222}h1{font-size:22px}h2{font-size:17px;margin-top:28px;border-bottom:1px solid #ccc}' +
 	'table{border-collapse:collapse;font-size:13px;width:100%}th,td{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top}' +
 	'th{background:#eee}tr.bad td{background:#fde2e2}tr.warn td{background:#fff4d6}tr.ok td{background:#e6f5e6}.muted{color:#777}li{margin:2px 0}'
-	$readme = if ($r -and $r.Parsed) {
+	$readme = if ($r -and $r.Parsed -and -not $r.RosterNeedsReview) {
 		"<ul><li><b>Authorized administrators:</b> $(ConvertTo-HtmlText ($r.Administrators -join ', '))</li>" +
 		"<li><b>Authorized users:</b> $(ConvertTo-HtmlText ($r.Users -join ', '))</li>" +
 		"<li><b>You:</b> $(ConvertTo-HtmlText $r.You)</li>" +
 		"<li><b>Critical services:</b> $(ConvertTo-HtmlText ($(if ($r.CriticalServices) { $r.CriticalServices -join ', ' } else { 'none listed' })))</li></ul>"
-	} else { '<p class="bad">README not found or its user lists could not be parsed - review accounts by hand.</p>' }
+	} else { '<p class="bad">README not found or its user lists may be incomplete - review accounts by hand.</p>' }
 	$findingRows = @($Findings | ForEach-Object {
 			if ($_ -match '^\[(\w+)\]\s*(.*)$') { [pscustomobject]@{ Area = $Matches[1]; Finding = $Matches[2]; Flag = 'warn' } }
 		})

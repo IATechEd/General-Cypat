@@ -4,12 +4,15 @@ param()
 Write-Log -Level Info 'Services: capturing rollback snapshot.'
 $snapshot = Backup-CategoryState -Category Services
 
+$readmeText = Get-ScenarioReadmeText -NoOpen
+$noUpdates = $Scenario.NoUpdates -or (Test-ReadmeForbidsUpdates $readmeText)
 $critical = @($Scenario.CriticalServices)
 if ($critical.Count -gt 0) {
 	Write-Log -Level Info "Protected by cnf\scenario.psd1, will not be touched: $($critical -join ', ')"
 }
 
 function Disable-ServiceSafely {
+	[CmdletBinding(SupportsShouldProcess)]
 	param([Parameter(Mandatory)][string]$Name, [string]$Label = $Name)
 	if ($critical -contains $Name) {
 		Write-Log -Level Warn "Skipped disabling '$Name' ($Label): listed in cnf\scenario.psd1 CriticalServices."
@@ -18,7 +21,7 @@ function Disable-ServiceSafely {
 	$svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
 	if ($null -eq $svc) { return }
 	if ($svc.StartType -eq 'Disabled' -and $svc.Status -eq 'Stopped') { return }
-	if ($PSCmdlet.ShouldProcess($Name, 'Stop and disable')) {
+	if ($PSCmdlet.ShouldProcess($Name, 'Stop and disable') -and -not (Test-DryRun)) {
 		if ($svc.Status -ne 'Stopped') { $null = Stop-ServiceBounded -Name $Name }
 		Set-Service -Name $Name -StartupType Disabled -ErrorAction SilentlyContinue
 		Write-Log -Level Info "Disabled service: $Name"
@@ -29,7 +32,7 @@ function Disable-ServiceSafely {
 # Tier 1: safe to disable unconditionally (subject to the CriticalServices guard above).
 #
 $safeDisable = @(
-	'BTAGService', 'SharedAccess', 'MSiSCSI', 'wercplsupport', 'RasAuto',
+	'BTAGService', 'SharedAccess', 'wercplsupport', 'RasAuto',
 	'WMPNetworkSvc', 'SSDPSRV', 'upnphost'
 )
 foreach ($name in $safeDisable) { Disable-ServiceSafely -Name $name }
@@ -40,7 +43,6 @@ foreach ($name in $safeDisable) { Disable-ServiceSafely -Name $name }
 # listed and asked about together - and left out entirely when the README
 # mentions them.
 #
-$readmeText = Get-ScenarioReadmeText -NoOpen
 $roleServices = [ordered]@{
 	IISADMIN       = 'IIS Admin (web server)'
 	W3SVC          = 'World Wide Web Publishing (IIS web server)'
@@ -51,9 +53,10 @@ $roleServices = [ordered]@{
 	RemoteRegistry = 'Remote Registry'
 	RemoteAccess   = 'Routing and Remote Access'
 	Spooler        = 'Print Spooler (printing)'
+	MSiSCSI        = 'Microsoft iSCSI Initiator (network storage)'
 }
 $readmeWords = @{ IISADMIN = 'IIS|web ?server|website|http'; W3SVC = 'IIS|web ?server|website|http'; FTPSVC = 'FTP'; SNMP = 'SNMP'
-	simptcp = 'simple TCP'; TlntSvr = 'telnet'; RemoteRegistry = 'remote registry'; RemoteAccess = 'routing|VPN|remote access'; Spooler = 'print' }
+	simptcp = 'simple TCP'; TlntSvr = 'telnet'; RemoteRegistry = 'remote registry'; RemoteAccess = 'routing|VPN|remote access'; Spooler = 'print'; MSiSCSI = 'iSCSI|network.?storage|storage area network|\bSAN\b' }
 $offer = @(foreach ($name in $roleServices.Keys) {
 		$svc = Get-Service -Name $name -ErrorAction SilentlyContinue
 		if (-not $svc -or ($svc.StartType -eq 'Disabled' -and $svc.Status -eq 'Stopped') -or $critical -contains $name) { continue }
@@ -89,13 +92,21 @@ foreach ($name in $critical) { if (-not $mustRun.Contains($name)) { $mustRun[$na
 
 # Scoring checks Windows Update as "set to automatic", not just "not disabled"
 # - unless the README says not to update.
-$raiseToAutomatic = @(if (-not ((Test-ReadmeForbidsUpdates $readmeText) -or $Scenario.NoUpdates)) { 'wuauserv' })
+$raiseToAutomatic = @(if (-not $noUpdates) { 'wuauserv' })
 
 foreach ($name in $mustRun.Keys) {
+	if ($name -in 'mpssvc', 'BFE') {
+		Write-Log -Level Info "Left '$name' to the Firewall category so required-access checks precede activation."
+		continue
+	}
+	if ($name -eq 'wuauserv' -and $noUpdates) {
+		Write-Log -Level Info 'Left wuauserv unchanged: updates are forbidden by the scenario or README.'
+		continue
+	}
 	$svc = Get-Service -Name $name -ErrorAction SilentlyContinue
 	if ($null -eq $svc) { continue }
 	$startType = $mustRun[$name]
-	if ($svc.StartType -eq 'Automatic' -and $svc.Status -eq 'Stopped' -and $PSCmdlet.ShouldProcess($name, 'Start')) {
+	if ($svc.StartType -eq 'Automatic' -and $svc.Status -eq 'Stopped' -and $PSCmdlet.ShouldProcess($name, 'Start') -and -not (Test-DryRun)) {
 		Start-Service -Name $name -ErrorAction SilentlyContinue
 		Start-Sleep -Seconds 2
 		if ((Get-Service -Name $name).Status -eq 'Running') { Write-Log -Level Info "Started stopped automatic service: $name" }
@@ -104,7 +115,7 @@ foreach ($name in $mustRun.Keys) {
 	}
 	$needsChange = $svc.StartType -eq 'Disabled' -or ($name -in $raiseToAutomatic -and $svc.StartType -ne 'Automatic')
 	if (-not $needsChange) { continue }
-	if ($PSCmdlet.ShouldProcess($name, "Set start type to $startType")) {
+	if ($PSCmdlet.ShouldProcess($name, "Set start type to $startType") -and -not (Test-DryRun)) {
 		try {
 			Set-Service -Name $name -StartupType $startType -ErrorAction Stop
 			if ($startType -eq 'Automatic') { Start-Service -Name $name -ErrorAction SilentlyContinue }
@@ -130,6 +141,10 @@ $sshListening = $null -ne (Get-NetTCPConnection -LocalPort 22 -State Listen -Err
 $isRemotingSession = $null -ne $PSSenderInfo
 
 foreach ($name in $sessionRisk.Keys) {
+	if ($name -eq 'SessionEnv' -and $Scenario.RdpRequired) {
+		Write-Log -Level Info "Skipped disabling '$name': the scenario requires RDP."
+		continue
+	}
 	if ($critical -contains $name) {
 		Write-Log -Level Warn "Skipped disabling '$name' ($($sessionRisk[$name])): listed in cnf\scenario.psd1 CriticalServices."
 		continue
@@ -145,7 +160,7 @@ foreach ($name in $sessionRisk.Keys) {
 	}
 
 	if (Confirm-Action "Disable service '$name' ($($sessionRisk[$name]))") {
-		if ($PSCmdlet.ShouldProcess($name, 'Stop and disable')) {
+		if ($PSCmdlet.ShouldProcess($name, 'Stop and disable') -and -not (Test-DryRun)) {
 			if ($svc.Status -ne 'Stopped') { $null = Stop-ServiceBounded -Name $name }
 			Set-Service -Name $name -StartupType Disabled -ErrorAction SilentlyContinue
 			Write-Log -Level Info "Disabled service: $name"
@@ -160,6 +175,7 @@ foreach ($name in $sessionRisk.Keys) {
 # the same path in quotes, so nothing about the service changes.
 #
 Get-ChildItem -Path 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction SilentlyContinue | ForEach-Object {
+	if ($_.PSChildName -eq 'wuauserv' -and $noUpdates) { return }
 	$imagePath = $_.GetValue('ImagePath', $null, 'DoNotExpandEnvironmentNames')
 	if (-not $imagePath -or $imagePath.StartsWith('"')) { return }
 	if ($imagePath -notmatch '^(?<exe>[^"]+?\.exe)(?<args>\s.*)?$') { return }
@@ -168,7 +184,8 @@ Get-ChildItem -Path 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction Silen
 	if ($exe -notmatch ' ' -or -not (Test-Path -LiteralPath ([Environment]::ExpandEnvironmentVariables($exe)))) { return }
 	$fixed = '"{0}"{1}' -f $exe, $arguments
 	Set-RegistryValue -Path $_.PSPath -Name 'ImagePath' -Type ExpandString -Value $fixed -SnapshotDir $snapshot
-	Write-Log -Level Info "Quoted unquoted service path for '$($_.PSChildName)': $fixed"
+	if (Test-DryRun) { Write-Log -Level Info "Would quote service path for '$($_.PSChildName)': $fixed" }
+	else { Write-Log -Level Info "Quoted unquoted service path for '$($_.PSChildName)': $fixed" }
 }
 
 
@@ -181,7 +198,7 @@ if ($Scenario.RdpRequired) {
 	Write-Log -Level Info 'Scenario requires RDP: allowing it and restricting to RdpAllowedUsers.'
 	Set-RegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Type DWord -Value 0 -SnapshotDir $snapshot
 	foreach ($user in @($Scenario.RdpAllowedUsers)) {
-		try { Add-LocalGroupMember -Group 'Remote Desktop Users' -Member $user -ErrorAction Stop }
+		try { if (-not (Test-DryRun) -and $PSCmdlet.ShouldProcess($user, 'Add to Remote Desktop Users')) { Add-LocalGroupMember -Group 'Remote Desktop Users' -Member $user -ErrorAction Stop } }
 		catch { Write-Log -Level Warn "Could not add '$user' to Remote Desktop Users: $($_.Exception.Message)" }
 	}
 } elseif ($isRdpSession -or ($readmeText -and $readmeText -match '(?i)remote desktop|\bRDP\b')) {
@@ -189,13 +206,15 @@ if ($Scenario.RdpRequired) {
 	# required) - ask instead of switching it off.
 	if (Confirm-Action 'Deny Remote Desktop connections (you are on RDP, or the README mentions Remote Desktop - check it is not required)') {
 		Set-RegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Type DWord -Value 1 -SnapshotDir $snapshot
-		Write-Log -Level Info 'RDP denied via registry.'
+		if (Test-DryRun) { Write-Log -Level Info 'Would deny RDP via registry.' }
+		else { Write-Log -Level Info 'RDP denied via registry.' }
 	} else {
 		Write-Log -Level Warn 'Skipped denying RDP: current session is RDP and user declined.'
 	}
 } else {
 	Set-RegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Type DWord -Value 1 -SnapshotDir $snapshot
-	Write-Log -Level Info 'RDP denied via registry.'
+	if (Test-DryRun) { Write-Log -Level Info 'Would deny RDP via registry.' }
+	else { Write-Log -Level Info 'RDP denied via registry.' }
 }
 
 Write-Log -Level Info 'Services: done.'

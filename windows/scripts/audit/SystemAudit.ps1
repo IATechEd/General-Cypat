@@ -15,6 +15,8 @@ function Add-Finding {
 	Write-Log -Level Warn "[$Area] $Text"
 }
 
+foreach ($review in (Get-PersistenceReview)) { Add-Finding $review.Area $review.Finding }
+
 function Test-MicrosoftSigned {
 	param([string]$Path)
 	if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $false }
@@ -167,8 +169,10 @@ if ($dnsPlugin) { Add-Finding 'Persistence' "DNS server loads plugin DLL: $dnsPl
 $runHives = @('HKLM:') + @(Get-ChildItem -Path 'Registry::HKEY_USERS' -ErrorAction SilentlyContinue |
 		Where-Object { $_.PSChildName -match '^S-1-5-21-[\d-]+$' } | ForEach-Object { "Registry::HKEY_USERS\$($_.PSChildName)" })
 foreach ($hive in $runHives) {
-	foreach ($sub in 'Run', 'RunOnce') {
+	foreach ($sub in 'Run', 'RunOnce', 'WOW6432Node\Run', 'WOW6432Node\RunOnce') {
+		# WOW6432Node belongs above Microsoft, not below CurrentVersion.
 		$key = "$hive\SOFTWARE\Microsoft\Windows\CurrentVersion\$sub"
+		if ($sub -like 'WOW6432Node\*') { $key = "$hive\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\$($sub -replace '^WOW6432Node\\', '')" }
 		$props = Get-ItemProperty -Path $key -ErrorAction SilentlyContinue
 		if (-not $props) { continue }
 		foreach ($prop in $props.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' }) {
@@ -185,7 +189,7 @@ foreach ($dir in $startupDirs) {
 	Get-ChildItem -Path $dir -File -Force -ErrorAction SilentlyContinue | Where-Object Name -ne 'desktop.ini' |
 		ForEach-Object { Add-Finding 'Autoruns' "Startup folder item: $($_.FullName)" }
 }
-Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -notlike '\Microsoft\*' } | ForEach-Object {
+Get-ScheduledTask -ErrorAction SilentlyContinue | ForEach-Object {
 	$commands = @($_.Actions | Where-Object { $_.Execute } | ForEach-Object { "$($_.Execute) $($_.Arguments)".Trim() })
 	if (@($commands | Where-Object { Test-SuspiciousCommand $_ }).Count -gt 0) {
 		Add-Finding 'Autoruns' "Scheduled task $($_.TaskPath)$($_.TaskName) [$($_.State)]: $($commands -join ' ; ')"
@@ -195,12 +199,28 @@ Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -no
 #
 # Network listeners owned by something other than a Windows binary.
 #
-Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Sort-Object LocalPort -Unique | ForEach-Object {
+# Binaries inside C:\Windows count only when they aren't validly signed: a
+# backdoor renamed and dropped into System32 (netcat as mfc.exe) looks like
+# a Windows file by location alone.
+Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Sort-Object LocalAddress, LocalPort, OwningProcess -Unique | ForEach-Object {
 	$proc = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue
 	$path = $proc.Path
-	if ($path -and $path -notlike "$env:windir\*") {
+	if (-not $path) { return }
+	if ($path -notlike "$env:windir\*") {
 		Add-Finding 'Network' "Port $($_.LocalPort) is listened on by $($proc.ProcessName) ($path)."
+	} elseif ((Get-AuthenticodeSignature -LiteralPath $path -ErrorAction SilentlyContinue).Status -ne 'Valid') {
+		Add-Finding 'Network' "Port $($_.LocalPort) is listened on by UNSIGNED $($proc.ProcessName) ($path) - likely a backdoor posing as a Windows file."
 	}
+}
+
+# Running programs that aren't validly signed (backdoors, RATs, miners).
+$seenPaths = @{}
+foreach ($proc in (Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path })) {
+	if ($seenPaths.ContainsKey($proc.Path)) { continue }
+	$seenPaths[$proc.Path] = $true
+	if ($proc.Path -like "$PSHOME\*" -or $proc.Path -match $scoringPaths -or $proc.Path -match '(?i)magistrate|aeacus|phocus|sarpedon') { continue }
+	$sig = (Get-AuthenticodeSignature -LiteralPath $proc.Path -ErrorAction SilentlyContinue).Status
+	if ($sig -and $sig -ne 'Valid') { Add-Finding 'Processes' "Running unsigned program: $($proc.ProcessName) (PID $($proc.Id)) $($proc.Path) [$sig]." }
 }
 
 #
@@ -227,6 +247,25 @@ function Add-Item {
 			SizeKB = [math]::Round($File.Length / 1KB, 1); Modified = $File.LastWriteTime.ToString('yyyy-MM-dd HH:mm'); SHA256 = $hash
 		})
 }
+
+# Look for password assignments in small readable text files. Do not return or
+# log the matched text: reports should identify the file, not copy credentials.
+# This is a heuristic; hashes, examples and application settings can match too.
+function Test-PossiblePlaintextCredential {
+	param([AllowEmptyString()][string]$Text)
+	if (-not $Text) { return $false }
+	$patterns = @(
+		'(?im)(?:^|[,{;\s])["'']?(?:password|passwd|passphrase)["'']?\s*[:=]\s*["'']?([^"'',;\s}\r\n<]+)',
+		'(?is)<(?:password|passwd|passphrase)\b[^>]*>\s*([^<\s]+)\s*</(?:password|passwd|passphrase)\s*>'
+	)
+	foreach ($pattern in $patterns) {
+		foreach ($match in [regex]::Matches($Text, $pattern)) {
+			$value = $match.Groups[1].Value
+			if ($value -and $value -notmatch '^\$\{' -and $value -notmatch '^(?i:null|none|false|true|changeme|example|placeholder|redacted|\*+)$') { return $true }
+		}
+	}
+	return $false
+}
 $toolRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)   # this toolkit (its state\ and Quarantine\)
 $toolNames = '(?i)exploit|shellshock|payload|backdoor|keylog|mimikatz|meterpreter|reverse.?shell|rev.?shell|bind.?shell|rootkit|ransom|keygen|hacktool|netcat|(?<![a-z])nc(64)?\.exe$|powersploit|bloodhound|sharphound|lazagne|psexec|crackmapexec|(?<![a-z])hydra(?![a-z])|sqlmap|(?<![a-z])pwn|cheat.?engine|trojan|\brat\.exe$|webshell|(?<![a-z0-9])(c99|r57)(?![a-z0-9])|juicypotato|printspoofer|rubeus|kerbrute|responder|(?<![a-z])tini\.exe$|(?<![a-z])ncat|powercat|nishang|dnscat|chisel|ngrok|(?<![a-z])plink\.exe$|(?<![a-z])socat'
 $credNames = '(?i)passw(or)?d|passwd|creds?\b|credential|secret|login|\.kdbx$|id_rsa|\.pem$|\.ppk$|\.key$|wallet'
@@ -234,6 +273,7 @@ $execExt = '.exe', '.dll', '.sys', '.scr', '.com', '.cpl', '.msi'
 $scriptExt = '.ps1', '.psm1', '.bat', '.cmd', '.vbs', '.vbe', '.js', '.jse', '.hta', '.wsf', '.py', '.pyw', '.sh', '.pl', '.rb', '.jar'
 $mediaExt = '.mp3', '.mp4', '.wav', '.flac', '.ogg', '.m4a', '.aac', '.wma', '.avi', '.mkv', '.mov', '.wmv', '.m4v', '.mpg', '.mpeg', '.gif'
 $archiveExt = '.zip', '.7z', '.rar', '.tar', '.gz', '.tgz', '.iso', '.cab'
+$credentialTextExt = '.txt', '.ini', '.cfg', '.conf', '.config', '.properties', '.xml', '.json'
 $skip = '(?i)\\AppData\\(Local\\(Microsoft|Packages|Temp\\(chrome|msedge)|Google|Mozilla|Comms|ConnectedDevicesPlatform|D3DSCache|CrashDumps)|Roaming\\(Microsoft|Mozilla))\\|\\\.(m2|gradle|vscode|nuget|cache)\\|\\(node_modules|site-packages|__pycache__)\\'
 # Where planted files live: every profile, Public, ProgramData (non-Microsoft),
 # non-standard folders at the drive root, and the Windows temp folder.
@@ -255,6 +295,19 @@ $files = @($allFiles | Where-Object {
 		$p = $_.FullName
 		$p -notmatch $skip -and -not ($toolRoots | Where-Object { $p.StartsWith($_ + '\', [StringComparison]::OrdinalIgnoreCase) })
 	})
+
+# Keep content scanning bounded. File names and hashes are recorded, but the
+# possible secret itself is never copied into the report or log.
+$credentialCandidates = @($files | Where-Object { $_.Extension.ToLower() -in $credentialTextExt -and $_.Length -gt 0 -and $_.Length -le 128KB })
+$credentialLimit = 20000
+if ($credentialCandidates.Count -gt $credentialLimit) { Write-Log -Level Warn "Credential-content scan limited to the first $credentialLimit of $($credentialCandidates.Count) candidate files; inspect remaining files manually." }
+foreach ($f in ($credentialCandidates | Select-Object -First $credentialLimit)) {
+	try {
+		# Get-Content is read-only; suppress inherited WhatIf for PS 5.1 provider calls.
+		$text = & { $WhatIfPreference = $false; Get-Content -LiteralPath $f.FullName -Raw -ErrorAction Stop }
+		if (Test-PossiblePlaintextCredential -Text $text) { Add-Item Medium 'Possible plaintext credential' $f 'Text contains a possible password assignment; inspect privately' }
+	} catch { Write-Verbose "Could not inspect credential candidates in $($f.FullName)." }
+}
 
 foreach ($f in $files) {
 	# One unreadable/locked file must not abort the whole scan.
@@ -278,7 +331,12 @@ foreach ($f in $files) {
 	if ($name -match $credNames) { Add-Item Medium 'Possible credentials' $f 'Name suggests stored passwords/keys'; continue }
 	if ($f.Attributes -band [IO.FileAttributes]::Hidden -and $f.FullName -match '(?i)\\Users\\' -and $f.FullName -notmatch '(?i)\\AppData\\' -and
 		$name -notmatch '(?i)\.(search-ms|mui|LOG\d?|regtrans-ms|blf|dat|ini|lnk|tmp)$' -and $f.FullName -notmatch '(?i)BitLockerDiscoveryVolumeContents|\\appcompat\\') { Add-Item Medium 'Hidden file' $f 'Hidden file in a user folder'; continue }
-	if ($ext -in $mediaExt) { Add-Item Low 'Media' $f 'Media file (prohibited on most images)'; continue }
+	if ($ext -in $mediaExt) {
+		# Media in user/Public folders is a scored "prohibited files" item on
+		# most images - Medium so it reaches the review report; app assets stay Low.
+		$userMedia = $f.FullName -match '(?i)\\Users\\' -and $f.FullName -notmatch '(?i)\\AppData\\'
+		Add-Item $(if ($userMedia) { 'Medium' } else { 'Low' }) 'Media' $f 'Media file (prohibited on most images)'; continue
+	}
 	if ($ext -in $archiveExt) { Add-Item Low 'Archive' $f 'Archive - may contain prohibited files or tools'; continue }
 	if (-not $ext -and $f.FullName -match '(?i)\\Users\\' -and $f.FullName -notmatch '(?i)\\AppData\\') { Add-Item Low 'No extension' $f 'Extensionless file in a user folder - often a planted note or password file' }
 	} catch { Write-Verbose "Skipped $($f.FullName): $($_.Exception.Message)" }
@@ -296,7 +354,10 @@ $installed = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Sile
 if ($installed) {
 	foreach ($dir in "$env:windir\System32", "$env:windir\SysWOW64", "$env:windir\System32\drivers", "$env:windir") {
 		Get-ChildItem -LiteralPath $dir -File -Force -ErrorAction SilentlyContinue |
-			Where-Object { $_.Extension -in '.exe', '.dll', '.sys', '.scr', '.cpl', '.bat', '.ps1', '.vbs' -and $_.LastWriteTime -gt $installed.AddDays(1) } | ForEach-Object {
+			# CreationTime too: a copied file keeps its original (old)
+			# LastWriteTime but gets a new creation time.
+			Where-Object { $_.Extension -in '.exe', '.dll', '.sys', '.scr', '.cpl', '.bat', '.ps1', '.vbs' -and
+				($_.LastWriteTime -gt $installed.AddDays(1) -or $_.CreationTime -gt $installed.AddDays(1)) } | ForEach-Object {
 				try {
 					$sig = (Get-AuthenticodeSignature -LiteralPath $_.FullName -ErrorAction Stop).Status
 					if ($sig -ne 'Valid') { Add-Item High 'Planted system file' $_ "Added to $dir after Windows was installed and not validly signed" "$sig" }

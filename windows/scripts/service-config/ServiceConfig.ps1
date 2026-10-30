@@ -3,7 +3,7 @@ param()
 
 # Configuration hardening for the server roles competition images ship: web
 # (IIS/Apache/PHP), FTP, file sharing, SSH, Remote Desktop, DNS, DHCP and
-# databases. Only roles that are actually installed are checked.
+# databases, plus Chrome HTTPS policy review. Server checks are gated by installed roles.
 #
 # - Every check is written to state\<run>\ServiceConfig\service-review.csv
 #   (and the review report), insecure or not.
@@ -27,6 +27,87 @@ function Add-Check {
 		})
 	if ($Insecure) { Write-Log -Level Warn "[$Service] $Setting is '$Current' (recommended: $Recommended)$(if ($Action -eq 'Report') { ' - review by hand' })" }
 	return $Insecure
+}
+
+# Unknown settings are review findings, never implicit passes or fix requests.
+function Add-ServiceReview {
+	param([string]$Service, [string]$Setting, [string]$Current, [string]$Recommended, [string]$Note)
+	$rows.Add([pscustomobject]@{
+		Service = $Service; Setting = $Setting; Current = $Current; Recommended = $Recommended
+		Status = 'Review'; Action = 'Report'; Note = $Note
+	})
+	Write-Log -Level Warn "[$Service] $Setting - manual review required."
+}
+
+function Invoke-FileZillaReview {
+	param([object[]]$Services)
+	foreach ($svc in $Services) {
+		# Do not infer active server settings from client/GUI XML, an old backup,
+		# a default path, or a password/hash merely being present on disk.
+		$context = "Service: $($svc.Name). Confirm the installed version and connect to this server instance; configuration paths and schemas differ by release. Preserve README-required FTP access."
+		Add-ServiceReview 'FileZilla Server' "AutoBan ($($svc.Name))" 'not determined' 'review failed-login protection' "$context Current releases: Server > Configure > Protocol settings > Autoban; inspect login delay and ban duration (zero duration applies no ban). Legacy releases: Edit > Settings > Autoban; inspect Enable automatic bans, attempt threshold and ban duration. Choose values compatible with legitimate clients/shared IPs; no changes made. Reference: https://filezillapro.com/docs/server/advanced-options/autoban-filezilla-server/"
+		Add-ServiceReview 'FileZilla Server' "Administration authentication ($($svc.Name))" 'not determined' 'strong admin authentication; restrict administration exposure' "$context Current releases: Server > Configure > Administration > Connection; review the administration password and local/additional listeners, then Connection security for TLS/certificate settings. Legacy releases: Edit > Settings > Admin Interface settings; review admin password, bindings and allowed IPs. A saved GUI connection password does not prove server authentication. Verify authenticated access without recording secrets; retain a working admin session and required remote administration before approved changes. Reference: https://filezillapro.com/docs/server/advanced-options/configure-administration-interface-server/"
+	}
+}
+
+function Get-ChromeHttpsPolicySnapshot {
+	# Explicit registry views avoid depending on the bitness of PowerShell.
+	# HKCU is the executing account only (possibly an elevated alternate user).
+	param([Microsoft.Win32.RegistryHive]$Hive, [Microsoft.Win32.RegistryView]$View)
+	$base = $null; $key = $null; $app = $null; $allow = $null
+	$result = [pscustomobject]@{
+		Source = "$Hive/$View"; Evidence = $false; State = 'absent'; Values = @{}; Allowlist = 'absent'
+	}
+	try {
+		$base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($Hive, $View)
+		$app = $base.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe', $false)
+		$result.Evidence = $null -ne $app
+		$key = $base.OpenSubKey('SOFTWARE\Policies\Google\Chrome', $false)
+		if ($null -ne $key) {
+			$result.Evidence = $true; $result.State = 'read'
+			foreach ($name in 'HttpsOnlyMode', 'HttpsUpgradesEnabled') {
+				if ($name -in $key.GetValueNames()) {
+					$result.Values[$name] = @{ Kind = $key.GetValueKind($name).ToString(); Value = $key.GetValue($name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) }
+				}
+			}
+			$allow = $key.OpenSubKey('HttpAllowlist', $false)
+			if ($null -ne $allow) { $result.Allowlist = "present ($(@($allow.GetValueNames()).Count) stored entries; contents not evaluated)" }
+			elseif ('HttpAllowlist' -in $key.GetValueNames()) { $result.Allowlist = 'unexpected value at policy root; verify policy format' }
+		}
+	} catch {
+		# Do not include exception text: only scope and availability are needed.
+		$result.State = 'unreadable'; $result.Allowlist = 'not determined'
+	} finally {
+		foreach ($handle in @($allow, $app, $key, $base)) { if ($null -ne $handle) { $handle.Dispose() } }
+	}
+	return $result
+}
+
+function Invoke-ChromeHttpsReview {
+	$snapshots = @(foreach ($hive in 'LocalMachine', 'CurrentUser') {
+		foreach ($view in 'Registry64', 'Registry32') { Get-ChromeHttpsPolicySnapshot -Hive $hive -View $view }
+	})
+	$installed = @(@("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") |
+		Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }).Count -gt 0
+	if (-not $installed -and @($snapshots | Where-Object { $_.Evidence -or $_.State -eq 'unreadable' }).Count -eq 0) { return }
+	$note = 'Stored mandatory registry evidence only; not an effective-state verdict. In each required Chrome profile, check chrome://version, reload chrome://policy and inspect policy status, source, scope, precedence and errors. Check Settings > Privacy and security > Security > Always use secure connections (wording varies), plus HTTP exceptions/HttpAllowlist. HKCU covers only the executing account; other users, profiles, recommended and cloud policies are not inspected. Absent/unsupported policy does not establish the user setting or version default. Preserve README-required HTTP sites. No changes made. Reference: https://chromeenterprise.google/policies/#HttpsOnlyMode'
+	foreach ($snapshot in $snapshots) {
+		foreach ($name in 'HttpsOnlyMode', 'HttpsUpgradesEnabled') {
+			$current = if ($snapshot.State -eq 'unreadable') { 'not determined (registry unreadable)' } else { 'not configured in this scope/view' }
+			if ($snapshot.State -eq 'read' -and $snapshot.Values.ContainsKey($name)) {
+				$entry = $snapshot.Values[$name]
+				# Display only known primitive policy values, never arbitrary data.
+				$current = 'unrecognized value or registry type; inspect chrome://policy'
+				if ($name -eq 'HttpsOnlyMode' -and $entry.Kind -eq 'String' -and $entry.Value -cin @('allowed', 'disallowed', 'force_enabled', 'force_balanced_enabled')) {
+					$current = "$($entry.Value) (stored REG_SZ; version support unverified)"
+				} elseif ($name -eq 'HttpsUpgradesEnabled' -and $entry.Kind -eq 'DWord' -and $entry.Value -in 0, 1) {
+					$current = "$($entry.Value) (stored REG_DWORD; automatic upgrades are distinct from HTTPS-only enforcement)"
+				}
+			}
+			Add-ServiceReview 'Chrome' "$name ($($snapshot.Source))" $current 'verify effective HTTPS protection and scenario exceptions' $note
+		}
+		Add-ServiceReview 'Chrome' "HttpAllowlist ($($snapshot.Source))" $snapshot.Allowlist 'review required HTTP exceptions' $note
+	}
 }
 
 function Backup-ConfigFile {
@@ -59,10 +140,19 @@ function Invoke-ServiceFixes {
 # Plain-text config helpers (sshd_config, php.ini, my.ini, httpd.conf).
 #
 function Get-ConfigValue {
-	# Last active (uncommented) value of Key, or $null.
-	param([string[]]$Lines, [string]$Key)
+	# INI sections and SSH Match blocks have different scopes. SSH uses the
+	# first global value; INI settings use the last value in the named section.
+	param([string[]]$Lines, [string]$Key, [string]$Section, [string]$StopAt)
 	$value = $null
-	foreach ($l in $Lines) { if ($l -match "^\s*$([regex]::Escape($Key))\s*(=|\s)\s*(.*?)\s*$") { $value = $Matches[2].Trim('"') } }
+	$inSection = -not $Section
+	foreach ($l in $Lines) {
+		if ($StopAt -and $l -match $StopAt) { break }
+		if ($Section -and $l -match '^\s*\[([^]]+)\]\s*(?:[;#].*)?$') { $inSection = $Matches[1] -ieq $Section; continue }
+		if ($inSection -and $l -match "^\s*$([regex]::Escape($Key))\s*(=|\s)\s*(.*?)\s*$") {
+			$value = $Matches[2].Trim('"')
+			if ($StopAt) { break }
+		}
+	}
 	return $value
 }
 
@@ -74,16 +164,26 @@ function Set-ConfigValue {
 	$k = [regex]::Escape($Key)
 	$newLine = "$Key$Separator$Value"
 	$list = [System.Collections.Generic.List[string]]::new([string[]]$Lines)
-	$active = -1; $commented = -1
-	for ($i = 0; $i -lt $list.Count; $i++) {
-		if ($list[$i] -match "^\s*$k\s*(=|\s)") { $active = $i }
+	$active = -1; $commented = -1; $start = 0; $end = $list.Count; $sectionFound = -not $Section
+	if ($Section) {
+		$headers = @($list | Where-Object { $_ -match '^\s*\[([^]]+)\]\s*(?:[;#].*)?$' -and $Matches[1] -ieq $Section })
+		if ($headers.Count -gt 1) { throw "Multiple [$Section] sections found; review configuration manually." }
+		for ($i = 0; $i -lt $list.Count; $i++) {
+			if ($list[$i] -match '^\s*\[([^]]+)\]\s*(?:[;#].*)?$') {
+				if ($sectionFound) { $end = $i; break }
+				if ($Matches[1] -ieq $Section) { $start = $i + 1; $sectionFound = $true }
+			}
+		}
+		if (-not $sectionFound) { $list.Add("[$Section]"); $list.Add($newLine); return , $list.ToArray() }
+	}
+	if ($InsertBefore) { for ($i = $start; $i -lt $end; $i++) { if ($list[$i] -match $InsertBefore) { $end = $i; break } } }
+	for ($i = $start; $i -lt $end; $i++) {
+		if ($list[$i] -match "^\s*$k\s*(=|\s)") { $active = $i; if ($InsertBefore) { break } }
 		elseif ($commented -lt 0 -and $list[$i] -match "^\s*[#;]\s*$k\s*(=|\s)") { $commented = $i }
 	}
 	if ($active -ge 0) { $list[$active] = $newLine; return , $list.ToArray() }
 	if ($commented -ge 0 -and -not $InsertBefore) { $list[$commented] = $newLine; return , $list.ToArray() }
-	$at = $list.Count
-	if ($InsertBefore) { for ($i = 0; $i -lt $list.Count; $i++) { if ($list[$i] -match $InsertBefore) { $at = $i; break } } }
-	elseif ($Section) { for ($i = 0; $i -lt $list.Count; $i++) { if ($list[$i].Trim() -ieq "[$Section]") { $at = $i + 1; break } } }
+	$at = $end
 	$list.Insert($at, $newLine)
 	return , $list.ToArray()
 }
@@ -212,7 +312,9 @@ if ((Get-Service -Name LanmanServer -ErrorAction SilentlyContinue).Status -eq 'R
 		}
 	}
 	# Shares open to Everyone/Guests/Anonymous for writing -> read only.
-	foreach ($share in @(Get-SmbShare -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^(ADMIN\$|IPC\$|[A-Z]\$|print\$)$' })) {
+	$defaultShare = '^(ADMIN\$|IPC\$|[A-Z]\$|print\$|NETLOGON|SYSVOL)$'
+	$extraShares = @(Get-SmbShare -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch $defaultShare })
+	foreach ($share in $extraShares) {
 		$open = @(Get-SmbShareAccess -Name $share.Name -ErrorAction SilentlyContinue |
 				Where-Object { $_.AccessControlType -eq 'Allow' -and $_.AccountName -match '(?i)Everyone|Guest|ANONYMOUS' -and $_.AccessRight -in 'Full', 'Change' })
 		$null = Add-Check 'SMB' "Share '$($share.Name)' ($($share.Path))" 'exists' 'only shares the README needs' $true 'Report'
@@ -226,6 +328,9 @@ if ((Get-Service -Name LanmanServer -ErrorAction SilentlyContinue).Status -eq 'R
 		}
 	}
 	Invoke-ServiceFixes 'SMB file sharing' $fixes
+
+	# Shares are reported above. Removing one can discard its settings and ACLs;
+	# review scenario requirements and capture its configuration before removal.
 }
 
 #
@@ -239,11 +344,11 @@ if ((Test-ServiceInstalled 'sshd') -and (Test-Path $sshdConfig)) {
 		PermitUserEnvironment = 'no'; MaxAuthTries = '4'; LoginGraceTime = '60'; LogLevel = 'VERBOSE' }
 	$change = [ordered]@{}
 	foreach ($k in $want.Keys) {
-		$v = Get-ConfigValue $lines $k
+		$v = Get-ConfigValue $lines $k -StopAt '^\s*Match\s'
 		if (Add-Check 'OpenSSH' $k $(if ($null -ne $v) { $v } else { '(default)' }) $want[$k] ($v -ne $want[$k])) { $change[$k] = $want[$k] }
 	}
 	foreach ($k in 'PasswordAuthentication', 'PubkeyAuthentication', 'Port', 'AllowUsers', 'DenyUsers', 'AllowGroups') {
-		$v = Get-ConfigValue $lines $k
+		$v = Get-ConfigValue $lines $k -StopAt '^\s*Match\s'
 		$null = Add-Check 'OpenSSH' $k $(if ($null -ne $v) { $v } else { '(default)' }) 'per README' $false 'Report' 'Scenario-specific - set from the README.'
 	}
 	$fixes = @()
@@ -369,7 +474,7 @@ foreach ($db in @(Get-CimInstance -ClassName Win32_Service -ErrorAction Silently
 			ForEach-Object { Get-Item -Path $_ -ErrorAction SilentlyContinue } | Select-Object -First 1 -ExpandProperty FullName }
 	if (-not $ini -or -not (Test-Path -LiteralPath $ini)) { $null = Add-Check 'MySQL' "Config for $($db.Name)" 'not found' 'my.ini reviewed' $true 'Report'; continue }
 	$lines = [IO.File]::ReadAllLines($ini)
-	$li = Get-ConfigValue $lines 'local_infile'; if ($null -eq $li) { $li = Get-ConfigValue $lines 'local-infile' }
+	$li = Get-ConfigValue $lines 'local_infile' -Section 'mysqld'; if ($null -eq $li) { $li = Get-ConfigValue $lines 'local-infile' -Section 'mysqld' }
 	$fixes = @()
 	if (Add-Check 'MySQL' "local_infile ($ini)" $(if ($null -ne $li) { $li } else { '(default)' }) '0' ("$li" -notin '0', 'OFF', 'off')) {
 		$fixes += @{ Label = 'local_infile=0 (restarts the service)'; Args = @{ Path = $ini; Svc = $db.Name }; Action = {
@@ -378,9 +483,9 @@ foreach ($db in @(Get-CimInstance -ClassName Win32_Service -ErrorAction Silently
 				Write-ConfigFile $a.Path (Set-ConfigValue ([IO.File]::ReadAllLines($a.Path)) 'local_infile' '0' '=' -Section 'mysqld')
 				Restart-ServiceIfRunning $a.Svc } }
 	}
-	$tls = Get-ConfigValue $lines 'require_secure_transport'
+	$tls = Get-ConfigValue $lines 'require_secure_transport' -Section 'mysqld'
 	$null = Add-Check 'MySQL' 'require_secure_transport' $(if ($tls) { $tls } else { '(default OFF)' }) 'ON if clients support TLS' ("$tls" -notin 'ON', '1') 'Report'
-	$bind = Get-ConfigValue $lines 'bind-address'
+	$bind = Get-ConfigValue $lines 'bind-address' -Section 'mysqld'
 	$null = Add-Check 'MySQL' 'bind-address' $(if ($bind) { $bind } else { '(all interfaces)' }) '127.0.0.1 unless remote clients need it' (-not $bind -or $bind -in '0.0.0.0', '*') 'Report'
 	Invoke-ServiceFixes "MySQL ($($db.Name))" $fixes
 }
@@ -457,13 +562,18 @@ foreach ($conf in $apacheConfs) {
 # Report only: servers whose settings live in their own consoles.
 #
 $consoleOnly = @{
-	'FileZilla Server' = '(?i)filezilla.?server'
 	'MailEnable'       = '(?i)mailenable|^ME[A-Z]{3,4}$'
 	'hMailServer'      = '(?i)hmailserver'
 	'Microsoft SQL Server' = '(?i)^MSSQL'
 	'Tomcat'           = '(?i)tomcat'
 }
 $allServices = @(Get-Service -ErrorAction SilentlyContinue)
+$fileZillaServices = @($allServices | Where-Object { $_.Name -match '(?i)filezilla.*server' -or $_.DisplayName -match '(?i)filezilla.*server' })
+if ($fileZillaServices.Count -gt 0) {
+	$roleServices += $fileZillaServices.Name
+	Invoke-FileZillaReview -Services $fileZillaServices
+}
+Invoke-ChromeHttpsReview
 foreach ($label in $consoleOnly.Keys) {
 	$found = @($allServices | Where-Object { $_.Name -match $consoleOnly[$label] -or $_.DisplayName -match $consoleOnly[$label] })
 	if ($found) {
@@ -489,7 +599,7 @@ if ($noRestart) {
 if ($rows.Count -gt 0) {
 	New-Item -ItemType Directory -Path $outDir -Force -WhatIf:$false | Out-Null
 	$rows | Export-Csv -Path (Join-Path $outDir 'service-review.csv') -NoTypeInformation -WhatIf:$false
-	$bad = @($rows | Where-Object Status -eq 'Insecure').Count
+	$bad = @($rows | Where-Object { $_.Status -in 'Insecure', 'Review' }).Count
 	Write-Log -Level Info "Service config: $($rows.Count) setting(s) checked, $bad need attention - $outDir\service-review.csv."
 } else {
 	Write-Log -Level Info 'Service config: no server roles found to check.'

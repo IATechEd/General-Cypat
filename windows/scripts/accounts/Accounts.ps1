@@ -4,47 +4,103 @@ param()
 Write-Log -Level Info 'Accounts: starting.'
 $null = Backup-CategoryState -Category Accounts
 
-#
-# Tier 1: safe, auto-applied
-#
-if ($PSCmdlet.ShouldProcess('Guest account', 'Disable')) {
-	net user Guest /active:no | Out-Null
-	Write-Log -Level Info 'Guest account disabled.'
+# Resolve the built-in Administrators group by SID, including on localized
+# Windows. Compare member SIDs, not names: a domain user can share a name
+# with an unrelated local user. Fail closed if the membership cannot be read.
+$adminGroup = Get-LocalGroup -SID 'S-1-5-32-544' -ErrorAction SilentlyContinue
+$hasOtherEnabledAdmin = {
+	param([string]$ExcludedSid)
+	if (-not $adminGroup -or -not $ExcludedSid) { return $false }
+	try {
+		$localUsers = @(Get-LocalUser -ErrorAction Stop)
+		$members = @(Get-LocalGroupMember -Group $adminGroup.Name -ErrorAction Stop)
+		foreach ($member in $members) {
+			$sid = "$($member.SID.Value)"
+			if (-not $sid -or $sid -eq $ExcludedSid) { continue }
+			if (@($localUsers | Where-Object { $_.SID.Value -eq $sid -and $_.Enabled }).Count -gt 0) { return $true }
+		}
+	} catch { Write-Log -Level Warn "Could not verify local administrator membership: $($_.Exception.Message)" }
+	return $false
 }
 
-Set-RegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name 'LimitBlankPasswordUse' -Type DWord -Value 1
+# Discover every service/task identity before any account mutation. A partial
+# inventory is not evidence that an account is unused. Group task principals
+# are deliberately blocked: resolving a group SID does not identify its users.
+$identitySafetyVerified = $true
+$servicePrincipals = @()
+try {
+	$services = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)
+	$tasks = @(Get-ScheduledTask -ErrorAction Stop)
+	foreach ($service in $services) {
+		if ([string]::IsNullOrWhiteSpace($service.StartName)) { throw "Service '$($service.Name)' has no discoverable identity; review it before account changes." }
+		$servicePrincipals += $service.StartName
+	}
+	foreach ($task in $tasks) {
+		if (-not $task.Principal -or [string]::IsNullOrWhiteSpace($task.Principal.UserId)) { throw "Task '$($task.TaskPath)$($task.TaskName)' has no individual user identity (possibly a group principal)." }
+		$servicePrincipals += $task.Principal.UserId
+	}
+} catch {
+	$identitySafetyVerified = $false
+	Write-Log -Level Warn "Service/task discovery incomplete: $($_.Exception.Message)"
+}
+$serviceAccountSids = @()
+$serviceAccountNames = @()
+foreach ($principal in $servicePrincipals) {
+	$identity = "$principal".Trim()
+	# UPNs are user@domain, while NT account names are domain\user.
+	$serviceAccountNames += (($identity -split '@')[0] -split '\\')[-1]
+	try {
+		$sid = switch -Regex ($identity) {
+			'^(LocalSystem|SYSTEM|NT AUTHORITY\\SYSTEM)$' { 'S-1-5-18'; break }
+			'^(LocalService|LOCAL SERVICE|NT AUTHORITY\\LOCAL SERVICE)$' { 'S-1-5-19'; break }
+			'^(NetworkService|NETWORK SERVICE|NT AUTHORITY\\NETWORK SERVICE)$' { 'S-1-5-20'; break }
+			'^S-1-\d+(?:-\d+)+$' { $identity; break }
+			default {
+				$localName = $identity -replace '^\.\\', ''
+				if ($env:COMPUTERNAME -and $identity.StartsWith("$env:COMPUTERNAME\", [StringComparison]::OrdinalIgnoreCase)) { $localName = ($identity -split '\\', 2)[1] }
+				if ($localName -notmatch '[@\\]') {
+					$account = Get-LocalUser -Name $localName -ErrorAction Stop
+					if (-not $account.SID.Value) { throw "No SID for '$identity'." }
+					$account.SID.Value
+				} else {
+					([Security.Principal.NTAccount]$identity).Translate([Security.Principal.SecurityIdentifier]).Value
+				}
+			}
+		}
+		if (-not $sid) { throw "No SID for '$identity'." }
+		$serviceAccountSids += $sid
+	} catch {
+		$identitySafetyVerified = $false
+		Write-Log -Level Warn "Could not resolve service/task principal '$identity': $($_.Exception.Message)"
+	}
+}
+if (-not $identitySafetyVerified) { Write-Log -Level Warn 'Skipped account disable, demotion, password reset and password flags: service/task identity safety is unverified.' }
 
-#
-# Tier 1: per-account password flags on every non-built-in local user.
-# Built-ins are matched by RID so renamed ones are still skipped
-# (500 Administrator, 501 Guest, 503 DefaultAccount, 504 WDAGUtilityAccount).
-# Side effect to know about: clearing "never expires" means an account whose
-# password is older than the max age must change it at its *next* logon -
-# the current session isn't affected.
-#
-$builtInRid = '-(500|501|502|503|504)$'   # Administrator, Guest, krbtgt, DefaultAccount, WDAGUtility
-# Accounts no account action may touch (password reset, deletion, expiry):
-# built-ins, the scoring engine's own accounts, and anything a service or
-# scheduled task runs as - changing those breaks Kerberos, scoring or the
-# service.
-$serviceAccountNames = @(@(Get-CimInstance -ClassName Win32_Service -ErrorAction SilentlyContinue | ForEach-Object { $_.StartName }) +
-	@(Get-ScheduledTask -ErrorAction SilentlyContinue | ForEach-Object { $_.Principal.UserId }) |
-	Where-Object { $_ } | ForEach-Object { ($_ -split '\\|@')[-1] -replace '^\.\\', '' } |
-	Where-Object { $_ -notmatch '^(LocalSystem|SYSTEM|LOCAL SERVICE|NETWORK SERVICE|LocalService|NetworkService)$' } | Select-Object -Unique)
+$guest = Get-LocalUser | Where-Object { $_.SID.Value -match '-501$' } | Select-Object -First 1
+$winlogon = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction SilentlyContinue
+Set-RegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name 'LimitBlankPasswordUse' -Type DWord -Value 1
+$builtInRid = '-(500|501|502|503|504)$'
 $isSystemAccount = {
 	param($u)
-	$u.SID.Value -match $builtInRid -or $u.Name -in $serviceAccountNames -or
+	-not $identitySafetyVerified -or $u.SID.Value -match $builtInRid -or $u.SID.Value -in $serviceAccountSids -or $u.Name -in $serviceAccountNames -or
 	"$($u.Name) $($u.FullName) $($u.Description)" -match '(?i)magistrate|scoring|cyber ?patriot|\bccs\b|aeacus|phocus|sarpedon'
 }
 # The primary/auto-login account keeps a non-expiring password: READMEs warn
 # that changing it "may lock you out", and an expired password forces exactly
 # that change at the next logon.
 $protected = @($env:USERNAME)
-$winlogon = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction SilentlyContinue
 if ($winlogon.DefaultUserName) { $protected += $winlogon.DefaultUserName }
 $readmeText = Get-ScenarioReadmeText -NoOpen
 if ($readmeText) { $you = (ConvertFrom-ReadmeText -Text $readmeText).You; if ($you) { $protected += $you } }
 Write-Log -Level Info "Password expiry left alone for primary account(s): $(($protected | Select-Object -Unique) -join ', ')"
+
+# Guest uses the same identity and primary-account guards as other disables.
+if ($identitySafetyVerified -and $guest -and $guest.Name -notin $protected -and
+	$guest.Name -notin $serviceAccountNames -and $guest.SID.Value -notin $serviceAccountSids -and
+	(& $hasOtherEnabledAdmin $guest.SID.Value) -and $PSCmdlet.ShouldProcess($guest.Name, 'Disable')) {
+	Disable-LocalUser -Name $guest.Name
+	Write-Log -Level Info 'Guest account disabled.'
+}
 
 foreach ($u in (Get-LocalUser | Where-Object { -not (& $isSystemAccount $_) })) {
 	if (-not $u.PasswordRequired -and $PSCmdlet.ShouldProcess($u.Name, 'Require a password')) {
@@ -67,30 +123,28 @@ foreach ($u in (Get-LocalUser | Where-Object { -not (& $isSystemAccount $_) })) 
 # also ask, the precondition already covers the lockout case. Promoted from
 # Tier 2 for the competition use case (operator is at the console).
 #
-$otherAdmins = Get-LocalGroupMember -Group 'Administrators' -ErrorAction SilentlyContinue |
-	Where-Object { $_.ObjectClass -eq 'User' -and $_.Name -notmatch '\\Administrator$' }
-$otherEnabledAdmins = $otherAdmins | Where-Object {
-	$name = ($_.Name -split '\\')[-1]
-	(Get-LocalUser -Name $name -ErrorAction SilentlyContinue).Enabled -eq $true
-}
-
-if ($otherEnabledAdmins.Count -ge 1) {
-	if ($PSCmdlet.ShouldProcess('Administrator account', 'Disable')) {
-		net user Administrator /active:no | Out-Null
+$builtInAdmin = Get-LocalUser | Where-Object { $_.SID.Value -match '-500$' } | Select-Object -First 1
+if ($identitySafetyVerified -and $builtInAdmin -and $builtInAdmin.Name -notin $protected -and $builtInAdmin.Name -notin $serviceAccountNames -and
+	$builtInAdmin.SID.Value -notin $serviceAccountSids -and (& $hasOtherEnabledAdmin $builtInAdmin.SID.Value)) {
+	if ($PSCmdlet.ShouldProcess($builtInAdmin.Name, 'Disable')) {
+		Disable-LocalUser -Name $builtInAdmin.Name
 		Write-Log -Level Info 'Administrator account disabled.'
 	}
 } else {
-	Write-Log -Level Warn 'Skipped disabling Administrator: no other enabled local administrator was found (would risk lockout).'
+	Write-Log -Level Warn 'Skipped disabling Administrator: identity safety, primary-account protection or another enabled local administrator could not be verified.'
 }
 
 if (Confirm-Action 'Rename the built-in Administrator and Guest accounts') {
-	$newAdminName = Read-Host 'New name for Administrator account'
-	$newGuestName = Read-Host 'New name for Guest account'
-	if ($newAdminName -and $PSCmdlet.ShouldProcess('Administrator account', "Rename to $newAdminName")) {
-		Rename-LocalUser -Name 'Administrator' -NewName $newAdminName -ErrorAction SilentlyContinue
-	}
-	if ($newGuestName -and $PSCmdlet.ShouldProcess('Guest account', "Rename to $newGuestName")) {
-		Rename-LocalUser -Name 'Guest' -NewName $newGuestName -ErrorAction SilentlyContinue
+	foreach ($account in @($builtInAdmin, $guest) | Where-Object { $_ }) {
+		if (-not $identitySafetyVerified -or $account.Name -in $protected -or
+			$account.Name -in $serviceAccountNames -or $account.SID.Value -in $serviceAccountSids) {
+			Write-Log -Level Warn "Skipped renaming '$($account.Name)': primary or service/task identity protection could not be assured."
+			continue
+		}
+		$newName = Read-Host "New name for '$($account.Name)'"
+		if ($newName -and $PSCmdlet.ShouldProcess($account.Name, "Rename to $newName")) {
+			Rename-LocalUser -Name $account.Name -NewName $newName -ErrorAction Stop
+		}
 	}
 }
 
@@ -106,58 +160,62 @@ if (Confirm-Action 'Rename the built-in Administrator and Guest accounts') {
 #
 # Shared by the README fixes and the password reset below: one password for
 # every created/reset account.
-$accountsDir = Join-Path (Get-StateRoot) 'Accounts'
-$newPasswords = [ordered]@{}
-# One password for every created/reset account: typed at the first
-# prompt, else cnf\scenario.psd1's DefaultPassword, else random per account.
+# One configured password for every created/reset account.
 $meetsPolicy = { param($plain) $plain.Length -ge 14 -and $plain -cmatch '[A-Z]' -and $plain -cmatch '[a-z]' -and $plain -match '\d' -and $plain -match '[^A-Za-z0-9]' }
 $getPassword = {
 	param($user)
 	if ($null -eq $script:chosenPassword) {
 		$default = "$($Scenario.DefaultPassword)"
-		$hint = if ($default) { "Enter = '$default' from cnf\scenario.psd1" } else { 'Enter = random per account, saved to the run folder' }
-		$entered = Read-Host "Password for created/reset accounts ($hint)" -AsSecureString
-		$plain = if ($entered -and $entered.Length -gt 0) { [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($entered)) } else { $default }
-		if ($plain -and -not (& $meetsPolicy $plain)) {
-			Write-Log -Level Warn 'That password is shorter than 14 characters or lacks upper/lower/digit/symbol - it will be rejected by the password policy. Using random passwords instead.'
-			$plain = ''
+		if (-not $default -or -not (& $meetsPolicy $default)) {
+			throw 'Set a valid DefaultPassword in cnf\scenario.psd1 before creating accounts or resetting passwords (14+ characters, upper/lower/digit/symbol).'
 		}
-		$script:chosenPassword = if ($plain) { ConvertTo-SecureString $plain -AsPlainText -Force } else { $false }
-		if ($plain) { Write-Log -Level Info 'Created/reset accounts use the chosen password (not written to disk).' }
+		$script:chosenPassword = ConvertTo-SecureString $default -AsPlainText -Force
+		Write-Log -Level Info 'Created/reset accounts use the configured shared password.'
 	}
-	if ($script:chosenPassword) { return $script:chosenPassword }
-	$plain = New-RandomPassword
-	$newPasswords[$user] = $plain
-	return (ConvertTo-SecureString $plain -AsPlainText -Force)
+	return $script:chosenPassword
 }
 $script:chosenPassword = $null
-$self = @($env:USERNAME, $(if ($readmeText) { (ConvertFrom-ReadmeText -Text $readmeText).You })) | Where-Object { $_ } | Select-Object -Unique
+$self = @($protected) | Where-Object { $_ } | Select-Object -Unique
 $missing = @()
 
 $roster = if ($readmeText) { ConvertFrom-ReadmeText -Text $readmeText } else { $null }
-if ($roster -and $roster.Parsed) {
+if ($roster -and $roster.Parsed -and -not $roster.RosterNeedsReview -and $adminGroup) {
+	Write-Log -Level Warn "Parsed README roster (verify against the complete README): administrators: $($roster.Administrators -join ', '); users: $($roster.Users -join ', ')."
+	$rosterConfirmed = Confirm-Action 'Have you checked that BOTH parsed lists above are complete and correct? Proceed with account reconciliation'
+} else {
+	$rosterConfirmed = $false
+	Write-Log -Level Warn 'Account reconciliation skipped: the README roster may be incomplete, or the local Administrators group could not be found. Review accounts manually.'
+}
+if ($rosterConfirmed) {
 	$authAdmins = @($roster.Administrators)
 	$authorized = $authAdmins + @($roster.Users)
 	$local = @(Get-LocalUser | Where-Object { -not (& $isSystemAccount $_) })
-	$adminNames = @(Get-LocalGroupMember -Group 'Administrators' -ErrorAction SilentlyContinue |
-			Where-Object { $_.ObjectClass -eq 'User' -and $_.PrincipalSource -eq 'Local' } | ForEach-Object { ($_.Name -split '\\')[-1] })
+	$members = @(Get-LocalGroupMember -Group $adminGroup.Name -ErrorAction Stop)
+	$adminNames = @($local | Where-Object { $_.SID.Value -in @($members | ForEach-Object { $_.SID.Value }) } | ForEach-Object { $_.Name })
 
-	$unlisted = @($local | Where-Object { $_.Name -notin $authorized -and $_.Name -notin $self } | ForEach-Object { $_.Name })
-	if ($unlisted -and (Confirm-Action "Delete account(s) not in the README: $($unlisted -join ', ')")) {
+	# Unlisted accounts are disabled, never deleted: a disabled account can
+	# be re-enabled if the README parse was wrong; a deleted one (and its
+	# profile/forensic evidence) can't be brought back.
+	$unlisted = @($local | Where-Object { $_.Name -notin $authorized -and $_.Name -notin $self -and $_.Enabled } | ForEach-Object { $_.Name })
+	if ($unlisted -and (Confirm-Action "Disable account(s) not in the README: $($unlisted -join ', ')")) {
 		foreach ($n in $unlisted) {
-			if ($PSCmdlet.ShouldProcess($n, 'Delete local account')) { Remove-LocalUser -Name $n; Write-Log -Level Warn "Deleted unauthorized account '$n'." }
+			$target = Get-LocalUser -Name $n -ErrorAction Stop
+			if (-not (& $hasOtherEnabledAdmin $target.SID.Value)) { Write-Log -Level Warn "Skipped disabling '$n': no other enabled local administrator was found."; continue }
+			if ($PSCmdlet.ShouldProcess($n, 'Disable local account')) { Disable-LocalUser -Name $n; Write-Log -Level Warn "Disabled unauthorized account '$n'." }
 		}
 	}
-	$extraAdmins = @($adminNames | Where-Object { $_ -notin $authAdmins -and $_ -notin $self -and $_ -ne 'Administrator' -and (Get-LocalUser -Name $_ -ErrorAction SilentlyContinue) })
+	$extraAdmins = @($adminNames | Where-Object { $_ -notin $authAdmins -and $_ -notin $self })
 	if ($extraAdmins -and (Confirm-Action "Remove from Administrators (README lists them as standard users or not at all): $($extraAdmins -join ', ')")) {
 		foreach ($n in $extraAdmins) {
-			if ($PSCmdlet.ShouldProcess($n, 'Remove from Administrators')) { Remove-LocalGroupMember -Group 'Administrators' -Member $n; Write-Log -Level Warn "Removed '$n' from Administrators." }
+			$target = Get-LocalUser -Name $n -ErrorAction Stop
+			if (-not (& $hasOtherEnabledAdmin $target.SID.Value)) { Write-Log -Level Warn "Skipped demoting '$n': no other enabled local administrator was found."; continue }
+			if ($PSCmdlet.ShouldProcess($n, 'Remove from Administrators')) { Remove-LocalGroupMember -Group $adminGroup.Name -Member $n; Write-Log -Level Warn "Removed '$n' from Administrators." }
 		}
 	}
 	$missingAdmins = @($authAdmins | Where-Object { $_ -notin $adminNames -and (Get-LocalUser -Name $_ -ErrorAction SilentlyContinue) })
 	if ($missingAdmins -and (Confirm-Action "Add to Administrators (README lists them as administrators): $($missingAdmins -join ', ')")) {
 		foreach ($n in $missingAdmins) {
-			if ($PSCmdlet.ShouldProcess($n, 'Add to Administrators')) { Add-LocalGroupMember -Group 'Administrators' -Member $n; Write-Log -Level Info "Added '$n' to Administrators." }
+			if ($PSCmdlet.ShouldProcess($n, 'Add to Administrators')) { Add-LocalGroupMember -Group $adminGroup.Name -Member $n; Write-Log -Level Info "Added '$n' to Administrators." }
 		}
 	}
 	$disabled = @($local | Where-Object { $_.Name -in $authorized -and -not $_.Enabled } | ForEach-Object { $_.Name })
@@ -170,7 +228,7 @@ if ($roster -and $roster.Parsed) {
 			if ($PSCmdlet.ShouldProcess($n, 'Create local account')) {
 				New-LocalUser -Name $n -Password (& $getPassword $n) -PasswordNeverExpires:$false | Out-Null
 				Add-LocalGroupMember -Group 'Users' -Member $n -ErrorAction SilentlyContinue
-				if ($n -in $authAdmins) { Add-LocalGroupMember -Group 'Administrators' -Member $n }
+				if ($n -in $authAdmins) { Add-LocalGroupMember -Group $adminGroup.Name -Member $n }
 				Write-Log -Level Info "Created account '$n'$(if ($n -in $authAdmins) { ' (administrator)' })."
 			}
 		}
@@ -191,10 +249,4 @@ if ($resettable -and (Confirm-Action "Set the new password for every user except
 		if ($PSCmdlet.ShouldProcess($n, 'Set new password')) { Set-LocalUser -Name $n -Password (& $getPassword $n); Write-Log -Level Info "New password set for '$n'." }
 	}
 }
-if ($newPasswords.Count -gt 0 -and -not (Test-DryRun)) {
-	New-Item -ItemType Directory -Path $accountsDir -Force | Out-Null
-	$newPasswords.GetEnumerator() | ForEach-Object { "{0}`t{1}" -f $_.Key, $_.Value } | Set-Content -Path (Join-Path $accountsDir 'new-passwords.txt')
-	Write-Log -Level Warn "Generated passwords saved to $accountsDir\new-passwords.txt - keep it, delete it after the round."
-}
-
 Write-Log -Level Info 'Accounts: done.'

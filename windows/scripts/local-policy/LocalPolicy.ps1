@@ -4,7 +4,7 @@ param()
 Write-Log -Level Info 'Local Policy: capturing rollback snapshot.'
 $snapshot = Backup-CategoryState -Category LocalPolicy
 
-$isDomainJoined = $false
+$isDomainJoined = $null
 $isDomainController = $false
 try {
 	$cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
@@ -12,7 +12,7 @@ try {
 	# DomainRole 4/5 = backup/primary domain controller
 	$isDomainController = $cs.DomainRole -ge 4
 } catch {
-	Write-Log -Level Warn "Could not determine domain-join status ($($_.Exception.Message)); assuming standalone."
+	Write-Log -Level Warn "Could not determine domain-join status ($($_.Exception.Message)); domain-sensitive changes will be skipped."
 }
 if ($isDomainController) {
 	Write-Log -Level Warn ('Domain controller: account policy, user rights and security options set here are ' +
@@ -26,14 +26,6 @@ if ($isDomainController) {
 # thresholds don't risk cutting the current session, and this is consistently
 # one of the highest-value scored buckets. Snapshot above still covers rollback.
 #
-if ($PSCmdlet.ShouldProcess('Local account policy', 'Apply password/lockout baseline')) {
-	# Values chosen to land inside every range seen in practice-image scoring
-	# configs (e.g. length 14-20, min age 5-100, history 5-100, lockout 5-10).
-	net accounts /minpwlen:14 /maxpwage:90 /minpwage:5 /uniquepw:24 | Out-Null
-	net accounts /lockoutthreshold:10 /lockoutduration:30 /lockoutwindow:30 | Out-Null
-	Write-Log -Level Info 'Password and lockout policy applied.'
-}
-
 #
 # Never lock out the people running this. A new maximum password age
 # instantly expires any password older than it - including the primary
@@ -42,37 +34,127 @@ if ($PSCmdlet.ShouldProcess('Local account policy', 'Apply password/lockout base
 # (you, the README's "(you)", the auto-login user) whose password is already
 # past the new maximum are set to "password never expires".
 #
+# Discover every service/task identity before any account mutation. A partial
+# inventory is not evidence that an account is unused. Group task principals
+# are deliberately blocked: resolving a group SID does not identify its users.
+$identitySafetyVerified = $true
+$servicePrincipals = @()
+try {
+	$services = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)
+	$tasks = @(Get-ScheduledTask -ErrorAction Stop)
+	foreach ($service in $services) {
+		if ([string]::IsNullOrWhiteSpace($service.StartName)) { throw "Service '$($service.Name)' has no discoverable identity; review it before account changes." }
+		$servicePrincipals += $service.StartName
+	}
+	foreach ($task in $tasks) {
+		if (-not $task.Principal -or [string]::IsNullOrWhiteSpace($task.Principal.UserId)) { throw "Task '$($task.TaskPath)$($task.TaskName)' has no individual user identity (possibly a group principal)." }
+		$servicePrincipals += $task.Principal.UserId
+	}
+} catch {
+	$identitySafetyVerified = $false
+	Write-Log -Level Warn "Service/task discovery incomplete: $($_.Exception.Message)"
+}
+$serviceAccountSids = @()
+$serviceAccountNames = @()
+foreach ($principal in $servicePrincipals) {
+	$identity = "$principal".Trim()
+	# UPNs are user@domain, while NT account names are domain\user.
+	$serviceAccountNames += (($identity -split '@')[0] -split '\\')[-1]
+	try {
+		$sid = switch -Regex ($identity) {
+			'^(LocalSystem|SYSTEM|NT AUTHORITY\\SYSTEM)$' { 'S-1-5-18'; break }
+			'^(LocalService|LOCAL SERVICE|NT AUTHORITY\\LOCAL SERVICE)$' { 'S-1-5-19'; break }
+			'^(NetworkService|NETWORK SERVICE|NT AUTHORITY\\NETWORK SERVICE)$' { 'S-1-5-20'; break }
+			'^S-1-\d+(?:-\d+)+$' { $identity; break }
+			default {
+				$localName = $identity -replace '^\.\\', ''
+				if ($env:COMPUTERNAME -and $identity.StartsWith("$env:COMPUTERNAME\", [StringComparison]::OrdinalIgnoreCase)) { $localName = ($identity -split '\\', 2)[1] }
+				if ($localName -notmatch '[@\\]') {
+					$account = Get-LocalUser -Name $localName -ErrorAction Stop
+					if (-not $account.SID.Value) { throw "No SID for '$identity'." }
+					$account.SID.Value
+				} else {
+					([Security.Principal.NTAccount]$identity).Translate([Security.Principal.SecurityIdentifier]).Value
+				}
+			}
+		}
+		if (-not $sid) { throw "No SID for '$identity'." }
+		$serviceAccountSids += $sid
+	} catch {
+		$identitySafetyVerified = $false
+		Write-Log -Level Warn "Could not resolve service/task principal '$identity': $($_.Exception.Message)"
+	}
+}
+# A machine-wide age limit can expire service passwords even when Accounts
+# correctly leaves their flags alone. Only a positively verified non-expiring
+# local identity (or a well-known passwordless service identity) is safe.
+$canApplyMaxPasswordAge = $identitySafetyVerified
+foreach ($sid in $serviceAccountSids) {
+	if ($sid -in @('S-1-5-18', 'S-1-5-19', 'S-1-5-20')) { continue }
+	try {
+		$accounts = @(Get-CimInstance -ClassName Win32_UserAccount -Filter "SID='$sid'" -ErrorAction Stop)
+		if ($accounts.Count -ne 1 -or $accounts[0].LocalAccount -isnot [bool] -or $accounts[0].LocalAccount -ne $true -or
+			$accounts[0].PasswordExpires -isnot [bool] -or $accounts[0].PasswordExpires) {
+			throw "Expiry exemption is unverified for '$sid'."
+		}
+	} catch {
+		$canApplyMaxPasswordAge = $false
+		Write-Log -Level Warn "Service/task password expiry safety: $($_.Exception.Message)"
+	}
+}
+if (-not $canApplyMaxPasswordAge) {
+	Write-Log -Level Warn 'Skipped maximum password age: service/task accounts could expire or their expiry safety could not be verified.'
+}
+
 $maxAgeDays = 90
 $readmeText = Get-ScenarioReadmeText -NoOpen
 $winlogon = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction SilentlyContinue
 $protectedNames = @(@($env:USERNAME, $winlogon.DefaultUserName, $(if ($readmeText) { (ConvertFrom-ReadmeText -Text $readmeText).You })) |
 		Where-Object { $_ } | Select-Object -Unique)
+$canApplyAccountPolicy = $null -ne $isDomainJoined -and $protectedNames.Count -gt 0
 foreach ($name in $protectedNames) {
 	$local = Get-LocalUser -Name $name -ErrorAction SilentlyContinue
 	if ($local) {
-		if ($local.PasswordExpires -and $local.PasswordLastSet -and $local.PasswordLastSet -lt (Get-Date).AddDays(-$maxAgeDays) -and
-			$PSCmdlet.ShouldProcess($name, 'Password never expires (would be expired by the new policy)')) {
-			Set-LocalUser -Name $name -PasswordNeverExpires $true
-			Write-Log -Level Warn "'$name' (you / primary account) has a password older than $maxAgeDays days - set it to never expire so the new policy doesn't lock you out."
+		if (-not $local.PasswordLastSet) { $canApplyAccountPolicy = $false; Write-Log -Level Warn "Could not verify password age for primary account '$name'."; continue }
+		if ($local.PasswordLastSet -and $local.PasswordLastSet -lt (Get-Date).AddDays(-$maxAgeDays)) {
+			if (-not $PSCmdlet.ShouldProcess($name, 'Password never expires (would be expired by the new policy)')) { $canApplyAccountPolicy = $false; continue }
+			try {
+				Set-LocalUser -Name $name -PasswordNeverExpires $true -ErrorAction Stop
+				Write-Log -Level Warn "'$name' has a password older than $maxAgeDays days - set it to never expire before applying the policy."
+			} catch { $canApplyAccountPolicy = $false; Write-Log -Level Warn "Could not protect '$name' from expiry: $($_.Exception.Message)" }
 		}
 		continue
 	}
 	if ($isDomainJoined) {
 		try {
 			$found = ([adsisearcher]"(&(objectCategory=person)(sAMAccountName=$name))").FindOne()
-			if (-not $found) { continue }
+			if (-not $found) { $canApplyAccountPolicy = $false; Write-Log -Level Warn "Could not resolve protected account '$name'."; continue }
 			$entry = $found.GetDirectoryEntry()
 			$uac = [int]$entry.Properties['userAccountControl'].Value
 			$lastSet = [DateTime]::FromFileTimeUtc($found.Properties['pwdlastset'][0])
 			$neverExpires = ($uac -band 0x10000) -ne 0
-			if (-not $neverExpires -and $lastSet -lt (Get-Date).ToUniversalTime().AddDays(-$maxAgeDays) -and
-				$PSCmdlet.ShouldProcess("domain account $name", 'Password never expires (would be expired by the new policy)')) {
+			if (-not $neverExpires -and $lastSet -lt (Get-Date).ToUniversalTime().AddDays(-$maxAgeDays)) {
+				if (-not $PSCmdlet.ShouldProcess("domain account $name", 'Password never expires (would be expired by the new policy)')) { $canApplyAccountPolicy = $false; continue }
 				$entry.Properties['userAccountControl'].Value = $uac -bor 0x10000
 				$entry.CommitChanges()
 				Write-Log -Level Warn "Domain account '$name' (you / primary account) has a password older than $maxAgeDays days - set it to never expire so the new policy doesn't lock you out."
 			}
-		} catch { Write-Log -Level Warn "Could not check domain account '$name' for expiry: $($_.Exception.Message) - make sure you can still log in." }
+		} catch { $canApplyAccountPolicy = $false; Write-Log -Level Warn "Could not check domain account '$name' for expiry: $($_.Exception.Message)" }
+	} else { $canApplyAccountPolicy = $false; Write-Log -Level Warn "Could not resolve protected account '$name'." }
+}
+if (-not $canApplyAccountPolicy) {
+	Write-Log -Level Warn 'Skipped password/lockout baseline: unable to verify protection for all primary accounts or determine domain status.'
+} elseif ($PSCmdlet.ShouldProcess('Account policy', 'Apply password/lockout baseline')) {
+	# Omitting /maxpwage preserves the existing age limit; never substitute a guess.
+	if ($canApplyMaxPasswordAge) {
+		net accounts /minpwlen:14 /maxpwage:90 /minpwage:5 /uniquepw:24 | Out-Null
+	} else {
+		net accounts /minpwlen:14 /minpwage:5 /uniquepw:24 | Out-Null
 	}
+	if ($LASTEXITCODE -ne 0) { throw "Could not apply password policy (net accounts exit $LASTEXITCODE)." }
+	net accounts /lockoutthreshold:10 /lockoutduration:30 /lockoutwindow:30 | Out-Null
+	if ($LASTEXITCODE -ne 0) { throw "Could not apply lockout policy (net accounts exit $LASTEXITCODE)." }
+	Write-Log -Level Info 'Password and lockout policy applied.'
 }
 
 #
@@ -105,6 +187,17 @@ if ($networkMembers -contains 'S-1-1-0' -and
 $areas = 'SECURITYPOLICY'
 $privilegeSection = ''
 if ($userRights.Changes.Count -gt 0) {
+	$currentRights = Read-PrivilegeRights -InfPath (Join-Path $snapshot 'secedit.inf')
+	foreach ($right in $userRights.Changes.Keys) {
+		Write-Log -Level Warn "User right ${right}: current [$(@($currentRights[$right]) -join ', ')] -> proposed [$(@($userRights.Changes[$right]) -join ', ')]."
+	}
+	Write-Log -Level Warn 'Review these changes for service and domain dependencies before applying.'
+	if (-not (Confirm-Action 'Apply the proposed user-rights changes? They may affect server roles and services')) {
+		$userRights.Changes.Clear()
+		Write-Log -Level Warn 'User-rights changes skipped; password policy changes remain selected.'
+	}
+}
+if ($userRights.Changes.Count -gt 0) {
 	$areas = 'SECURITYPOLICY USER_RIGHTS'
 	$privilegeSection = "[Privilege Rights]`r`n$(Format-PrivilegeRightsInf -Changes $userRights.Changes)`r`n"
 }
@@ -131,7 +224,7 @@ Revision=1
 	if ($LASTEXITCODE -ne 0) {
 		Write-Log -Level Warn "secedit /configure exited $LASTEXITCODE - see $env:windir\security\logs\scesrv.log."
 	} else {
-		Write-Log -Level Info 'Password complexity enabled, reversible encryption disabled, user rights applied.'
+		Write-Log -Level Info $(if ($privilegeSection) { 'Password complexity enabled, reversible encryption disabled, and approved user-rights changes applied.' } else { 'Password complexity enabled and reversible encryption disabled; user-rights changes were not applied.' })
 	}
 
 	# Read the live policy back - secedit can report success and still skip
@@ -143,11 +236,13 @@ Revision=1
 		foreach ($expect in 'PasswordComplexity = 1', 'ClearTextPassword = 0') {
 			if ($live -notcontains $expect) { Write-Log -Level Warn "Verify: '$expect' did not stick." }
 		}
-		$leftover = Get-UserRightsPlan -Current (Read-PrivilegeRights -InfPath $verify) -ServiceAccounts $serviceAccounts
-		if ($leftover.Changes.Count -gt 0) {
-			Write-Log -Level Warn "Verify: user rights still off-baseline after apply: $($leftover.Changes.Keys -join ', ')"
-		} else {
-			Write-Log -Level Info 'Verify: user rights match baseline.'
+		if ($privilegeSection) {
+			$leftover = Get-UserRightsPlan -Current (Read-PrivilegeRights -InfPath $verify) -ServiceAccounts $serviceAccounts
+			if ($leftover.Changes.Count -gt 0) {
+				Write-Log -Level Warn "Verify: user rights still off-baseline after apply: $($leftover.Changes.Keys -join ', ')"
+			} else {
+				Write-Log -Level Info 'Verify: user rights match baseline.'
+			}
 		}
 	}
 	Remove-Item -Path $work -Recurse -Force -ErrorAction SilentlyContinue
@@ -235,7 +330,7 @@ if (Confirm-Action 'Only allow elevation of signed executables (blocks unsigned 
 # Deny-all incoming NTLM also blocks SMB share and RDP logons from other
 # machines with local accounts, so it's skipped when the scenario needs either.
 $ntlmDependent = @(@($Scenario.CriticalServices) | Where-Object { $_ -in 'LanmanServer', 'TermService' })
-if ($isDomainJoined) {
+if ($null -eq $isDomainJoined -or $isDomainJoined) {
 	Write-Log -Level Warn 'Machine is domain-joined: skipped NTLM deny-all restrictions (would risk breaking domain auth).'
 } elseif ($ntlmDependent -or $Scenario.RdpRequired) {
 	Write-Log -Level Warn 'Scenario needs file sharing or RDP (cnf\scenario.psd1): skipped NTLM deny-all restrictions (would block remote logons).'

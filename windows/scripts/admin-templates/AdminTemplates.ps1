@@ -82,8 +82,7 @@ $settings = @(
 	@{ Path = "$pol\Windows\Explorer"; Name = 'NoDataExecutionPrevention'; Type = 'DWord'; Value = 0 }
 	@{ Path = "$pol\Windows\Explorer"; Name = 'NoHeapTerminationOnCorruption'; Type = 'DWord'; Value = 0 }
 	@{ Path = "$sysPol\Explorer"; Name = 'PreXPSP2ShellProtocolBehavior'; Type = 'DWord'; Value = 0 }
-	# Printers - doesn't stop local printing, only remote clients to the spooler
-	@{ Path = "$pol\Windows NT\Printers"; Name = 'RegisterSpoolerRemoteRpcEndPoint'; Type = 'DWord'; Value = 2 }
+	# Printer driver hardening also applies when printing is required.
 	@{ Path = "$pol\Windows NT\Printers\PointAndPrint"; Name = 'RestrictDriverInstallationToAdministrators'; Type = 'DWord'; Value = 1 }
 	# Crash dumps can hold credentials from memory
 	@{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl'; Name = 'CrashDumpEnabled'; Type = 'DWord'; Value = 0 }
@@ -95,6 +94,14 @@ $settings = @(
 	@{ Path = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Advanced'; Name = 'HideFileExt'; Type = 'DWord'; Value = 0 }
 	@{ Path = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers'; Name = 'DisableAutoplay'; Type = 'DWord'; Value = 1 }
 )
+# A required spooler may serve remote clients. Preserve its RPC policy too.
+$readmeText = Get-ScenarioReadmeText -NoOpen
+if (@($Scenario.CriticalServices) -contains 'Spooler' -or $readmeText -match '(?i)print') {
+	Write-Log -Level Info 'Printing may be required: leaving Spooler remote RPC policy unchanged.'
+} else {
+	$settings += @{ Path = "$pol\Windows NT\Printers"; Name = 'RegisterSpoolerRemoteRpcEndPoint'; Type = 'DWord'; Value = 2 }
+}
+
 foreach ($s in $settings) {
 	Set-RegistryValue -Path $s.Path -Name $s.Name -Type $s.Type -Value $s.Value -SnapshotDir $snapshot
 }

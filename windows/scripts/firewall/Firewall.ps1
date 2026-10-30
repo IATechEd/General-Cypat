@@ -1,20 +1,31 @@
 [CmdletBinding(SupportsShouldProcess)]
 param()
 
-Enable-RequiredService -Name BFE, mpssvc
 Write-Log -Level Info 'Firewall: capturing rollback snapshot.'
 $null = Backup-CategoryState -Category Firewall
 
-if ($PSCmdlet.ShouldProcess('Windows Defender Firewall', 'Enable all profiles, block inbound, allow outbound, enable logging')) {
-	Set-NetFirewallProfile -Profile Domain, Private, Public -Enabled True `
-		-DefaultInboundAction Block -DefaultOutboundAction Allow `
-		-NotifyOnListen False -LogBlocked True -LogAllowed True -LogMaxSizeKilobytes 16384
 
-	foreach ($profileName in 'Domain', 'Private', 'Public') {
-		$logPath = "%SystemRoot%\System32\logfiles\firewall\$($profileName.ToLower())fw.log"
-		Set-NetFirewallProfile -Profile $profileName -LogFileName $logPath
+# Resolve the executable without treating arguments as part of the path.
+# For unquoted paths, reject an earlier executable Windows could launch instead.
+function Resolve-ServiceExecutable {
+	param([Parameter(Mandatory)][string]$CommandLine)
+	$command = [Environment]::ExpandEnvironmentVariables($CommandLine).Trim()
+	if ($command.StartsWith('"')) {
+		if ($command -notmatch '^"(?<exe>[^"\r\n]+\.exe)"(?:\s.*)?$') { throw 'Malformed quoted service command line.' }
+		$exe = $Matches.exe
+	} else {
+		if ($command -notmatch '^(?<exe>[^"\r\n]+?\.exe)(?:\s.*)?$') { throw 'Cannot identify service executable.' }
+		$exe = $Matches.exe
+		foreach ($space in [regex]::Matches($exe, '\s+')) {
+			$prefix = $exe.Substring(0, $space.Index)
+			if (Test-Path -LiteralPath ($prefix + '.exe') -PathType Leaf) {
+				throw "Ambiguous unquoted service path: $prefix.exe exists."
+			}
+		}
 	}
-	Write-Log -Level Info 'Firewall profiles hardened (default deny inbound / allow outbound, logging enabled).'
+	if ($exe -notmatch '^(?:[A-Za-z]:\\|\\\\[^\\]+\\[^\\]+\\)' -or $exe -match '[%*?]' -or
+		-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Service executable is not an existing absolute path: $exe" }
+	return $exe
 }
 
 #
@@ -24,6 +35,7 @@ if ($PSCmdlet.ShouldProcess('Windows Defender Firewall', 'Enable all profiles, b
 # never disabled; this only (re)enables the standard rule group for each
 # critical Windows service, and adds a program rule for third-party ones.
 #
+$requiredAccessReady = $true
 $critical = @($Scenario.CriticalServices)
 if ($Scenario.RdpRequired) { $critical += 'TermService' }
 $builtInGroups = @{
@@ -34,31 +46,101 @@ $builtInGroups = @{
 	DNS          = @{ DisplayGroup = 'DNS Service'; Label = 'DNS Server' }
 	sshd         = @{ Name = 'OpenSSH-Server-In-TCP'; Label = 'OpenSSH' }
 }
-foreach ($name in ($critical | Where-Object { $_ -ne 'CSSClient' } | Select-Object -Unique)) {
+foreach ($name in ($critical | Where-Object { $_ -and $_ -ne 'CSSClient' } | Select-Object -Unique)) {
 	if ($builtInGroups.ContainsKey($name)) {
 		$g = $builtInGroups[$name]
-		$filter = @{ Direction = 'Inbound'; ErrorAction = 'SilentlyContinue' }
+		$filter = @{ Direction = 'Inbound'; ErrorAction = 'Stop' }
 		foreach ($k in 'Group', 'DisplayGroup', 'Name') { if ($g.ContainsKey($k)) { $filter[$k] = $g[$k] } }
-		$rules = @(Get-NetFirewallRule @filter)
-		if ($rules.Count -eq 0) { Write-Log -Level Warn "Critical service ${name}: no '$($g.Label)' firewall rules found - allow its port by hand."; continue }
+		$rules = @(Get-NetFirewallRule @filter | Where-Object { $_.Action -eq 'Allow' })
+		if ($rules.Count -eq 0) { throw "Critical service ${name}: no '$($g.Label)' inbound allow rules; firewall profiles left unchanged." }
 		$disabled = @($rules | Where-Object { $_.Enabled -eq 'False' })
-		if ($disabled.Count -gt 0 -and $PSCmdlet.ShouldProcess("$($g.Label) firewall rules", 'Enable')) {
-			$disabled | Enable-NetFirewallRule
+		if ($disabled.Count -gt 0) {
+			if (-not $PSCmdlet.ShouldProcess("$($g.Label) firewall rules", 'Enable') -or (Test-DryRun)) { $requiredAccessReady = $false; continue }
+			$disabled | Enable-NetFirewallRule -ErrorAction Stop
 			Write-Log -Level Info "Critical service ${name}: enabled $($disabled.Count) '$($g.Label)' inbound rule(s)."
+		}
+		if (-not (Test-DryRun)) {
+			$active = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name @($rules.Name) -ErrorAction Stop |
+				Where-Object { $_.Enabled -eq 'True' -and $_.Action -eq 'Allow' -and $_.Direction -eq 'Inbound' })
+			if ($active.Count -eq 0) { throw "Critical service ${name}: no effective inbound allow rules; firewall profiles left unchanged." }
+			# Service-group rules have protocol/port scopes; without a full
+			# filter intersection analysis, any explicit block needs review.
+			$blocks = @(Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop |
+				Where-Object { $_.Direction -eq 'Inbound' -and $_.Enabled -eq 'True' -and $_.Action -eq 'Block' })
+			if ($blocks.Count -gt 0) { throw "Critical service ${name}: explicit inbound block rules require review before firewall activation." }
+			$profiles = @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop)
+			if ($profiles.Count -ne 3 -or @($profiles | Where-Object { $_.AllowLocalFirewallRules -eq 'False' -or $_.AllowInboundRules -eq 'False' }).Count -gt 0) {
+				throw "Critical service ${name}: effective profile policy could not assure inbound allow rules."
+			}
 		}
 		continue
 	}
-	# Third-party service: allow its own executable (not a port range), once.
-	$svc = Get-CimInstance -ClassName Win32_Service -Filter "Name='$name'" -ErrorAction SilentlyContinue
-	if (-not $svc -or -not $svc.PathName -or $svc.PathName -match '\\svchost\.exe') { continue }
-	$exe = if ($svc.PathName -match '^"([^"]+)"') { $Matches[1] } else { ($svc.PathName -split '\s+')[0] }
-	$ruleName = "Critical service: $name"
-	if (-not (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $exe) -and
-		$PSCmdlet.ShouldProcess($ruleName, "Allow inbound for $exe")) {
-		New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Program $exe -Action Allow | Out-Null
-		Write-Log -Level Info "Critical service ${name}: added inbound allow rule for $exe."
+	# Never trust a display-name match: it may be disabled, stale, or scoped
+	# to a different program/profile. Install a fresh, fully specified rule.
+	try {
+		$serviceName = $name -replace "'", "''"
+		$svc = Get-CimInstance -ClassName Win32_Service -Filter "Name='$serviceName'" -ErrorAction Stop
+		if (-not $svc -or -not $svc.PathName) { throw 'Service or executable path is missing.' }
+		$exe = Resolve-ServiceExecutable -CommandLine $svc.PathName
+		if ($exe -match '(?i)\\svchost\.exe$') { throw 'Shared service host requires a service-specific rule; configure it manually.' }
+		$ruleName = "Critical service: $name"
+		if ($PSCmdlet.ShouldProcess($ruleName, "Allow inbound for $exe") -and -not (Test-DryRun)) {
+			# Explicit block rules override program allows. Conservatively stop if
+			# any active block could apply to this executable (including Any).
+			$blocks = @(Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop |
+				Where-Object { $_.Direction -eq 'Inbound' -and $_.Enabled -eq 'True' -and $_.Action -eq 'Block' })
+			foreach ($block in $blocks) {
+				$app = $block | Get-NetFirewallApplicationFilter -ErrorAction Stop
+				if (-not $app.Program -or $app.Program -eq 'Any' -or
+					[Environment]::ExpandEnvironmentVariables($app.Program) -eq $exe) {
+					throw "An active inbound block rule may override required access: $($block.Name)"
+				}
+			}
+			$id = 'Cypat-RequiredService-' + [guid]::NewGuid().ToString()
+			New-NetFirewallRule -Name $id -DisplayName $ruleName -Direction Inbound -Program $exe `
+				-Action Allow -Enabled True -Profile Any -PolicyStore PersistentStore -ErrorAction Stop | Out-Null
+			$active = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name $id -ErrorAction Stop |
+				Where-Object { $_.Enabled -eq 'True' -and $_.Action -eq 'Allow' -and $_.Direction -eq 'Inbound' -and $_.Profile -eq 'Any' })
+			if ($active.Count -ne 1) { throw 'Required allow rule is not effective in the active policy.' }
+			$app = $active[0] | Get-NetFirewallApplicationFilter -ErrorAction Stop
+			if ($app.Program -ne $exe) { throw 'Active allow rule program does not match the service executable.' }
+			$profiles = @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop)
+			if ($profiles.Count -ne 3) { throw 'Could not verify all three active firewall profiles.' }
+			if ($profiles | Where-Object { $_.AllowLocalFirewallRules -eq 'False' -or $_.AllowInboundRules -eq 'False' }) {
+				throw 'Active firewall policy disallows local or inbound allow rules.'
+			}
+			# Replace only our earlier generated rules, after the replacement is
+			# effective. Keep unrelated rules even if their display names match.
+			$previous = @(Get-NetFirewallRule -PolicyStore PersistentStore -DisplayName $ruleName -ErrorAction SilentlyContinue |
+				Where-Object { $_.Name -like 'Cypat-RequiredService-*' -and $_.Name -ne $id })
+			if ($previous.Count -gt 0) { $previous | Remove-NetFirewallRule -ErrorAction Stop }
+			Write-Log -Level Info "Critical service ${name}: prepared inbound allow rule for $exe."
+		} else { $requiredAccessReady = $false }
+	} catch {
+		throw "Required access for '$name' cannot be assured; firewall profiles left unchanged. $($_.Exception.Message)"
 	}
 }
+
+if (-not $requiredAccessReady) {
+	Write-Log -Level Warn 'Required access was not prepared: leaving firewall profiles unchanged.'
+	return
+}
+
+if ($PSCmdlet.ShouldProcess('Windows Defender Firewall', 'Enable all profiles, block inbound, allow outbound, enable logging') -and -not (Test-DryRun)) {
+	# Starting the firewall can immediately enforce an existing blocking
+	# policy. Do so only after snapshot and required-access preparation.
+	Enable-RequiredService -Name BFE, mpssvc
+	Set-NetFirewallProfile -Profile Domain, Private, Public -Enabled True `
+		-DefaultInboundAction Block -DefaultOutboundAction Allow `
+		-NotifyOnListen False -LogBlocked True -LogAllowed True -LogMaxSizeKilobytes 16384 -ErrorAction Stop
+
+	foreach ($profileName in 'Domain', 'Private', 'Public') {
+		$logPath = "%SystemRoot%\System32\logfiles\firewall\$($profileName.ToLower())fw.log"
+		Set-NetFirewallProfile -Profile $profileName -LogFileName $logPath -ErrorAction Stop
+	}
+	Write-Log -Level Info 'Firewall profiles hardened (default deny inbound / allow outbound, logging enabled).'
+}
+
 
 # Report: third-party programs listening for connections. Inbound is now
 # default-deny, so if the README needs one of these reachable, add its

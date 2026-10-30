@@ -5,7 +5,7 @@ $script:DryRun = $false
 function Set-LogFile {
 	param([Parameter(Mandatory)][string]$Path)
 	$dir = Split-Path -Parent $Path
-	if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+	if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force -WhatIf:$false | Out-Null }
 	$script:LogFile = $Path
 }
 
@@ -21,7 +21,7 @@ function Write-Log {
 		'Warn' { Write-Warning $text }
 		'Error' { Write-Error $text -ErrorAction Continue }
 	}
-	if ($script:LogFile) { Add-Content -Path $script:LogFile -Value $line }
+	if ($script:LogFile) { Add-Content -Path $script:LogFile -Value $line -WhatIf:$false }
 }
 
 function Set-Unattended {
@@ -100,16 +100,6 @@ function Stop-ServiceBounded {
 	return $false
 }
 
-# 16 random characters with every class present (satisfies complexity and
-# the 14-character minimum).
-function New-RandomPassword {
-	$sets = 'ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnopqrstuvwxyz', '23456789', '!@#$%*-_=+?'
-	$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
-	$pick = { param($chars) $b = New-Object byte[] 1; $rng.GetBytes($b); $chars[$b[0] % $chars.Length] }
-	$chars = @(foreach ($set in $sets) { & $pick $set }) + @(foreach ($i in 1..12) { & $pick ($sets -join '') })
-	return -join ($chars | Sort-Object { Get-Random })
-}
-
 # Installed programs commonly prohibited on images (hacking, remote access,
 # P2P, games). Matched on name or publisher (Npcap is "Nmap Project").
 function Get-SuspectSoftware {
@@ -128,4 +118,4 @@ function Test-IsAdministrator {
 	return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-Export-ModuleMember -Function Write-Log, Set-LogFile, Set-Unattended, Set-DryRun, Test-DryRun, Confirm-Action, Enable-RequiredService, Stop-ServiceBounded, New-RandomPassword, Get-SuspectSoftware, Test-IsAdministrator
+Export-ModuleMember -Function Write-Log, Set-LogFile, Set-Unattended, Set-DryRun, Test-DryRun, Confirm-Action, Enable-RequiredService, Stop-ServiceBounded, Get-SuspectSoftware, Test-IsAdministrator

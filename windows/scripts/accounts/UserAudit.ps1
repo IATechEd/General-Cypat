@@ -41,7 +41,7 @@ if (-not $readmeText) {
 $roster = ConvertFrom-ReadmeText -Text $readmeText
 $localNames = @($users | Where-Object { $_.Name -notin $builtIn } | ForEach-Object { $_.Name })
 
-if ($roster.Parsed) {
+if ($roster.Parsed -and -not $roster.RosterNeedsReview) {
 	Write-Host "`n=== Cross-check against README roster ===" -ForegroundColor Cyan
 	Write-Log -Level Info ("README lists {0} admin(s): {1}; {2} user(s): {3}" -f $roster.Administrators.Count,
 		($roster.Administrators -join ', '), $roster.Users.Count, ($roster.Users -join ', '))
@@ -49,7 +49,7 @@ if ($roster.Parsed) {
 	foreach ($u in ($users | Where-Object { $_.Name -notin $builtIn })) {
 		$isAdmin = $adminNames -contains $u.Name
 		if ($u.Name -notin $authorized) {
-			Write-Log -Level Warn "'$($u.Name)' is NOT in the README roster - likely unauthorized account; remove after confirming."
+			Write-Log -Level Warn "'$($u.Name)' is NOT in the parsed README roster - verify, then disable if unauthorized."
 		} elseif ($isAdmin -and $u.Name -notin $roster.Administrators) {
 			Write-Log -Level Warn "'$($u.Name)' is an Administrator but the README lists them as a standard user - remove from Administrators."
 		} elseif (-not $isAdmin -and $u.Name -in $roster.Administrators) {
@@ -72,12 +72,12 @@ if ($roster.Parsed) {
 	if ($roster.You) { Write-Log -Level Info "README marks '$($roster.You)' as you - don't lock that account out." }
 } else {
 	Write-Host "`n=== Cross-check against README text ===" -ForegroundColor Cyan
-	Write-Log -Level Warn 'Could not find Authorized Administrators/Users lists in the README - falling back to a name-presence check.'
+	Write-Log -Level Warn 'README roster may be incomplete - falling back to a name-presence check; review the full README.'
 	foreach ($name in $localNames) {
 		if ($readmeText -match [regex]::Escape($name)) {
 			Write-Log -Level Info "'$name' is mentioned in the README - looks expected, confirm role/admin status by reading context."
 		} else {
-			Write-Log -Level Warn "'$name' does NOT appear anywhere in the README text - strong candidate for unauthorized, verify and remove by hand if confirmed."
+			Write-Log -Level Warn "'$name' does NOT appear in the extracted README text - verify against the original before disabling."
 		}
 	}
 }

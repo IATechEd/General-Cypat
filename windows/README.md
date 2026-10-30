@@ -11,7 +11,7 @@ a `main.ps1` menu that runs category scripts, each with its own safety net.
 3. `Set-ExecutionPolicy Bypass -Scope Process -Force`
 4. `cd windows`
 5. `.\main.ps1` — pick categories by number, or type `all`.
-6. Add `-WhatIf` to preview every change with nothing applied: `.\main.ps1 -WhatIf`
+6. Add `-WhatIf` to preview system changes: `.\main.ps1 -WhatIf` (logs and reports are still written).
 7. Headless/test runs: `.\main.ps1 -Category all -Unattended` (or
    `-Category LocalPolicy,Services`). `-Unattended` answers **No** to every
    confirm prompt, and the exit code is non-zero if any category failed.
@@ -27,8 +27,8 @@ right after reading the README and before the first run.
 | `CriticalServices` | Service **names** of every critical/required service (`W3SVC`, `FTPSVC`, `LanmanServer`, `DNS`, `MSSQL$X`, `sshd`…) | Never stopped or disabled; role services in it are not even offered for disabling. Firewall: its built-in inbound rules are enabled, or a third-party service gets an allow rule for its exe. `LanmanServer`/`TermService` keep NTLM deny-all off; `LanmanServer` keeps NetBIOS on. ServiceConfig offers restart-on-failure for each. |
 | `RdpRequired` | `$true` only if the README says RDP must stay available | `$true`: RDP stays on, Remote Desktop firewall rules enabled, NTLM deny-all skipped. `$false`: RDP turned off (asked first if you're on RDP or the README mentions it). |
 | `RdpAllowedUsers` | Users who need RDP (with `RdpRequired = $true`) | Added to *Remote Desktop Users*. |
-| `DefaultPassword` | A password that passes the policy (14+, upper/lower/digit/symbol) | Used when Accounts creates or resets users (after asking). Never applied to you. `''` = random per account, saved to `state\<run>\Accounts\new-passwords.txt`. |
-| `NoUpdates` | `$true` if the README says not to update | Skips all update settings, app updates and update checks; Windows Update isn't forced to Automatic. |
+| `DefaultPassword` | A password that passes the policy (14+, upper/lower/digit/symbol) | Required when Accounts creates or resets users (after asking). Never applied to you. |
+| `NoUpdates` | `$true` if the README says not to update | Skips update settings, app updates, update checks and Defender signature updates; Windows Update isn't forced to Automatic. |
 
 **How to fill it in**
 1. Read the README's critical-services line, then find each service's name:
@@ -40,7 +40,7 @@ right after reading the README and before the first run.
 3. Preview: `.\main.ps1 -WhatIf`. The log line `Scenario: N critical
    service(s)` and `Protected by cnf\scenario.psd1` show what was picked up.
 
-**Guards against mistakes:** a syntax error, or a service name that matches
+**Guards against mistakes:** a missing scenario file, a syntax error, or a service name that matches
 nothing installed, stops the run and asks before continuing without that
 protection (`-Unattended` stops). Display names are converted to service
 names automatically. Critical services found in a readable README are
@@ -69,7 +69,7 @@ page listing everything that needs a human decision, colour-coded
 - **README summary**: authorized admins and users, "(you)", critical services.
 - **Users vs README**: every account's role in the README, admin
   membership, enabled state, password age and description, with a suggested
-  action (not listed → remove? standard user in Administrators, disabled
+  action (not listed → verify and disable? standard user in Administrators, disabled
   authorized account, old or not-required password, look-alike names).
   Authorized users with no account are listed separately.
 - **Groups**: privileged groups holding non-authorized users, plus every
@@ -127,7 +127,9 @@ program itself (rolled back if rejected).
 | MySQL/MariaDB | `local_infile=0` | TLS requirement, bind address |
 | PHP | expose_php, display_errors, allow_url_include, log_errors, exec-style functions, httponly cookies | — |
 | Apache | ServerTokens, ServerSignature, TRACE, directory listing | `Options All` |
-| FileZilla Server, MailEnable, hMailServer, SQL Server, Tomcat | — | presence (configure in their consoles) |
+| FileZilla Server | — | AutoBan and administration authentication: review in its console, without reading secrets |
+| Chrome | — | HTTPS policy evidence and manual effective-state review (including exceptions) |
+| MailEnable, hMailServer, SQL Server, Tomcat | — | presence (configure in their consoles) |
 | Critical + role services | restart on failure | — |
 
 Policy values are chosen to land inside every range seen in practice-image
@@ -143,7 +145,10 @@ keys keep scoring but that is too scenario-specific to delete blind:
   services running from user-writable folders
 - AMSI, SIP and LSA providers not signed by Microsoft
 - Winlogon Shell/Userinit hijacks, IFEO debuggers and silent-exit monitors
-- DNS plugin DLLs, Run keys, Startup folders and non-Microsoft scheduled tasks
+- DNS plugin DLLs, native/32-bit Run keys, Startup folders and suspicious task
+  commands (including tasks under Microsoft-named folders)
+- permanent WMI command/script consumers and their filter bindings
+- registry-backed TCP port forwarding (`netsh interface portproxy`)
 - non-default or Everyone-accessible shares
 - listeners outside `C:\Windows`
 - known hacking, remote-access and P2P tools
@@ -152,6 +157,15 @@ keys keep scoring but that is too scenario-specific to delete blind:
 - a tampered Defender service
 
 The full list lands in `state\<run>\SystemAudit\findings.txt`.
+
+For suspected backdoors, review the finding, referenced executable/script,
+network activity and scenario README before remediation. Persistence may live
+in services, registry startup values, WMI subscriptions or tasks; deleting a
+payload alone can leave its launcher behind. Registry entries and unsigned
+files can also be legitimate. Preserve forensic evidence and export the exact
+configuration before making a manual change; do not bulk-delete registry keys.
+WMI query failures are reported as incomplete coverage. User startup inspection
+covers loaded user registry hives only, not every offline profile.
 
 `UserAudit` is detection-only. It lists every local account (enabled/admin
 status) and finds the scenario README on any profile's Desktop:
@@ -190,6 +204,12 @@ state, including any exclusions removed, for manual re-adding. Account changes
 (`Accounts\users.csv` is a reference copy) and Updates are undone by hand
 (e.g. `net user Guest /active:yes`).
 
+Registry restores also restore matching entries from this run's saved local
+Group Policy files when available. The saved policy reflects the start of the
+run; if multiple categories changed the same entry, restoring one category
+can revert that entry to its pre-run value. Other policy entries are preserved. Check
+the effective settings after a policy refresh; domain policy may override them.
+
 The scenario README is found on any Desktop (`.txt/.rtf/.docx/.html/.url/.lnk`,
 "readme" anywhere in the name) or in `C:\CyberPatriot\` / `C:\aeacus\assets\`.
 This toolkit's own folder is ignored, so running it from the Desktop is fine.
@@ -217,8 +237,7 @@ Built-in safeguards (learned from running on real images):
 
 ## Safety tiers
 
-- **Applies automatically**: settings that are fully reversible and can't
-  cut your own session — firewall, audit policy, Defender, password/lockout
+- **Applies automatically**: firewall, audit policy, Defender, password/lockout
   policy, Security Options/UAC, obviously-unneeded services, Print Spooler,
   and disabling Administrator (only once a precondition confirms another
   *enabled* admin account exists). None of these ever touch a service listed
@@ -226,11 +245,14 @@ Built-in safeguards (learned from running on real images):
   planted vulns:
   - Core services (EventLog, Firewall, Defender, Dhcp, Windows Update, and any
     `CriticalServices`) that were set to *Disabled* go back to their default start type.
-  - User rights: backdoor-only rights (Act as part of the OS, Debug programs,
+    Firewall services are handled by Firewall only, after backup and required
+    access checks; Services does not bypass those checks. If existing firewall
+    policy cannot be inspected safely, the category stops for manual review.
+  - User rights (confirmation required): sensitive rights (Act as part of the OS, Debug programs,
     Load drivers, …) are reset to exact lists. Everyone, Anonymous and Guest
     are pruned from all other rights, and Guests are added to the Deny rights.
-    Service/app accounts are left in place, so IIS and SQL keep working.
-    Individual users holding a right directly are logged as `REVIEW`.
+    Service accounts are protected for service logon only; other assignments
+    may be needed by roles and must be reviewed before approval.
   - Defender: policy values that disable protections are set to their
     protective value (e.g. "Turn off real-time protection" = Disabled),
     not just deleted, since answer keys score the policy state. All
@@ -246,7 +268,7 @@ Built-in safeguards (learned from running on real images):
   - Exploit Protection system defaults (DEP, SEHOP, bottom-up/high-entropy
     ASLR) switched back on when an image has turned them off. The old
     settings are saved to `AdminTemplates\mitigations-before.xml`.
-  - Firewall default-deny never cuts off a critical service. The standard
+  - Firewall prepares required access before default-deny. The standard
     rule group for each critical Windows service is enabled (File and
     Printer Sharing for LanmanServer, Remote Desktop, IIS, FTP, DNS,
     OpenSSH). Third-party critical services get an allow rule for their
@@ -259,23 +281,19 @@ Built-in safeguards (learned from running on real images):
   in the README is merged into `CriticalServices` automatically, and
   `CSSClient` (the scoring client) is always protected.
 - **Asks first, one "y" each** (what the review report lists, turned into fixes):
-  - *Accounts vs README*: delete accounts the README doesn't list, remove
+  - *User rights and ASR rules*: review role dependencies before enabling changes.
+  - *Accounts vs README*: disable (never delete) accounts the README doesn't list, remove
     non-admins from Administrators, add missing admins, enable disabled
     authorized accounts, and create missing accounts.
   - *Passwords*: give **every local user except you** (the account running
     the script, plus the README's "(you)") a new password. This works even
     without a readable README. The password is `DefaultPassword` in
-    `cnf\scenario.psd1` (`CyberSecure1!2026`; change it there, or type
-    another at the prompt). It must be 14+ characters with upper, lower,
-    digit and symbol to pass the policy the script sets. If it's left empty,
-    random per-account passwords are saved to
-    `state\<run>\Accounts\new-passwords.txt`.
-  - *Backdoors*: scheduled tasks and Run keys that launch a script from a
-    user/ProgramData/Temp folder. The task is deleted and the script is
-    moved into `state\<run>\Quarantine\`, not deleted. If the script sits in
-    a non-standard folder (usually next to its payload, e.g. a `.jar` plus a
-    bundled JRE), the whole folder is quarantined, and anything running from
-    it is stopped first.
+    `cnf\scenario.psd1` (set a valid value before running). It must be
+    14+ characters with upper, lower,
+    digit and symbol. An empty or invalid value stops account creation and resets.
+  - *Backdoors*: scheduled tasks and Run keys that launch scripts from user,
+    ProgramData or Temp folders are reported for investigation; the script
+    does not delete tasks or move files based on this heuristic.
   - *Applications*: set FileZilla's minimum TLS to 1.3.
   - *Scenario services*: web/FTP server, SNMP, Telnet, Remote Registry,
     Routing and Remote Access, and Print Spooler are offered for disabling

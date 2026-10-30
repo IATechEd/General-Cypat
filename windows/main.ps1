@@ -64,7 +64,8 @@ if (Test-Path $scenarioPath) {
 		if (-not (Get-LocalUser -Name $user -ErrorAction SilentlyContinue)) { Write-Log -Level Warn "cnf\scenario.psd1: RdpAllowedUsers entry '$user' is not a local user - it won't be added to Remote Desktop Users." }
 	}
 } else {
-	Write-Log -Level Warn 'cnf\scenario.psd1 not found - running with no critical-services protection. Copy it in and fill it out from the scenario README first if this is a real image.'
+	Write-Log -Level Warn 'cnf\scenario.psd1 not found - no critical-service or RDP protection is configured.'
+	if (-not (Confirm-Action 'Continue WITHOUT scenario protection (n = stop and configure the scenario)')) { exit 2 }
 }
 # Critical services listed in the README are merged in automatically -
 # protecting a service is always the safe direction. CSSClient is the

@@ -98,6 +98,7 @@ function Restore-RegistryValues {
 			Remove-ItemProperty -Path $row.Path -Name $row.Name -ErrorAction SilentlyContinue
 		}
 	}
+	Restore-PolicyFileValues -SnapshotDir $SnapshotDir
 }
 
 Export-ModuleMember -Function Set-RegistryValue, Remove-RegistryValue, Restore-RegistryValues

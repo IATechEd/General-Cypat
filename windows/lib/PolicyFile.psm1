@@ -102,7 +102,41 @@ function Backup-PolFile {
 		New-Item -ItemType Directory -Path $dir -Force | Out-Null
 		Copy-Item -LiteralPath $File -Destination (Join-Path $dir ("{0}-Registry.pol" -f (Split-Path -Leaf (Split-Path -Parent $File))))
 		$script:BackedUp[$File] = $true
-	} catch { Write-Log -Level Warn "Could not back up ${File}: $($_.Exception.Message)" }
+	} catch { throw "Could not back up ${File}; refusing to modify policy: $($_.Exception.Message)" }
+}
+
+function Restore-PolicyFileValues {
+	param([Parameter(Mandatory)][string]$SnapshotDir)
+	$csv = Join-Path $SnapshotDir 'registry.csv'
+	if (-not (Test-Path -LiteralPath $csv)) { return }
+	$backupDir = Join-Path (Split-Path -Parent $SnapshotDir) 'GroupPolicy'
+	$rows = @(Import-Csv -LiteralPath $csv)
+	foreach ($scope in 'Machine', 'User') {
+		$backup = Join-Path $backupDir "$scope-Registry.pol"
+		if (-not (Test-Path -LiteralPath $backup)) { continue }
+		$file = Join-Path $script:PolRoot "$scope\Registry.pol"
+		$original = Read-PolFile -Path $backup
+		$current = Read-PolFile -Path $file
+		$changed = $false
+		foreach ($row in $rows) {
+			$target = Resolve-PolTarget $row.Path
+			if (-not $target -or $target.File -ne $file) { continue }
+			$match = { param($entry) $entry.Key -eq $target.Key -and ($entry.ValueName -eq $row.Name -or $entry.ValueName -eq "**del.$($row.Name)") }
+			$oldEntries = @($original | Where-Object { & $match $_ })
+			# Sync only changes entries that were present in the original policy.
+			if ($oldEntries.Count -eq 0) { continue }
+			$kept = [System.Collections.Generic.List[object]]::new()
+			foreach ($entry in $current) { if (-not (& $match $entry)) { $kept.Add($entry) } }
+			foreach ($entry in $oldEntries) { $kept.Add($entry) }
+			$current = $kept
+			$changed = $true
+		}
+		if ($changed) {
+			Write-PolFile -Path $file -Entries $current
+			Update-GptVersion -Scope $scope
+			Write-Log -Level Info "Restored matching $scope local Group Policy entries from $backup."
+		}
+	}
 }
 
 # Only acts when the .pol file already has an entry for this value (i.e. a
@@ -134,4 +168,4 @@ function Sync-PolicyFileValue {
 	Write-Log -Level Info "Local Group Policy file also enforced $($target.Key)\$Name - updated ($Mode) so a policy refresh won't undo the fix."
 }
 
-Export-ModuleMember -Function Read-PolFile, Write-PolFile, Sync-PolicyFileValue
+Export-ModuleMember -Function Read-PolFile, Write-PolFile, Sync-PolicyFileValue, Restore-PolicyFileValues

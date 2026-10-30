@@ -38,21 +38,36 @@ function ConvertFrom-ReadmeText {
 	}
 	$current = $null
 	$you = $null
+	$seenAdmins = $false
+	$seenUsers = $false
+	$afterBlank = $false
+	$possibleOmittedEntry = $false
 	foreach ($raw in ($Text -split "\r?\n")) {
 		$line = $raw.Trim()
-		if ($line -match '^Authorized\s+Administrators?\b') { $current = $lists.Administrators; continue }
-		if ($line -match '^Authorized\s+Users?\b') { $current = $lists.Users; continue }
-		if ($line -match '^Critical\s+Services?\b') { $current = $lists.CriticalServices; continue }
+		if ($line -match '^Authorized\s+Administrators?\b') { $current = $lists.Administrators; $seenAdmins = $true; $afterBlank = $false; continue }
+		if ($line -match '^Authorized\s+Users?\b') { $current = $lists.Users; $seenUsers = $true; $afterBlank = $false; continue }
+		if ($line -match '^Critical\s+Services?\b') { $current = $lists.CriticalServices; $afterBlank = $false; continue }
+		if ($null -eq $current -and $afterBlank -and $line) {
+			# A username after a blank could be part of the preceding list.
+			# Do not assume which interpretation is correct.
+			if ($line -match '^[-*\u2022]?\s*[\w.-]{1,20}(\s*\(\s*you\s*\))?\s*$') { $possibleOmittedEntry = $true }
+			$afterBlank = $false
+		}
 		if ($null -eq $current) { continue }
 		if ($line -eq '') {
 			# A blank line ends the list once it has entries (lists are
 			# sometimes separated from their heading by a blank line too).
-			if ($current.Count -gt 0) { $current = $null }
+			if ($current.Count -gt 0) { $afterBlank = [object]::ReferenceEquals($current, $lists.Administrators) -or [object]::ReferenceEquals($current, $lists.Users); $current = $null }
 			continue
 		}
 		if ($line -match '^password\s*:') { continue }
 		# Anything prose-like (a heading, a sentence) ends the list.
-		if ($line -match ':' -or $line -match '[.!?]$' -or ($line -split '\s+').Count -gt 4) { $current = $null; continue }
+		if ($line -match ':' -or $line -match '[.!?]$' -or ($line -split '\s+').Count -gt 4) {
+			# An unexpected terminator can also be a roster entry (e.g. a
+			# name with a suffix). Never certify the preceding partial list.
+			if ([object]::ReferenceEquals($current, $lists.Administrators) -or [object]::ReferenceEquals($current, $lists.Users)) { $possibleOmittedEntry = $true }
+			$current = $null; continue
+		}
 		$name = ($line -replace '^[-*\u2022]\s*', '' -replace '\(\s*you\s*\)', '').Trim()
 		if ($line -match '\(\s*you\s*\)') { $you = $name }
 		if ($name) { $current.Add($name) }
@@ -64,20 +79,33 @@ function ConvertFrom-ReadmeText {
 		CriticalServices = @($lists.CriticalServices | Select-Object -Unique)
 		You              = $you
 		Parsed           = ($lists.Administrators.Count + $lists.Users.Count) -gt 0
+		RosterNeedsReview = (-not $seenAdmins -or -not $seenUsers -or $possibleOmittedEntry)
 	}
+}
+
+function Read-ScenarioTextFile {
+	param([Parameter(Mandatory)][string]$Path)
+	# Windows PowerShell defaults to the system ANSI code page. Scenario
+	# documents commonly use UTF-8, including names that must match exactly.
+	try { $bytes = [IO.File]::ReadAllBytes($Path) }
+	catch { Write-Verbose "Could not read scenario document '$Path'."; return $null }
+	if ($bytes.Length -ge 2 -and $bytes[0] -eq 255 -and $bytes[1] -eq 254) { return [Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2) }
+	if ($bytes.Length -ge 2 -and $bytes[0] -eq 254 -and $bytes[1] -eq 255) { return [Text.Encoding]::BigEndianUnicode.GetString($bytes, 2, $bytes.Length - 2) }
+	try { return ([Text.UTF8Encoding]::new($false, $true)).GetString($bytes).TrimStart([char]0xFEFF) }
+	catch [Text.DecoderFallbackException] { return [Text.Encoding]::GetEncoding(1252).GetString($bytes) }
 }
 
 function Get-DocumentText {
 	param([Parameter(Mandatory)][string]$Path)
 	switch ([IO.Path]::GetExtension($Path).ToLower()) {
-		'.txt' { return Get-Content -Path $Path -Raw -ErrorAction SilentlyContinue }
+		'.txt' { return Read-ScenarioTextFile -Path $Path }
 		{ $_ -in '.html', '.htm' } {
-			$raw = Get-Content -Path $Path -Raw -ErrorAction SilentlyContinue
+			$raw = Read-ScenarioTextFile -Path $Path
 			if (-not $raw) { return $null }
 			return ConvertFrom-Html $raw
 		}
 		'.rtf' {
-			$raw = Get-Content -Path $Path -Raw -ErrorAction SilentlyContinue
+			$raw = Read-ScenarioTextFile -Path $Path
 			if (-not $raw) { return $null }
 			# Best-effort RTF strip, not a full parser.
 			return ($raw -replace '\\par[d]?', "`n" -replace '\\[a-zA-Z]+-?\d* ?', '' -replace '[{}]', '')
@@ -110,7 +138,7 @@ function Get-DocumentText {
 		}
 		'.url' {
 			# Official CyberPatriot READMEs are Internet Shortcuts.
-			$target = (Get-Content -Path $Path -ErrorAction SilentlyContinue | Where-Object { $_ -match '^URL=' } | Select-Object -First 1) -replace '^URL=', ''
+			$target = ((Read-ScenarioTextFile -Path $Path) -split '\r?\n' | Where-Object { $_ -match '^URL=' } | Select-Object -First 1) -replace '^URL=', ''
 			if (-not $target) { return $null }
 			if ($target -match '^file:') { return Get-DocumentText -Path ([uri]$target).LocalPath }
 			return Get-WebText $target
@@ -186,4 +214,25 @@ function Test-ReadmeForbidsUpdates {
 	return [bool]($Text -and ($Text -match "(?im)$verb$target" -or $Text -match '(?i)no (windows |os )?updates (should|may|are to) be installed'))
 }
 
-Export-ModuleMember -Function ConvertFrom-Html, ConvertFrom-ReadmeText, Get-DocumentText, Find-ScenarioReadme, Get-ScenarioReadmeText, Test-ReadmeForbidsUpdates
+# What the README says about a program: the sentence that names it and
+# whether that sentence reads as prohibited or required. Uses the product's
+# own name word ("Google Chrome" -> Chrome) so vendors and filler can't match.
+# Returns $null when the README doesn't mention it.
+function Get-ReadmeMention {
+	param([string]$Text, [string]$Name)
+	if (-not $Text -or -not $Name) { return $null }
+	$vendors = '^(google|mozilla|oracle|adobe|apple|the|microsoft)$'
+	$word = @($Name -split '[\s\-\(\),]+' | Where-Object { $_.Length -ge 3 -and $_ -notmatch '^\d' -and $_ -notmatch $vendors }) | Select-Object -First 1
+	if (-not $word) { return $null }
+	$pattern = "(?i)(?<![A-Za-z0-9])$([regex]::Escape($word))(?![A-Za-z0-9])"
+	if ($Text -notmatch $pattern) { return $null }
+	# Sentence (or list line) containing the first mention.
+	$sentence = @([regex]::Split($Text, '(?<=[.!?])\s+|\r?\n') | Where-Object { $_ -match $pattern } | Select-Object -First 1)[0]
+	$sentence = ($sentence -replace '\s+', ' ').Trim()
+	if ($sentence.Length -gt 220) { $sentence = $sentence.Substring(0, 220) + '...' }
+	# A keyword match cannot reliably interpret negation or multiple mentions.
+	# Show the context for human review without classifying the instruction.
+	return [pscustomobject]@{ Word = $word; Sentence = $sentence; Stance = '' }
+}
+
+Export-ModuleMember -Function ConvertFrom-Html, ConvertFrom-ReadmeText, Get-DocumentText, Find-ScenarioReadme, Get-ScenarioReadmeText, Test-ReadmeForbidsUpdates, Get-ReadmeMention

@@ -38,10 +38,10 @@
 	RdpAllowedUsers   = @()
 
 	# Password for accounts the Accounts category creates or resets (it asks
-	# first; press Enter at its password prompt to use this). Never applied
+	# first). Never applied
 	# to you. Needs 14+ characters with upper, lower, digit and symbol.
-	# Set to '' for a random password per account (written to
-	# state\<run>\Accounts\new-passwords.txt).
+	# Required for account creation and password resets; use 14+ characters
+	# with uppercase, lowercase, a digit, and a symbol.
 	DefaultPassword   = 'CyberSecure1!2026'
 
 	# $true if the README says not to update the machine: skips Windows
