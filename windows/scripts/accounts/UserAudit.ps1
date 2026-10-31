@@ -8,18 +8,27 @@ param()
 
 Write-Log -Level Info 'User Audit: enumerating local accounts.'
 
-$builtIn = @('Administrator', 'Guest', 'DefaultAccount', 'WDAGUtilityAccount')
-$users = Get-LocalUser | Select-Object Name, Enabled, PasswordRequired, PasswordExpires
-$adminNames = @(
-	Get-LocalGroupMember -Group 'Administrators' -ErrorAction SilentlyContinue |
-		Where-Object { $_.ObjectClass -eq 'User' } | ForEach-Object { ($_.Name -split '\\')[-1] }
-)
+# Built-in local users and the Administrators group are identified by SID,
+# so renames, localization and same-named domain users do not alter the audit.
+$users = @(Get-LocalUser | Select-Object Name, Enabled, PasswordRequired, PasswordExpires, SID)
+$isBuiltIn = { param($user) "$($user.SID.Value)" -match '^S-1-5-21-(?:\d+-){3}(?:500|501|503|504)$' }
+$adminSids = @(); $adminMembershipVerified = $false
+try {
+	$adminGroup = Get-LocalGroup -SID 'S-1-5-32-544' -ErrorAction Stop
+	if (-not $adminGroup) { throw 'Built-in Administrators group unavailable.' }
+	$members = @(Get-LocalGroupMember -Group $adminGroup.Name -ErrorAction Stop)
+	foreach ($member in $members) {
+		if (-not $member.SID.Value) { throw 'A group member has no readable SID.' }
+		$adminSids += "$($member.SID.Value)"
+	}
+	$adminMembershipVerified = $true
+} catch { Write-Log -Level Warn 'Administrator membership could not be verified; review it manually.' }
 
 Write-Host "`n=== Local accounts ===" -ForegroundColor Cyan
 foreach ($u in $users) {
-	$isAdmin = $adminNames -contains $u.Name
-	$tag = if ($u.Name -in $builtIn) { ' (built-in)' } else { '' }
-	'{0,-20} Enabled={1,-5} Admin={2,-5}{3}' -f $u.Name, $u.Enabled, $isAdmin, $tag
+	$isAdmin = if ($adminMembershipVerified -and $u.SID.Value) { "$($u.SID.Value)" -in $adminSids } else { 'unknown' }
+	$tag = if (-not $u.SID.Value) { ' (SID unavailable)' } elseif (& $isBuiltIn $u) { ' (built-in)' } else { '' }
+	'{0,-20} Enabled={1,-5} Admin={2,-7}{3}' -f $u.Name, $u.Enabled, $isAdmin, $tag
 }
 
 #
@@ -39,20 +48,21 @@ if (-not $readmeText) {
 # mentioned anywhere". Either way this only reports - fix by hand.
 #
 $roster = ConvertFrom-ReadmeText -Text $readmeText
-$localNames = @($users | Where-Object { $_.Name -notin $builtIn } | ForEach-Object { $_.Name })
+$localNames = @($users | Where-Object { $_.SID.Value -and -not (& $isBuiltIn $_) } | ForEach-Object { $_.Name })
+if (@($users | Where-Object { -not $_.SID.Value }).Count) { Write-Log -Level Warn 'Some local account SIDs could not be verified; review those accounts manually.' }
 
 if ($roster.Parsed -and -not $roster.RosterNeedsReview) {
 	Write-Host "`n=== Cross-check against README roster ===" -ForegroundColor Cyan
 	Write-Log -Level Info ("README lists {0} admin(s): {1}; {2} user(s): {3}" -f $roster.Administrators.Count,
 		($roster.Administrators -join ', '), $roster.Users.Count, ($roster.Users -join ', '))
 	$authorized = @($roster.Administrators) + @($roster.Users)
-	foreach ($u in ($users | Where-Object { $_.Name -notin $builtIn })) {
-		$isAdmin = $adminNames -contains $u.Name
+	foreach ($u in ($users | Where-Object { $_.SID.Value -and -not (& $isBuiltIn $_) })) {
+		$isAdmin = if ($adminMembershipVerified -and $u.SID.Value) { "$($u.SID.Value)" -in $adminSids } else { $null }
 		if ($u.Name -notin $authorized) {
 			Write-Log -Level Warn "'$($u.Name)' is NOT in the parsed README roster - verify, then disable if unauthorized."
 		} elseif ($isAdmin -and $u.Name -notin $roster.Administrators) {
 			Write-Log -Level Warn "'$($u.Name)' is an Administrator but the README lists them as a standard user - remove from Administrators."
-		} elseif (-not $isAdmin -and $u.Name -in $roster.Administrators) {
+		} elseif ($isAdmin -eq $false -and $u.Name -in $roster.Administrators) {
 			Write-Log -Level Warn "'$($u.Name)' is an authorized administrator but isn't in Administrators - add them."
 		}
 		if ($u.Name -in $authorized -and -not $u.Enabled) {
@@ -60,14 +70,14 @@ if ($roster.Parsed -and -not $roster.RosterNeedsReview) {
 		}
 	}
 	foreach ($name in $authorized) {
-		if ($name -notin $localNames -and $name -notin $builtIn) {
+		if ($name -notin @($users | ForEach-Object { $_.Name })) {
 			Write-Log -Level Warn "README lists '$name' but no such local account exists - create it (check the README for group/password details)."
 		}
 	}
 	# Hidden/look-alike names (trailing invisible characters, homoglyphs)
 	# pass a casual glance; flag anything with non-printable characters.
 	foreach ($name in $localNames) {
-		if ($name -match '[^\x20-\x7E]') { Write-Log -Level Warn "Account '$name' contains non-ASCII/invisible characters - likely a look-alike of an authorized user." }
+		if ($name -match '[^\x20-\x7E]') { Write-Log -Level Warn "Account '$name' contains non-ASCII or invisible characters; compare spelling carefully (it may be legitimate)." }
 	}
 	if ($roster.You) { Write-Log -Level Info "README marks '$($roster.You)' as you - don't lock that account out." }
 } else {

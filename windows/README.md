@@ -179,8 +179,10 @@ and record its ACL before considering a repair against a trusted baseline for
 the same Windows version and role. The script does not reset service ACLs;
 group membership, privileges and service protection also require review.
 
-`UserAudit` is detection-only. It lists every local account (enabled/admin
-status) and finds the scenario README on any profile's Desktop:
+`UserAudit` is detection-only. It lists local accounts and checks direct
+Administrators membership by SID. If group membership or a user SID cannot be
+read, administrator status is unknown and must be reviewed manually. It finds
+the scenario README on any profile's Desktop:
 `.txt`/`.rtf`/`.docx`/`.html` files are read, a `.url` shortcut is
 followed, and a `.pdf` is opened for you. It then parses the README's
 *Authorized Administrators* and *Authorized Users* lists and reports:
