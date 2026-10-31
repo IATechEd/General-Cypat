@@ -48,8 +48,9 @@ added automatically, and the CyberPatriot scoring service (`CSSClient`) is
 always protected.
 
 **What it does *not* do**
-- It doesn't **start** a critical service that is stopped or disabled. Set
-  those to Automatic and start them yourself (check in `services.msc`).
+- It does not guarantee every critical service is running. The Services
+  category attempts to restore some disabled or stopped automatic services;
+  verify their status and functionality in `services.msc` and the application.
 - It doesn't hold **users/admins**: those come from the README and every
   account change is asked first.
 - It doesn't hold **required applications**. The scripts never uninstall
@@ -253,9 +254,9 @@ Built-in safeguards (learned from running on real images):
 ## Safety tiers
 
 - **Applies automatically**: firewall, audit policy, Defender, password/lockout
-  policy, Security Options/UAC, obviously-unneeded services, Print Spooler,
-  and disabling Administrator (only once a precondition confirms another
-  *enabled* admin account exists). None of these ever touch a service listed
+  policy, Security Options/UAC, a selected low-risk service, and disabling
+  Administrator (only once a precondition confirms another
+  *enabled* admin account exists). These actions do not disable services listed
   in `cnf\scenario.psd1`'s `CriticalServices`. This tier also undoes common
   planted vulns:
   - Core services (EventLog, Firewall, Defender, Dhcp, Windows Update, and any
@@ -311,8 +312,9 @@ Built-in safeguards (learned from running on real images):
     does not delete tasks or move files based on this heuristic.
   - *Applications*: set FileZilla's minimum TLS to 1.3.
   - *Scenario services*: web/FTP server, SNMP, Telnet, Remote Registry,
-    Routing and Remote Access, and Print Spooler are offered for disabling
-    together, and skipped if the README mentions them. Remote Desktop
+    Routing and Remote Access, Print Spooler, connection sharing, network
+    discovery, Bluetooth, remote auto-connection and media sharing are offered
+    for disabling together, and skipped if the README mentions them. Remote Desktop
     denial and the NTLM "deny all" restriction are also asked.
   - *App updates*: `winget upgrade --all` (needs internet; in-place, so apps
     stay at their default location).

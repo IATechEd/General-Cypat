@@ -9,9 +9,9 @@ function Test-DryRun { return $global:dryRun }
 function Get-ScenarioReadmeText { param([switch]$NoOpen) return $global:readme }
 function Confirm-Action { param($Question) $global:questions += $Question; return $global:approve }
 function Get-Service { param($Name) if ($Name -and $global:serviceStates.ContainsKey($Name)) { return $global:serviceStates[$Name] } }
-function Set-Service { param($Name, $StartupType) $global:changes += "set:$Name" }
+function Set-Service { [CmdletBinding()] param($Name, $StartupType) $global:changes += "set:$Name" }
 function Start-Service { param($Name) $global:changes += "start:$Name" }
-function Stop-ServiceBounded { param($Name) $global:changes += "stop:$Name" }
+function Stop-ServiceBounded { param($Name) $global:changes += "stop:$Name"; return -not $global:stopFails }
 function Start-Sleep { param($Seconds) }
 function Get-NetTCPConnection { param($State, $LocalPort) }
 function Set-RegistryValue { param($Path, $Name, $Value, $Type, $SnapshotDir) $global:writes += [pscustomobject]@{ Path=$Path; Name=$Name; Value=$Value } }
@@ -57,6 +57,40 @@ foreach ($mode in @('critical','readme','decline','approve')) {
     if ($mode -in @('critical','readme')) { Assert-True ($global:questions.Count -eq 0) 'Required iSCSI must not be offered for disabling' }
     else { Assert-True (($global:questions -join ' ') -match 'MSiSCSI') 'Non-required iSCSI must be asked about' }
 }
+
+# Connection sharing and device discovery can be scenario dependencies.
+foreach ($case in @(
+    @{ Name='SharedAccess'; Readme='Internet Connection Sharing is required.' },
+    @{ Name='SSDPSRV'; Readme='Network discovery must remain available.' },
+    @{ Name='upnphost'; Readme='The UPnP service is required.' },
+    @{ Name='BTAGService'; Readme='Bluetooth audio is required.' },
+    @{ Name='RasAuto'; Readme='VPN access is required.' },
+    @{ Name='WMPNetworkSvc'; Readme='Media streaming is required.' }
+)) {
+    foreach ($mode in @('critical','readme','decline','approve')) {
+        $Scenario=@{ NoUpdates=$false; CriticalServices=@(); RdpRequired=$false }
+        $global:readme=''; $global:approve=$true
+        if ($mode -eq 'critical') { $Scenario.CriticalServices=@($case.Name) }
+        if ($mode -eq 'readme') { $global:readme=$case.Readme }
+        if ($mode -eq 'decline') { $global:approve=$false }
+        $global:serviceStates=@{ wuauserv=$null }; $global:serviceStates[$case.Name]=[pscustomobject]@{ StartType='Automatic'; Status='Running' }
+        $global:changes=@(); $global:questions=@(); $global:writes=@()
+        & $services
+        Assert-True (("set:$($case.Name)" -in $global:changes) -eq ($mode -eq 'approve')) "$($case.Name) protection: $mode"
+        if ($mode -in @('critical','readme')) { Assert-True ($global:questions.Count -eq 0) "Required $($case.Name) must not be offered." }
+        else { Assert-True (($global:questions -join ' ') -match $case.Name) "$($case.Name) must be confirmed before disabling." }
+    }
+}
+
+# Failed stops leave startup configuration unchanged, even after approval.
+$Scenario=@{ NoUpdates=$false; CriticalServices=@(); RdpRequired=$false }
+$global:serviceStates=@{ wuauserv=$null; SharedAccess=[pscustomobject]@{ StartType='Automatic'; Status='Running' } }
+$global:readme=''; $global:approve=$true; $global:stopFails=$true; $global:changes=@(); $global:questions=@(); $global:writes=@()
+& $services
+Assert-True ('stop:SharedAccess' -in $global:changes -and 'set:SharedAccess' -notin $global:changes) 'Failed stop must not disable service startup.'
+$global:stopFails=$false; $global:changes=@(); $global:questions=@()
+& $services -WhatIf
+Assert-True ($global:changes.Count -eq 0) 'Preview must not stop or disable role services.'
 
 $Scenario=@{ NoUpdates=$false; CriticalServices=@('mpssvc','BFE'); RdpRequired=$false }
 $global:serviceStates=@{ mpssvc=[pscustomobject]@{ StartType='Disabled'; Status='Stopped' }; BFE=[pscustomobject]@{ StartType='Disabled'; Status='Stopped' } }

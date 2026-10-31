@@ -22,9 +22,14 @@ function Disable-ServiceSafely {
 	if ($null -eq $svc) { return }
 	if ($svc.StartType -eq 'Disabled' -and $svc.Status -eq 'Stopped') { return }
 	if ($PSCmdlet.ShouldProcess($Name, 'Stop and disable') -and -not (Test-DryRun)) {
-		if ($svc.Status -ne 'Stopped') { $null = Stop-ServiceBounded -Name $Name }
-		Set-Service -Name $Name -StartupType Disabled -ErrorAction SilentlyContinue
-		Write-Log -Level Info "Disabled service: $Name"
+		if ($svc.Status -ne 'Stopped' -and -not (Stop-ServiceBounded -Name $Name)) {
+			Write-Log -Level Warn "Skipped disabling '$Name': it did not stop normally; review its status."
+			return
+		}
+		try {
+			Set-Service -Name $Name -StartupType Disabled -ErrorAction Stop
+			Write-Log -Level Info "Disabled service: $Name"
+		} catch { Write-Log -Level Warn "Could not disable '$Name': $($_.Exception.Message)" }
 	}
 }
 
@@ -32,8 +37,7 @@ function Disable-ServiceSafely {
 # Tier 1: safe to disable unconditionally (subject to the CriticalServices guard above).
 #
 $safeDisable = @(
-	'BTAGService', 'SharedAccess', 'wercplsupport', 'RasAuto',
-	'WMPNetworkSvc', 'SSDPSRV', 'upnphost'
+	'wercplsupport'
 )
 foreach ($name in $safeDisable) { Disable-ServiceSafely -Name $name }
 
@@ -54,9 +58,17 @@ $roleServices = [ordered]@{
 	RemoteAccess   = 'Routing and Remote Access'
 	Spooler        = 'Print Spooler (printing)'
 	MSiSCSI        = 'Microsoft iSCSI Initiator (network storage)'
+	SharedAccess   = 'Internet Connection Sharing / mobile hotspot'
+	SSDPSRV        = 'SSDP network discovery'
+	upnphost       = 'UPnP device host'
+	BTAGService    = 'Bluetooth audio gateway'
+	RasAuto        = 'Remote access auto connection manager'
+	WMPNetworkSvc  = 'Windows Media network sharing'
 }
 $readmeWords = @{ IISADMIN = 'IIS|web ?server|website|http'; W3SVC = 'IIS|web ?server|website|http'; FTPSVC = 'FTP'; SNMP = 'SNMP'
-	simptcp = 'simple TCP'; TlntSvr = 'telnet'; RemoteRegistry = 'remote registry'; RemoteAccess = 'routing|VPN|remote access'; Spooler = 'print'; MSiSCSI = 'iSCSI|network.?storage|storage area network|\bSAN\b' }
+	simptcp = 'simple TCP'; TlntSvr = 'telnet'; RemoteRegistry = 'remote registry'; RemoteAccess = 'routing|VPN|remote access'; Spooler = 'print'; MSiSCSI = 'iSCSI|network.?storage|storage area network|\bSAN\b'
+	SharedAccess = 'internet connection sharing|\bICS\b|hotspot|internet sharing'; SSDPSRV = 'SSDP|UPnP|network discovery'; upnphost = 'UPnP|SSDP|network discovery'
+	BTAGService = 'bluetooth'; RasAuto = 'VPN|remote access|dial.?up'; WMPNetworkSvc = 'windows media|media sharing|media streaming' }
 $offer = @(foreach ($name in $roleServices.Keys) {
 		$svc = Get-Service -Name $name -ErrorAction SilentlyContinue
 		if (-not $svc -or ($svc.StartType -eq 'Disabled' -and $svc.Status -eq 'Stopped') -or $critical -contains $name) { continue }
