@@ -129,6 +129,7 @@ program itself (rolled back if rejected).
 | Apache | ServerTokens, ServerSignature, TRACE, directory listing | `Options All` |
 | FileZilla Server | — | AutoBan and administration authentication: review in its console, without reading secrets |
 | Chrome | — | HTTPS policy evidence and manual effective-state review (including exceptions) |
+| Firefox | — | Review HTTPS-only, pop-up and update settings per profile and active policies |
 | MailEnable, hMailServer, SQL Server, Tomcat | — | presence (configure in their consoles) |
 | Critical + role services | restart on failure | — |
 

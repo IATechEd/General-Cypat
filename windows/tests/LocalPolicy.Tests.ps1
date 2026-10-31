@@ -1,7 +1,7 @@
 # Mocked policy-flow regression tests; no Windows policy or accounts are changed.
 # Run with: pwsh -NoProfile -File tests/LocalPolicy.Tests.ps1
 $ErrorActionPreference = 'Stop'
-function Write-Log { param($Level, $Message) }
+function Write-Log { param($Level, $Message) $global:messages += $Message }
 function Backup-CategoryState { param($Category) $global:testRoot }
 function Get-ScenarioReadmeText { param([switch]$NoOpen) $null }
 function Get-ItemProperty { param($Path) [pscustomobject]@{ DefaultUserName = 'operator' } }
@@ -17,20 +17,20 @@ function Get-CimInstance {
 		Win32_Service {
 			if ($global:mode -eq 'service-error') { Write-Error 'Service enumeration denied' }
 			if ($global:servicePrincipal) { [pscustomobject]@{ StartName = $global:servicePrincipal } }
-			if ($global:mode -eq 'blank-service') { [pscustomobject]@{ StartName = '' } }
+			if ($global:mode -in @('blank-service', 'both-gaps')) { [pscustomobject]@{ StartName = '' } }
 		}
 		Win32_UserAccount {
 			if ($global:mode -eq 'expiry-error') { Write-Error 'Expiry query failed' }
-			if ($global:mode -eq 'missing-account') { return }
-			[pscustomobject]@{ LocalAccount = ($global:mode -ne 'domain-account'); PasswordExpires = $(if ($global:mode -eq 'unknown-expiry') { $null } else { $global:mode -eq 'expiring' }) }
+			if ($global:mode -eq 'missing-account' -or $Filter -notmatch "^SID='S-1-5-21-1-1001'$") { return }
+			[pscustomobject]@{ SID = 'S-1-5-21-1-1001'; LocalAccount = ($global:mode -ne 'domain-account'); PasswordExpires = $(if ($global:mode -eq 'unknown-expiry') { $null } else { $global:mode -eq 'expiring' }) }
 		}
 	}
 }
 function Get-ScheduledTask {
 	[CmdletBinding()] param()
 	if ($global:mode -eq 'task-error') { Write-Error 'Task enumeration denied' }
-	if ($global:taskPrincipal) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = $global:taskPrincipal } } }
-	if ($global:mode -eq 'group-task') { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = ''; GroupId = 'S-1-5-32-545' } } }
+	if ($global:taskPrincipal) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = $global:taskPrincipal; LogonType = $global:taskLogonType; GroupId = $global:taskGroupId } } }
+	if ($global:mode -in @('group-task', 'both-gaps')) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = ''; GroupId = 'S-1-5-32-545' } } }
 }
 function Set-LocalUser {
 	[CmdletBinding()] param($Name, $PasswordNeverExpires)
@@ -86,6 +86,22 @@ try {
 			Assert-True ('operator' -in $global:protectedAccounts -and $global:netCalls.Count -eq 2) 'Old primary password must be protected before applying the baseline.'
 		} else { Assert-True ($global:netCalls.Count -eq 0) 'Unverified primary protection must block the baseline.' }
 	}
+	$global:mode = 'both-gaps'; $global:messages = @(); $global:netCalls = @()
+	& (Join-Path $PSScriptRoot '../scripts/local-policy/LocalPolicy.ps1')
+	Assert-True (@($global:messages | Where-Object { $_ -like 'Service identities unavailable: 1*' }).Count -eq 1) 'Missing service count must be reported.'
+	Assert-True (@($global:messages | Where-Object { $_ -like 'Tasks with unverified individual identities: 1*' }).Count -eq 1) 'Missing task count must be reported.'
+	Assert-True (-not ($global:netCalls -match '/maxpwage:')) 'Incomplete identity discovery must block maximum password age.'
+	foreach ($groupCase in @(@{ Logon = 'Group'; Group = $null }, @{ Logon = 4; Group = $null }, @{ Logon = 'Interactive'; Group = 'S-1-5-32-545' })) {
+		$global:mode = 'safe'; $global:taskPrincipal = 'S-1-5-32-545'; $global:taskLogonType = $groupCase.Logon; $global:taskGroupId = $groupCase.Group; $global:netCalls = @()
+		& (Join-Path $PSScriptRoot '../scripts/local-policy/LocalPolicy.ps1')
+		Assert-True (-not ($global:netCalls -match '/maxpwage:')) 'Group or conflicting task fields must block maximum password age.'
+	}
+	foreach ($principal in 'S-1-5-32-545', 'S-1-5-21-1-9999') {
+		$global:mode = 'safe'; $global:taskPrincipal = $principal; $global:taskLogonType = 'Interactive'; $global:taskGroupId = $null; $global:netCalls = @()
+		& (Join-Path $PSScriptRoot '../scripts/local-policy/LocalPolicy.ps1')
+		Assert-True (-not ($global:netCalls -match '/maxpwage:')) 'Group and orphan SIDs must block maximum password age.'
+	}
+	$global:taskPrincipal = $null; $global:taskLogonType = $null; $global:taskGroupId = $null
 	$global:mode = 'safe'; $global:primaryLastSet = (Get-Date).AddDays(-200); $global:netCalls = @(); $global:protectedAccounts = @()
 	& (Join-Path $PSScriptRoot '../scripts/local-policy/LocalPolicy.ps1') -WhatIf
 	Assert-True ($global:netCalls.Count -eq 0 -and $global:protectedAccounts.Count -eq 0) 'WhatIf must change neither accounts nor machine policy.'

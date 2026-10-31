@@ -2,7 +2,7 @@
 # Run with: pwsh -NoProfile -File tests/Accounts.Tests.ps1
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '../lib/Readme.psm1') -Force
-function Write-Log { param($Level, $Message) }
+function Write-Log { param($Level, $Message) $global:messages += $Message }
 function Backup-CategoryState { param($Category) }
 function Get-LocalGroup { param($SID) [pscustomobject]@{ Name = 'Administrators' } }
 function Get-LocalUser {
@@ -22,8 +22,8 @@ function Remove-LocalGroupMember {
 	$sid = ($global:users | Where-Object Name -eq $Member).SID.Value
 	$global:members = @($global:members | Where-Object { $_.SID.Value -ne $sid })
 }
-function Get-CimInstance { [CmdletBinding()] param($ClassName) if ($global:serviceFailure) { [pscustomobject]@{ StartName = 'LocalSystem' }; Write-Error 'Service enumeration failed' }; if ($global:blankService) { [pscustomobject]@{ StartName = '' } }; if ($global:servicePrincipal) { [pscustomobject]@{ StartName = $global:servicePrincipal } } }
-function Get-ScheduledTask { [CmdletBinding()] param() if ($global:taskFailure) { Write-Error 'Task enumeration failed' }; if ($global:blankTask) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = ''; GroupId = 'S-1-5-32-545' } } }; if ($global:taskPrincipal) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = $global:taskPrincipal } } } }
+function Get-CimInstance { [CmdletBinding()] param($ClassName, $Filter) if ($ClassName -eq 'Win32_UserAccount') { foreach ($u in $global:users) { if ($Filter -eq "SID='$($u.SID.Value)'") { [pscustomobject]@{ SID = $u.SID.Value } } }; return }; if ($global:serviceFailure) { [pscustomobject]@{ StartName = 'LocalSystem' }; Write-Error 'Service enumeration failed' }; if ($global:blankService) { [pscustomobject]@{ StartName = '' } }; if ($global:servicePrincipal) { [pscustomobject]@{ StartName = $global:servicePrincipal } } }
+function Get-ScheduledTask { [CmdletBinding()] param() if ($global:taskFailure) { Write-Error 'Task enumeration failed' }; if ($global:blankTask) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = ''; GroupId = 'S-1-5-32-545' } } }; if ($global:taskPrincipal) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = $global:taskPrincipal; LogonType = $global:taskLogonType; GroupId = $global:taskGroupId } } } }
 function Set-RegistryValue { param($Path, $Name, $Type, $Value) }
 function Get-ItemProperty { param($Path) [pscustomobject]@{ DefaultUserName = 'autologon' } }
 function Get-ScenarioReadmeText { param([switch]$NoOpen) return $global:readme }
@@ -145,3 +145,27 @@ $global:taskFailure = $false; $global:renamed = @()
 & (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1')
 Assert-True (($global:renamed -join ',') -eq 'renamed-admin') 'Verified non-protected built-in rename should remain available.'
 Write-Host 'Account rename protection checks passed.'
+
+# Report simultaneous service and task gaps while keeping account changes blocked.
+$global:blankService = $true; $global:blankTask = $true; $global:servicePrincipal = $null
+$global:messages = @(); $global:disabled = @(); $global:demoted = @(); $global:resets = @()
+& (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1')
+Assert-True (@($global:messages | Where-Object { $_ -like 'Service identities unavailable: 1*' }).Count -eq 1) 'Missing service count must be reported.'
+Assert-True (@($global:messages | Where-Object { $_ -like 'Tasks with unverified individual identities: 1*' }).Count -eq 1) 'Missing task count must be reported.'
+Assert-True ($global:disabled.Count -eq 0 -and $global:demoted.Count -eq 0 -and $global:resets.Count -eq 0) 'Incomplete identities must continue to block account changes.'
+Write-Host 'Combined identity discovery reporting checks passed.'
+
+foreach ($groupCase in @(@{ Logon = 'Group'; Group = $null }, @{ Logon = 4; Group = $null }, @{ Logon = 'Interactive'; Group = 'S-1-5-32-545' })) {
+	$global:blankService = $false; $global:blankTask = $false; $global:taskPrincipal = 'S-1-5-32-545'; $global:taskLogonType = $groupCase.Logon; $global:taskGroupId = $groupCase.Group
+	$global:disabled = @(); $global:demoted = @(); $global:resets = @(); $global:renamed = @()
+	& (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1')
+	Assert-True ($global:disabled.Count -eq 0 -and $global:demoted.Count -eq 0 -and $global:resets.Count -eq 0 -and $global:renamed.Count -eq 0) 'Group or conflicting task fields must block account mutations.'
+}
+Write-Host 'Group task identity checks passed.'
+
+foreach ($principal in 'S-1-5-32-545', 'S-1-5-21-1-9999') {
+	$global:taskPrincipal = $principal; $global:taskLogonType = 'Interactive'; $global:taskGroupId = $null; $global:disabled = @(); $global:demoted = @(); $global:resets = @(); $global:renamed = @()
+	& (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1')
+	Assert-True ($global:disabled.Count -eq 0 -and $global:demoted.Count -eq 0 -and $global:resets.Count -eq 0 -and $global:renamed.Count -eq 0) 'Group and orphan SIDs must block account changes.'
+}
+Write-Host 'SID account type checks passed.'

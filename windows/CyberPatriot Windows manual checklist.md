@@ -35,10 +35,10 @@ How to read it:
 
 `lusrmgr.msc` (workstation) or `dsa.msc` (domain controller). Command: `net user`, `net localgroup Administrators`.
 
-- [ ] ★ **Delete unauthorized users** (not in README). Don't delete
-      built-ins (Administrator, Guest, DefaultAccount, WDAGUtilityAccount,
-      krbtgt) or scoring/service accounts. Watch for look-alike names
-      (`Administrat0r`, trailing spaces).
+- [ ] ★ **Disable unauthorized users** only after confirming the complete
+      README roster and protecting primary, auto-login, service/task and scorer
+      accounts. Keep another usable administrator. Preserve accounts for review;
+      watch for look-alike names (`Administrat0r`, trailing spaces).
 - [ ] ★ **Administrators group**: only README admins. Remove everyone else (`net localgroup Administrators <user> /delete`).
 - [ ] ★ Add README admins who are missing from Administrators.
 - [ ] ★ **Create missing README users** (`net user <name> <password> /add`).
@@ -260,7 +260,10 @@ Skip entirely if the README says not to update.
 
 **Malware / backdoors** ★
 - [ ] Listening ports: `netstat -ano` (or `Get-NetTCPConnection -State Listen`) → match the PID in Task Manager → Details. Unknown listener = suspect.
-- [ ] **Task Scheduler** (`taskschd.msc`): tasks outside `\Microsoft\` that run scripts or exes from user folders/Temp. Delete the task **and** the file.
+- [ ] **Task Scheduler** (`taskschd.msc`): review tasks that run scripts or
+      executables from user folders/Temp, including under Microsoft-named
+      folders. Confirm purpose, required applications and forensic evidence
+      before manually addressing a malicious task and its payload.
 - [ ] **Startup**: Task Manager → Startup; `regedit` →
       `HKLM\…\CurrentVersion\Run`, `RunOnce`, same under `HKCU`; Startup
       folders (`shell:startup`, `shell:common startup`).
@@ -341,7 +344,9 @@ Only for services the image actually uses. Test the service after each change.
 
 - [ ] **IIS** (`inetmgr`): Directory Browsing **Disabled**; Error Pages → *Detailed errors for local requests only*; Logging **on**; Anonymous auth only if the site needs it; remove the `X-Powered-By` header (HTTP Response Headers).
 - [ ] **IIS FTP**: FTP Authentication → *Anonymous* **Disabled**; FTP SSL Settings → *Require SSL* if a certificate exists.
-- [ ] **SMB**: SMBv1 off, signing on (§3), share permissions per README.
+- [ ] **SMB**: SMBv1 off, signing on (§3), share permissions per README. If
+      SMB 3.1.1 or SMB over QUIC is required, check OS/role support, effective
+      configuration and client access before and after any change.
 - [ ] **RDP**: NLA on, encryption High.
 - [ ] **DNS Server** (`dnsmgmt.msc`): zone Properties → Zone Transfers → *Only to listed servers* or off; Dynamic updates → **Secure only**; Server → Advanced → recursion as README needs. Check `HKLM\SYSTEM\CurrentControlSet\Services\DNS\Parameters` for **ServerLevelPluginDll** (delete = backdoor).
 - [ ] **OpenSSH** (`C:\ProgramData\ssh\sshd_config`): `PermitEmptyPasswords no`, `PermitRootLogin no`, `X11Forwarding no`, `PasswordAuthentication` per README → restart sshd.
@@ -350,7 +355,10 @@ Only for services the image actually uses. Test the service after each change.
 - [ ] **PHP** (`php.ini`): `expose_php = Off`, `display_errors = Off`, `allow_url_include = Off`, `allow_url_fopen = Off` (if site allows), `disable_functions` exec-type functions.
 - [ ] **Apache** (`httpd.conf`): `Options -Indexes`, `ServerTokens Prod`, `ServerSignature Off`, `TraceEnable Off`.
 - [ ] **FileZilla Client**: Settings → FTP over TLS → minimum **TLS 1.3**. **FileZilla Server**: no anonymous, require TLS.
-- [ ] **Browsers** (Firefox/Chrome/Edge): pop-up blocker on, HTTPS-only, Safe Browsing on, don't save passwords, auto-update on.
+- [ ] **Browsers** (Firefox/Chrome/Edge): review pop-up blocking, HTTPS-only,
+      Safe Browsing and password-saving settings for each required profile and
+      its exceptions. In Firefox check `about:policies` for active policies and
+      errors; check automatic updates only when the scenario permits updates.
 - [ ] Service recovery: Properties → Recovery → *Restart the Service* on failures (scored on some images).
 
 ---

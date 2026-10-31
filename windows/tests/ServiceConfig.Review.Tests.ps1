@@ -5,7 +5,7 @@ $path = Join-Path $PSScriptRoot '../scripts/service-config/ServiceConfig.ps1'
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
 if ($errors) { throw "ServiceConfig parse errors: $errors" }
-foreach ($name in 'Add-ServiceReview', 'Invoke-FileZillaReview', 'Get-ChromeHttpsPolicySnapshot', 'Invoke-ChromeHttpsReview') {
+foreach ($name in 'Add-ServiceReview', 'Invoke-FileZillaReview', 'Invoke-FirefoxReview', 'Get-ChromeHttpsPolicySnapshot', 'Invoke-ChromeHttpsReview') {
 	$fn = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
 	if (-not $fn) { throw "Missing function: $name" }
 	. ([scriptblock]::Create($fn.Extent.Text))
@@ -26,6 +26,21 @@ Assert-True ($rows[1].Note -match 'saved GUI connection password does not prove'
 $rows.Clear()
 Invoke-FileZillaReview -Services @()
 Assert-True ($rows.Count -eq 0) 'Absent FileZilla services must not generate findings.'
+
+# Firefox is review-only; absence must not imply secure configuration.
+function Test-Path { param($LiteralPath, $ErrorAction) if ($script:firefoxUnreadable) { throw 'Access denied' }; return $script:firefoxInstalled }
+$script:firefoxInstalled = $false; $script:firefoxUnreadable = $false
+Invoke-FirefoxReview
+Assert-True ($rows.Count -eq 0) 'No Firefox evidence should not produce browser findings.'
+$script:firefoxInstalled = $true
+Invoke-FirefoxReview
+Assert-True ($rows.Count -eq 3) 'Firefox must prompt review of HTTPS-only, pop-ups and updates.'
+Assert-True (@($rows | Where-Object { $_.Status -ne 'Review' -or $_.Action -ne 'Report' -or $_.Current -ne 'not determined' }).Count -eq 0) 'Firefox checks must remain unknown and report-only.'
+Assert-True (@($rows | Where-Object { $_.Note -notmatch 'about:policies' -or $_.Note -notmatch 'profile' }).Count -eq 0) 'Firefox review must explain policy and profile scope.'
+$rows.Clear(); $script:firefoxInstalled = $false; $script:firefoxUnreadable = $true
+Invoke-FirefoxReview
+Assert-True ($rows.Count -eq 3 -and $rows[0].Note -match 'incomplete') 'Unreadable evidence must not be treated as absent.'
+$rows.Clear()
 
 # Test the real registry reader on hosts without a Windows registry. It must fail closed.
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {

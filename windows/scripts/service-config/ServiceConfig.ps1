@@ -3,7 +3,7 @@ param()
 
 # Configuration hardening for the server roles competition images ship: web
 # (IIS/Apache/PHP), FTP, file sharing, SSH, Remote Desktop, DNS, DHCP and
-# databases, plus Chrome HTTPS policy review. Server checks are gated by installed roles.
+# databases, plus browser security review. Server checks are gated by installed roles.
 #
 # - Every check is written to state\<run>\ServiceConfig\service-review.csv
 #   (and the review report), insecure or not.
@@ -48,6 +48,21 @@ function Invoke-FileZillaReview {
 		Add-ServiceReview 'FileZilla Server' "AutoBan ($($svc.Name))" 'not determined' 'review failed-login protection' "$context Current releases: Server > Configure > Protocol settings > Autoban; inspect login delay and ban duration (zero duration applies no ban). Legacy releases: Edit > Settings > Autoban; inspect Enable automatic bans, attempt threshold and ban duration. Choose values compatible with legitimate clients/shared IPs; no changes made. Reference: https://filezillapro.com/docs/server/advanced-options/autoban-filezilla-server/"
 		Add-ServiceReview 'FileZilla Server' "Administration authentication ($($svc.Name))" 'not determined' 'strong admin authentication; restrict administration exposure' "$context Current releases: Server > Configure > Administration > Connection; review the administration password and local/additional listeners, then Connection security for TLS/certificate settings. Legacy releases: Edit > Settings > Admin Interface settings; review admin password, bindings and allowed IPs. A saved GUI connection password does not prove server authentication. Verify authenticated access without recording secrets; retain a working admin session and required remote administration before approved changes. Reference: https://filezillapro.com/docs/server/advanced-options/configure-administration-interface-server/"
 	}
+}
+
+function Invoke-FirefoxReview {
+	# Installation or policy evidence prompts manual review. Do not infer an
+	# effective browser setting from files belonging to another user/profile.
+	$found = $false; $unknown = $false
+	foreach ($path in @("$env:ProgramFiles\Mozilla Firefox\firefox.exe", "${env:ProgramFiles(x86)}\Mozilla Firefox\firefox.exe", "$env:LOCALAPPDATA\Mozilla Firefox\firefox.exe", 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox', 'HKCU:\SOFTWARE\Policies\Mozilla\Firefox')) {
+		try { if (Test-Path -LiteralPath $path -ErrorAction Stop) { $found = $true } } catch { $unknown = $true }
+	}
+	if (-not $found -and -not $unknown) { return }
+	$note = 'Review each required user profile and browser version. Use about:policies to check active policies and errors; policy, profile settings and exceptions can differ. HKCU and the local app path cover only the executing user. No browser settings were changed.'
+	if ($unknown) { $note += ' Some installation or policy locations were unreadable; coverage is incomplete.' }
+	Add-ServiceReview 'Firefox' 'HTTPS-only mode' 'not determined' 'review HTTPS-only mode and exceptions' "$note Check Settings > Privacy & Security > HTTPS-Only Mode and its exceptions."
+	Add-ServiceReview 'Firefox' 'Pop-up blocking' 'not determined' 'review pop-up blocking and exceptions' "$note Check Settings > Privacy & Security > Permissions, including allowed sites."
+	Add-ServiceReview 'Firefox' 'Application updates' 'not determined' 'review update settings against scenario requirements' "$note Check Settings > General > Firefox Updates and any active enterprise update policies; honor NoUpdates."
 }
 
 function Get-ChromeHttpsPolicySnapshot {
@@ -574,6 +589,7 @@ if ($fileZillaServices.Count -gt 0) {
 	Invoke-FileZillaReview -Services $fileZillaServices
 }
 Invoke-ChromeHttpsReview
+Invoke-FirefoxReview
 foreach ($label in $consoleOnly.Keys) {
 	$found = @($allServices | Where-Object { $_.Name -match $consoleOnly[$label] -or $_.DisplayName -match $consoleOnly[$label] })
 	if ($found) {

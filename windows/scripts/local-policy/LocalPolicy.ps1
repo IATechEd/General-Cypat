@@ -42,13 +42,20 @@ $servicePrincipals = @()
 try {
 	$services = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)
 	$tasks = @(Get-ScheduledTask -ErrorAction Stop)
+	$missingServices = @()
+	$missingTasks = @()
 	foreach ($service in $services) {
-		if ([string]::IsNullOrWhiteSpace($service.StartName)) { throw "Service '$($service.Name)' has no discoverable identity; review it before account changes." }
+		if ([string]::IsNullOrWhiteSpace($service.StartName)) { $missingServices += "$($service.Name)"; continue }
 		$servicePrincipals += $service.StartName
 	}
 	foreach ($task in $tasks) {
-		if (-not $task.Principal -or [string]::IsNullOrWhiteSpace($task.Principal.UserId)) { throw "Task '$($task.TaskPath)$($task.TaskName)' has no individual user identity (possibly a group principal)." }
+		if (-not $task.Principal -or [string]::IsNullOrWhiteSpace($task.Principal.UserId) -or "$($task.Principal.LogonType)" -in @('Group', '4') -or -not [string]::IsNullOrWhiteSpace($task.Principal.GroupId)) { $missingTasks += "$($task.TaskPath)$($task.TaskName)"; continue }
 		$servicePrincipals += $task.Principal.UserId
+	}
+	if ($missingServices.Count -or $missingTasks.Count) {
+		$identitySafetyVerified = $false
+		if ($missingServices.Count) { Write-Log -Level Warn "Service identities unavailable: $($missingServices.Count); examples: $(($missingServices | Select-Object -First 3) -join ', '). Review before account changes." }
+		if ($missingTasks.Count) { Write-Log -Level Warn "Tasks with unverified individual identities: $($missingTasks.Count); examples: $(($missingTasks | Select-Object -First 3) -join ', '). Group principals need review." }
 	}
 } catch {
 	$identitySafetyVerified = $false
@@ -79,6 +86,12 @@ foreach ($principal in $servicePrincipals) {
 			}
 		}
 		if (-not $sid) { throw "No SID for '$identity'." }
+		# A SID can identify a group or an orphaned account. Only the three
+		# passwordless Windows service principals are exempt from user lookup.
+		if ($sid -notin @('S-1-5-18', 'S-1-5-19', 'S-1-5-20')) {
+			$resolvedUsers = @(Get-CimInstance -ClassName Win32_UserAccount -Filter "SID='$sid'" -ErrorAction Stop)
+			if ($resolvedUsers.Count -ne 1 -or "$($resolvedUsers[0].SID)" -ne $sid) { throw "Identity '$identity' is not a uniquely verified user account." }
+		}
 		$serviceAccountSids += $sid
 	} catch {
 		$identitySafetyVerified = $false

@@ -70,6 +70,9 @@ fix/create/reset. Report: groups, descriptions, missing users.
 - [ ] Unauthorized users: confirm each against the README; the script
       **disables** them (ask-first), preserving their accounts. Look-alike
       names (`Administrat0r`, hidden characters) are flagged in the report.
+- [ ] If account discovery reports unknown service identities or task
+      principals, review them first; account changes are blocked until safety is
+      verified. Do not assume a group SID identifies individual users.
 - [ ] Wrong admins demoted; missing admins promoted.
 - [ ] **README tasks:** create user X, create group Y, add users A,B to Y,
       put specific users in Remote Desktop Users. Scored as their own
@@ -142,9 +145,10 @@ Report only: `software-review.csv` + "Installed software" table.
 ### Malware (Policy Violation)
 Report: High rows in `suspicious-items.csv`, persistence findings.
 - [ ] Backdoors: netcat/`nc.exe`, `tini.exe`, reverse shells, RATs,
-      keyloggers. Find how each starts (scheduled task, Run key, service,
-      Startup folder, WMI, IFEO, AppInit_DLLs) and remove **both** the
-      launcher and the file. Kill the process first.
+      keyloggers. Investigate how each starts (scheduled task, Run key,
+      service, Startup folder, WMI, IFEO, AppInit_DLLs). Preserve forensic
+      evidence and verify the finding before manually addressing the launcher
+      and payload; the script reports suspicious items for review.
 - [ ] `netstat -ano` / `Get-NetTCPConnection -State Listen` → match PIDs to
       processes; anything listening that isn't a known service is suspect.
 - [ ] Accessibility backdoors (sethc.exe, utilman.exe replaced or IFEO
@@ -154,10 +158,10 @@ Report: High rows in `suspicious-items.csv`, persistence findings.
 
 ### Prohibited Files (Policy Violation)
 Report: Low/Medium rows (media, archives, credential files).
-- [ ] Media files (`.mp3`, `.mp4`…) in user folders: delete unless the
-      README or a forensic question needs them.
-- [ ] Plain-text password lists, `passwords.txt`, spreadsheets of PII:
-      delete (answer forensics that point at them first).
+- [ ] Review media files (`.mp3`, `.mp4`…) against the README and forensic
+      questions before deciding whether they are prohibited.
+- [ ] Review plain-text password lists and sensitive spreadsheets privately;
+      preserve evidence and avoid copying their contents into logs or reports.
 - [ ] Hacking-tool archives/installers in Downloads.
 
 ### Uncategorized OS Settings
@@ -180,6 +184,12 @@ MySQL, PHP and Apache, and offers fixes; the rest is in `service-review.csv`.
       no blank passwords, logins match README), **Tomcat**
       (`tomcat-users.xml`), **Jenkins**, **WordPress/Joomla** configs,
       **Firefox/Chrome** settings (block popups, HTTPS-only, safe browsing).
+      For Firefox, `service-review.csv` prompts review of HTTPS-only, pop-up
+      exceptions and updates; verify each required profile and `about:policies`.
+      Honor scenario update restrictions.
+- [ ] If the scenario requires SMB 3.1.1 or SMB over QUIC, verify support,
+      effective configuration and required client connectivity for that Windows
+      version and role; do not infer support from the practice-image answer key.
 - [ ] After every change, **test the service still works**.
 
 ### Active Directory (Server DC images)
@@ -228,7 +238,8 @@ everything else is in `ad-review.csv`.
 ## 4. Avoiding penalties
 
 - Never stop/disable/uninstall a **critical service or required app**.
-- Never delete an **authorized user** or remove an **authorized admin**.
+- Never delete user accounts or remove an **authorized admin**; disable
+  verified unauthorized accounts and preserve a usable administrator.
 - Don't lock yourself out. Keep your own password unless told otherwise; the
   scripts protect your account from forced expiry.
 - If points drop after a change, **undo it**. Each category saves a
