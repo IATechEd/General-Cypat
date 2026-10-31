@@ -52,6 +52,7 @@ try {
 }
 $serviceAccountSids = @()
 $serviceAccountNames = @()
+$userSidChecks = @{}
 foreach ($principal in $servicePrincipals) {
 	$identity = "$principal".Trim()
 	# UPNs are user@domain, while NT account names are domain\user.
@@ -78,8 +79,13 @@ foreach ($principal in $servicePrincipals) {
 		# A SID can identify a group or an orphaned account. Only the three
 		# passwordless Windows service principals are exempt from user lookup.
 		if ($sid -notin @('S-1-5-18', 'S-1-5-19', 'S-1-5-20')) {
-			$resolvedUsers = @(Get-CimInstance -ClassName Win32_UserAccount -Filter "SID='$sid'" -ErrorAction Stop)
-			if ($resolvedUsers.Count -ne 1 -or "$($resolvedUsers[0].SID)" -ne $sid) { throw "Identity '$identity' is not a uniquely verified user account." }
+			if (-not $userSidChecks.ContainsKey($sid)) {
+				try {
+					$resolvedUsers = @(Get-CimInstance -ClassName Win32_UserAccount -Filter "SID='$sid'" -ErrorAction Stop)
+					$userSidChecks[$sid] = $resolvedUsers.Count -eq 1 -and "$($resolvedUsers[0].SID)" -eq $sid
+				} catch { $userSidChecks[$sid] = $false }
+			}
+			if (-not $userSidChecks[$sid]) { throw "Identity '$identity' is not a uniquely verified user account." }
 		}
 		$serviceAccountSids += $sid
 	} catch {

@@ -22,7 +22,7 @@ function Remove-LocalGroupMember {
 	$sid = ($global:users | Where-Object Name -eq $Member).SID.Value
 	$global:members = @($global:members | Where-Object { $_.SID.Value -ne $sid })
 }
-function Get-CimInstance { [CmdletBinding()] param($ClassName, $Filter) if ($ClassName -eq 'Win32_UserAccount') { foreach ($u in $global:users) { if ($Filter -eq "SID='$($u.SID.Value)'") { [pscustomobject]@{ SID = $u.SID.Value } } }; return }; if ($global:serviceFailure) { [pscustomobject]@{ StartName = 'LocalSystem' }; Write-Error 'Service enumeration failed' }; if ($global:blankService) { [pscustomobject]@{ StartName = '' } }; if ($global:servicePrincipal) { [pscustomobject]@{ StartName = $global:servicePrincipal } } }
+function Get-CimInstance { [CmdletBinding()] param($ClassName, $Filter) if ($ClassName -eq 'Win32_UserAccount') { $global:identityQueries++; foreach ($u in $global:users) { if ($Filter -eq "SID='$($u.SID.Value)'") { [pscustomobject]@{ SID = $u.SID.Value } } }; return }; if ($global:serviceFailure) { [pscustomobject]@{ StartName = 'LocalSystem' }; Write-Error 'Service enumeration failed' }; if ($global:blankService) { [pscustomobject]@{ StartName = '' } }; if ($global:servicePrincipal) { [pscustomobject]@{ StartName = $global:servicePrincipal } } }
 function Get-ScheduledTask { [CmdletBinding()] param() if ($global:taskFailure) { Write-Error 'Task enumeration failed' }; if ($global:blankTask) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = ''; GroupId = 'S-1-5-32-545' } } }; if ($global:taskPrincipal) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = $global:taskPrincipal; LogonType = $global:taskLogonType; GroupId = $global:taskGroupId } } } }
 function Set-RegistryValue { param($Path, $Name, $Type, $Value) }
 function Get-ItemProperty { param($Path) [pscustomobject]@{ DefaultUserName = 'autologon' } }
@@ -169,3 +169,14 @@ foreach ($principal in 'S-1-5-32-545', 'S-1-5-21-1-9999') {
 	Assert-True ($global:disabled.Count -eq 0 -and $global:demoted.Count -eq 0 -and $global:resets.Count -eq 0 -and $global:renamed.Count -eq 0) 'Group and orphan SIDs must block account changes.'
 }
 Write-Host 'SID account type checks passed.'
+
+# A shared identity is resolved once; repeated lookup failures still fail closed.
+$global:users = @((New-User 'operator' 'S-1-5-21-1-1100'), (New-User 'worker' 'S-1-5-21-1-1101'))
+$global:members = @((New-Member 'host\operator' 'S-1-5-21-1-1100'))
+$global:taskLogonType = 'Interactive'; $global:taskGroupId = $null; $global:taskPrincipal = 'S-1-5-21-1-1101'; $global:servicePrincipal = $global:taskPrincipal; $global:identityQueries = 0
+& (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1')
+Assert-True ($global:identityQueries -eq 1) 'Shared service/task user must be resolved once per category.'
+$global:taskPrincipal = 'S-1-5-21-1-9999'; $global:servicePrincipal = $global:taskPrincipal; $global:identityQueries = 0; $global:disabled = @(); $global:demoted = @(); $global:resets = @(); $global:renamed = @()
+& (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1')
+Assert-True ($global:identityQueries -eq 1 -and $global:disabled.Count -eq 0 -and $global:demoted.Count -eq 0 -and $global:resets.Count -eq 0 -and $global:renamed.Count -eq 0) 'Cached unresolved SID must remain fail-closed.'
+Write-Host 'Repeated identity lookup checks passed.'

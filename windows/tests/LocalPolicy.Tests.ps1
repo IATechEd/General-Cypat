@@ -20,6 +20,7 @@ function Get-CimInstance {
 			if ($global:mode -in @('blank-service', 'both-gaps')) { [pscustomobject]@{ StartName = '' } }
 		}
 		Win32_UserAccount {
+			$global:identityQueries++
 			if ($global:mode -eq 'expiry-error') { Write-Error 'Expiry query failed' }
 			if ($global:mode -eq 'missing-account' -or $Filter -notmatch "^SID='S-1-5-21-1-1001'$") { return }
 			[pscustomobject]@{ SID = 'S-1-5-21-1-1001'; LocalAccount = ($global:mode -ne 'domain-account'); PasswordExpires = $(if ($global:mode -eq 'unknown-expiry') { $null } else { $global:mode -eq 'expiring' }) }
@@ -101,6 +102,10 @@ try {
 		& (Join-Path $PSScriptRoot '../scripts/local-policy/LocalPolicy.ps1')
 		Assert-True (-not ($global:netCalls -match '/maxpwage:')) 'Group and orphan SIDs must block maximum password age.'
 	}
+	$global:mode = 'safe'; $global:servicePrincipal = 'S-1-5-21-1-1001'; $global:taskPrincipal = $global:servicePrincipal; $global:taskLogonType = 'Interactive'; $global:taskGroupId = $null; $global:identityQueries = 0; $global:netCalls = @(); $global:primaryLastSet = (Get-Date).AddDays(-200)
+	& (Join-Path $PSScriptRoot '../scripts/local-policy/LocalPolicy.ps1')
+	Assert-True ($global:identityQueries -eq 2 -and $global:netCalls -match '/maxpwage:') 'Shared identity needs one type lookup and one expiry lookup.'
+	$global:servicePrincipal = $null
 	$global:taskPrincipal = $null; $global:taskLogonType = $null; $global:taskGroupId = $null
 	$global:mode = 'safe'; $global:primaryLastSet = (Get-Date).AddDays(-200); $global:netCalls = @(); $global:protectedAccounts = @()
 	& (Join-Path $PSScriptRoot '../scripts/local-policy/LocalPolicy.ps1') -WhatIf
