@@ -18,8 +18,9 @@ function Disable-LocalUser {
 }
 function Remove-LocalGroupMember {
 	[CmdletBinding()] param($Group, $Member)
+	if ($Member -isnot [string] -or $Member -notmatch '^S-1-') { throw 'Expected a SID string accepted by Windows PowerShell 5.1.' }
 	$global:removedMembers += $Member
-	$sid = if ($Member.Value) { $Member.Value } else { ($global:users | Where-Object Name -eq $Member).SID.Value }
+	$sid = if ($Member -match '^S-1-') { $Member } else { ($global:users | Where-Object Name -eq $Member).SID.Value }
 	$target = $global:users | Where-Object { $_.SID.Value -eq $sid } | Select-Object -First 1
 	$global:demoted += $target.Name
 	$global:members = @($global:members | Where-Object { $_.SID.Value -ne $sid })
@@ -187,7 +188,7 @@ Write-Host 'Repeated identity lookup checks passed.'
 # Incomplete identity discovery must not make protected administrators look
 # missing or permit promotion of accounts whose service use is unknown.
 function Confirm-Action { param($Question) $global:questions += $Question; return $Question -match 'BOTH parsed lists|Add to Administrators' }
-function Add-LocalGroupMember { [CmdletBinding()] param($Group, $Member) if ($global:groupAddFails) { throw 'Membership write failed' }; $global:groupAdds += [pscustomobject]@{ Group = $Group; Sid = $Member.Value }; $account = $global:users | Where-Object { $_.SID.Value -eq $Member.Value } | Select-Object -First 1; $global:promoted += $account.Name }
+function Add-LocalGroupMember { [CmdletBinding()] param($Group, $Member) if ($Member -isnot [string] -or $Member -notmatch '^S-1-') { throw 'Expected a SID string accepted by Windows PowerShell 5.1.' }; if ($global:groupAddFails) { throw 'Membership write failed' }; $global:groupAdds += [pscustomobject]@{ Group = $Group; Sid = $Member }; $account = $global:users | Where-Object { $_.SID.Value -eq $Member } | Select-Object -First 1; $global:promoted += $account.Name }
 $global:readme = "Authorized Administrators:`noperator`nworker`n`nAuthorized Users:`nworker"
 $global:users = @((New-User 'operator' 'S-1-5-21-1-1100'), (New-User 'worker' 'S-1-5-21-1-1101'))
 $global:members = @((New-Member 'host\operator' 'S-1-5-21-1-1100'))
@@ -235,7 +236,7 @@ $global:members = @((New-Member 'host\operator' 'S-1-5-21-1-1100'), (New-Member 
 $global:readme = "Authorized Administrators:`noperator`n`nAuthorized Users:`nworker"; $global:demoted = @(); $global:removedMembers = @()
 & (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1')
 Assert-True (($global:demoted -join ',') -eq 'worker') 'Confirmed extra local administrator must be demoted.'
-Assert-True ($global:removedMembers.Count -eq 1 -and $global:removedMembers[0].Value -eq 'S-1-5-21-1-1101') 'Demotion must pass the local SID rather than an ambiguous name.'
+Assert-True ($global:removedMembers.Count -eq 1 -and $global:removedMembers[0] -eq 'S-1-5-21-1-1101') 'Demotion must pass the local SID rather than an ambiguous name.'
 Assert-True (@($global:members | Where-Object { $_.SID.Value -eq 'S-1-5-21-2-1101' }).Count -eq 1) 'A same-named domain administrator must remain untouched.'
 Write-Host 'Localized and collision-safe account membership checks passed.'
 

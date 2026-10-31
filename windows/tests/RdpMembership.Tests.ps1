@@ -17,7 +17,7 @@ function Get-LocalGroup { [CmdletBinding()] param($SID) if ($SID -ne 'S-1-5-32-5
 function Get-LocalGroupMember { [CmdletBinding()] param($Group) if ($Group -ne 'Bureau distant') { throw 'Expected localized RDP group' }; if ($global:groupReadFailure) { throw 'Access denied' }; $global:members }
 function Get-LocalUser { [CmdletBinding()] param($Name) if ($Name -ne 'alice') { throw 'Unknown local user' }; [pscustomobject]@{ Name='alice'; SID=[pscustomobject]@{ Value='S-1-5-21-1-2-3-1001' } } }
 function Get-CimInstance { [CmdletBinding()] param($ClassName, $Filter) if ($ClassName -eq 'Win32_UserAccount' -and -not $global:identityFailure -and $Filter -eq "SID='S-1-5-21-1-2-3-1001'") { [pscustomobject]@{ SID='S-1-5-21-1-2-3-1001' } } }
-function Add-LocalGroupMember { [CmdletBinding()] param($Group, $Member) $global:additions += [pscustomobject]@{ Group=$Group; Sid=$Member.Value } }
+function Add-LocalGroupMember { [CmdletBinding()] param($Group, $Member) if ($Member -isnot [string] -or $Member -notmatch '^S-1-') { throw 'Expected a SID string accepted by Windows PowerShell 5.1.' }; $global:additions += [pscustomobject]@{ Group=$Group; Sid=$Member } }
 $scriptPath=Join-Path $PSScriptRoot '../scripts/services/Services.ps1'
 $Scenario=@{ NoUpdates=$true; CriticalServices=@(); RdpRequired=$true; RdpAllowedUsers=@('alice') }
 $global:dryRun=$false; $global:messages=@(); $global:members=@([pscustomobject]@{ SID=[pscustomobject]@{Value='S-1-5-21-9-8-7-1001'}; Name='DOMAIN\alice' }); $global:additions=@()

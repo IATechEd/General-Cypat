@@ -226,7 +226,7 @@ if ($Scenario.RdpRequired) {
 					if ($accounts.Count -ne 1 -or "$($accounts[0].SID)" -ne "$($sid.Value)") { throw 'Identity is not a uniquely verified user.' }
 					if ($sid.Value -in $rdpMemberSids) { continue }
 					if ($PSCmdlet.ShouldProcess($user, 'Add to Remote Desktop Users')) {
-						Add-LocalGroupMember -Group $rdpGroup.Name -Member $sid -ErrorAction Stop
+						Add-LocalGroupMember -Group $rdpGroup.Name -Member $sid.Value -ErrorAction Stop
 						$rdpMemberSids += "$($sid.Value)"
 						Write-Log -Level Info "Added '$user' to Remote Desktop Users."
 					}

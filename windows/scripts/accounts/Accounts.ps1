@@ -232,7 +232,7 @@ if ($rosterConfirmed) {
 		foreach ($n in $extraAdmins) {
 			$target = Get-LocalUser -Name $n -ErrorAction Stop
 			if (-not (& $hasOtherEnabledAdmin $target.SID.Value)) { Write-Log -Level Warn "Skipped demoting '$n': no other enabled local administrator was found."; continue }
-			if ($PSCmdlet.ShouldProcess($n, 'Remove from Administrators')) { Remove-LocalGroupMember -Group $adminGroup.Name -Member $target.SID -ErrorAction Stop; Write-Log -Level Warn "Removed '$n' from Administrators." }
+			if ($PSCmdlet.ShouldProcess($n, 'Remove from Administrators')) { Remove-LocalGroupMember -Group $adminGroup.Name -Member $target.SID.Value -ErrorAction Stop; Write-Log -Level Warn "Removed '$n' from Administrators." }
 		}
 	}
 	$missingAdmins = @(if ($identitySafetyVerified) {
@@ -245,7 +245,7 @@ if ($rosterConfirmed) {
 		foreach ($n in $missingAdmins) {
 			if ($PSCmdlet.ShouldProcess($n, 'Add to Administrators')) {
 				$target = Get-LocalUser -Name $n -ErrorAction Stop
-				Add-LocalGroupMember -Group $adminGroup.Name -Member $target.SID -ErrorAction Stop
+				Add-LocalGroupMember -Group $adminGroup.Name -Member $target.SID.Value -ErrorAction Stop
 				Write-Log -Level Info "Added '$n' to Administrators."
 			}
 		}
@@ -267,9 +267,9 @@ if ($rosterConfirmed) {
 					if (-not $created.SID) { throw 'The new account SID was not returned.' }
 					$usersMembers = @(Get-LocalGroupMember -Group $usersGroup.Name -ErrorAction Stop)
 					if ($created.SID.Value -notin @($usersMembers | ForEach-Object { $_.SID.Value })) {
-						Add-LocalGroupMember -Group $usersGroup.Name -Member $created.SID -ErrorAction Stop
+						Add-LocalGroupMember -Group $usersGroup.Name -Member $created.SID.Value -ErrorAction Stop
 					}
-					if ($n -in $authAdmins) { Add-LocalGroupMember -Group $adminGroup.Name -Member $created.SID -ErrorAction Stop }
+					if ($n -in $authAdmins) { Add-LocalGroupMember -Group $adminGroup.Name -Member $created.SID.Value -ErrorAction Stop }
 				} catch {
 					Write-Log -Level Warn "Created '$n' but could not complete group membership; the account is retained for manual review."
 					throw
