@@ -142,19 +142,30 @@ if (@($Scenario.CriticalServices) -contains 'LanmanServer') {
 }
 
 #
-# DEP for every process (bcdedit nx AlwaysOn); needs a reboot. Skipped while
-# BitLocker protects the OS drive - boot config changes there trigger a
-# recovery-key prompt.
+# DEP AlwaysOn changes boot configuration and may affect older applications.
+# Only offer it when the OS volume is positively verified fully decrypted;
+# suspended protection or a failed query is not proof the disk is unencrypted.
+# BitLocker module CIM queries can misbehave under WhatIf, so preview skips the
+# boot check and change entirely instead of overriding WhatIf in that module.
 #
-$bitlockerOn = $false
-try { $bitlockerOn = (Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop).ProtectionStatus -eq 'On' } catch { $bitlockerOn = $false }
-$nx = ((bcdedit /enum '{current}' 2>$null) -match '^nx\s' | Select-Object -First 1) -replace '^nx\s+', ''
-if ($bitlockerOn) {
-	Write-Log -Level Warn 'BitLocker is protecting the OS drive: left DEP (nx) unchanged - suspend BitLocker first to set it.'
-} elseif ($nx -ne 'AlwaysOn' -and $PSCmdlet.ShouldProcess('Boot configuration', "Set nx AlwaysOn (was '$nx')")) {
-	bcdedit /set '{current}' nx AlwaysOn | Out-Null
-	if ($LASTEXITCODE -eq 0) { Write-Log -Level Info "DEP set to AlwaysOn (was '$nx'; undo: bcdedit /set {current} nx $nx). Applies after reboot." }
-	else { Write-Log -Level Warn "bcdedit /set nx AlwaysOn failed (exit $LASTEXITCODE)." }
+if ($WhatIfPreference -or (Test-DryRun)) {
+	Write-Log -Level Info 'Preview: boot DEP check and configuration skipped.'
+} else {
+	$bootChangeSafe = $false
+	try {
+		$volumes = @(Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop)
+		if ($volumes.Count -eq 1 -and "$($volumes[0].ProtectionStatus)" -in @('Off', '0') -and
+			"$($volumes[0].VolumeStatus)" -in @('FullyDecrypted', '0')) { $bootChangeSafe = $true }
+	} catch { $bootChangeSafe = $false }
+	$nx = ((bcdedit /enum '{current}' 2>$null) -match '^nx\s' | Select-Object -First 1) -replace '^nx\s+', ''
+	if (-not $bootChangeSafe) {
+		Write-Log -Level Warn 'OS volume encryption status is encrypted, suspended or unverified: left boot DEP (nx) unchanged; review manually.'
+	} elseif ($nx -ne 'AlwaysOn' -and (Confirm-Action 'Set boot DEP to AlwaysOn after checking required application compatibility') -and
+		$PSCmdlet.ShouldProcess('Boot configuration', "Set nx AlwaysOn (was '$nx')")) {
+		bcdedit /set '{current}' nx AlwaysOn | Out-Null
+		if ($LASTEXITCODE -eq 0) { Write-Log -Level Info "DEP set to AlwaysOn (was '$nx'; undo: bcdedit /set {current} nx $nx). Applies after reboot." }
+		else { Write-Log -Level Warn "bcdedit /set nx AlwaysOn failed (exit $LASTEXITCODE)." }
+	}
 }
 
 #

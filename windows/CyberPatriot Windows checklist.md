@@ -44,7 +44,9 @@ Set-ExecutionPolicy Bypass -Scope Process -Force
 ```
 
 - **Automatic:** only safe, universal settings (password/lockout policy,
-  audit policy, security options, firewall on, Defender policy, UAC, DEP).
+  audit policy, security options, firewall on, Defender policy, UAC and system
+  exploit protection). Boot-level DEP requires a verified decrypted drive and
+  confirmation after checking application compatibility.
 - **Asks first (y/n):** anything a scenario might depend on, such as
   stopping a role service, account/roster changes, password resets,
   service-config fixes, AD fixes, RDP and NTLM. Say **n** when

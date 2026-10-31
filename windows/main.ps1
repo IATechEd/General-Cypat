@@ -28,6 +28,30 @@ Set-StateRoot -Path $runDir
 Set-Unattended -Enabled $Unattended.IsPresent
 Set-DryRun -Enabled ([bool]$WhatIfPreference)
 
+# Preserve an existing Desktop report or unrelated file. File.Copy refuses
+# overwrite even if another process creates the chosen name concurrently.
+function Copy-ReviewReportSafely {
+	param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Desktop)
+	$index = 0
+	do {
+		$name = if ($index -eq 0) { 'Hardening Review.html' } else { "Hardening Review ($index).html" }
+		$destination = Join-Path $Desktop $name
+		$index++
+	} while (Test-Path -LiteralPath $destination)
+	[IO.File]::Copy($Source, $destination, $false)
+	return $destination
+}
+
+# Unqualified RDP names refer to local users; domain names, UPNs and SIDs
+# are verified later by Services, where the account is resolved by SID.
+function Get-LocalRdpName {
+	param([string]$Identity)
+	if ($Identity -match '^S-1-\d+(?:-\d+)+$') { return $null }
+	if ($Identity -match '^\.\\(.+)$') { return $Matches[1] }
+	if ($Identity -match '[@\\]') { return $null }
+	return $Identity
+}
+
 #
 # Scenario config - fill in cnf\scenario.psd1 from the README before running.
 # $Scenario is a plain variable (not module state), so it's readable by
@@ -61,7 +85,12 @@ if (Test-Path $scenarioPath) {
 	}
 	$Scenario.CriticalServices = $resolved
 	foreach ($user in @($Scenario.RdpAllowedUsers | Where-Object { $_ })) {
-		if (-not (Get-LocalUser -Name $user -ErrorAction SilentlyContinue)) { Write-Log -Level Warn "cnf\scenario.psd1: RdpAllowedUsers entry '$user' is not a local user - it won't be added to Remote Desktop Users." }
+		$localName = Get-LocalRdpName -Identity $user
+		if ($localName -and -not (Get-LocalUser -Name $localName -ErrorAction SilentlyContinue)) {
+			Write-Log -Level Warn "cnf\scenario.psd1: RdpAllowedUsers entry '$user' is not a local user - it won't be added to Remote Desktop Users."
+		} elseif (-not $localName) {
+			Write-Log -Level Info "cnf\scenario.psd1: RdpAllowedUsers entry '$user' will be verified by SID when Services runs."
+		}
 	}
 } else {
 	Write-Log -Level Warn 'cnf\scenario.psd1 not found - no critical-service or RDP protection is configured.'
@@ -166,9 +195,10 @@ try {
 	$findingsFile = Join-Path $runDir 'SystemAudit\findings.txt'
 	$findings = if (Test-Path $findingsFile) { @(Get-Content $findingsFile) } else { @() }
 	$report = New-ReviewReport -OutDir $runDir -Findings $findings
-	$desktopCopy = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Hardening Review.html'
-	Copy-Item -Path $report -Destination $desktopCopy -Force -WhatIf:$false -ErrorAction SilentlyContinue
-	Write-Log -Level Info "Review report: $report (copy on your Desktop: 'Hardening Review.html')"
+	try {
+		$desktopCopy = Copy-ReviewReportSafely -Source $report -Desktop ([Environment]::GetFolderPath('Desktop'))
+		Write-Log -Level Info "Review report: $report (Desktop copy: $desktopCopy)"
+	} catch { Write-Log -Level Warn "Review report saved at $report; Desktop copy was not created: $($_.Exception.Message)" }
 } catch {
 	Write-Log -Level Warn "Could not build the review report: $($_.Exception.Message)"
 }

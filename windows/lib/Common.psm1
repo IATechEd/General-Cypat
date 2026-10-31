@@ -39,6 +39,7 @@ function Set-DryRun {
 }
 
 function Test-DryRun { return $script:DryRun }
+function Test-Unattended { return $script:Unattended }
 
 function Confirm-Action {
 	param([Parameter(Mandatory)][string]$Question)
@@ -110,4 +111,4 @@ function Test-IsAdministrator {
 	return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-Export-ModuleMember -Function Write-Log, Set-LogFile, Set-Unattended, Set-DryRun, Test-DryRun, Confirm-Action, Enable-RequiredService, Stop-ServiceBounded, Get-SuspectSoftware, Test-IsAdministrator
+Export-ModuleMember -Function Write-Log, Set-LogFile, Set-Unattended, Set-DryRun, Test-DryRun, Test-Unattended, Confirm-Action, Enable-RequiredService, Stop-ServiceBounded, Get-SuspectSoftware, Test-IsAdministrator

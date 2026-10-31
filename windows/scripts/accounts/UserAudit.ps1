@@ -35,7 +35,8 @@ foreach ($u in $users) {
 # Find and read the scenario README (Desktop shortcuts, .url/.lnk targets,
 # or C:\aeacus\assets on Aeacus-scored practice images).
 #
-$readmeText = Get-ScenarioReadmeText
+$noOpenReadme = $WhatIfPreference -or (Test-DryRun) -or (Test-Unattended)
+$readmeText = Get-ScenarioReadmeText -NoOpen:$noOpenReadme
 if (-not $readmeText) {
 	Write-Log -Level Warn 'No readable README found (checked every Desktop and C:\aeacus\assets). Cross-check skipped - verify accounts manually.'
 	Write-Log -Level Info 'User Audit: done.'

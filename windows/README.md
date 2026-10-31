@@ -62,8 +62,9 @@ always protected.
 
 ## Review report
 
-Every run (including `-WhatIf`) ends by writing **`Hardening Review.html` to
-your Desktop** (and `state\<run>\ReviewReport.html`). It's read-only: one
+Every run (including `-WhatIf`) writes `state\<run>\ReviewReport.html` and
+tries to copy it to your Desktop as **`Hardening Review.html`**. If that name
+already exists, a numbered name is used instead. The report is read-only: one
 page listing everything that needs a human decision, colour-coded
 (red = likely wrong, yellow = check):
 
@@ -184,7 +185,8 @@ Administrators membership by SID. If group membership or a user SID cannot be
 read, administrator status is unknown and must be reviewed manually. It finds
 the scenario README on any profile's Desktop:
 `.txt`/`.rtf`/`.docx`/`.html` files are read, a `.url` shortcut is
-followed, and a `.pdf` is opened for you. It then parses the README's
+followed, and a `.pdf` is opened for you in interactive runs. Preview and
+unattended runs leave PDFs unopened. It then parses the README's
 *Authorized Administrators* and *Authorized Users* lists and reports:
 - accounts that aren't on either list
 - admins who should be standard users, and authorized admins who aren't admins
@@ -300,6 +302,9 @@ Built-in safeguards (learned from running on real images):
   `CSSClient` (the scoring client) is always protected.
 - **Asks first, one "y" each** (what the review report lists, turned into fixes):
   - *User rights and ASR rules*: review role dependencies before enabling changes.
+  - *Boot DEP*: offered only when the OS volume is positively verified fully
+    decrypted; check required application compatibility. A failed or ambiguous
+    encryption query leaves boot configuration unchanged.
   - *Accounts vs README*: disable (never delete) accounts the README doesn't list, remove
     non-admins from Administrators, add missing admins, enable disabled
     authorized accounts, and create missing accounts. Group membership changes

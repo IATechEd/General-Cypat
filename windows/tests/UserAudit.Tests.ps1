@@ -5,7 +5,9 @@ function Write-Host { param($Object, $ForegroundColor) }
 function Get-LocalUser { $global:users }
 function Get-LocalGroup { [CmdletBinding()] param($SID) if ($SID -ne 'S-1-5-32-544') { throw 'Wrong group SID' }; [pscustomobject]@{ Name='Administrateurs' } }
 function Get-LocalGroupMember { [CmdletBinding()] param($Group) if ($Group -ne 'Administrateurs') { throw 'Localized group was not used.' }; if ($global:membershipError) { throw 'Membership unavailable' }; $global:members }
-function Get-ScenarioReadmeText { 'scenario' }
+function Test-DryRun { return $global:dryRun }
+function Test-Unattended { return $global:unattended }
+function Get-ScenarioReadmeText { param([switch]$NoOpen) $global:readmeNoOpen = $NoOpen.IsPresent; 'scenario' }
 function ConvertFrom-ReadmeText { param($Text) [pscustomobject]@{ Parsed=$true; RosterNeedsReview=$false; Administrators=@('bob'); Users=@('alice'); You=$null } }
 function User($Name, $Sid) { [pscustomobject]@{ Name=$Name; SID=[pscustomobject]@{ Value=$Sid }; Enabled=$true; PasswordRequired=$true; PasswordExpires=$null } }
 function Member($Name, $Sid) { [pscustomobject]@{ Name=$Name; SID=[pscustomobject]@{ Value=$Sid }; ObjectClass='User' } }
@@ -27,3 +29,11 @@ Assert-True (($output -join "`n") -match 'bob\s+Enabled=True\s+Admin=unknown') '
 Assert-True (@($global:messages | Where-Object { $_ -match "Administrator membership could not be verified" }).Count -eq 1) 'Incomplete membership discovery must be reported.'
 Assert-True (@($global:messages | Where-Object { $_ -match "'bob' is an authorized administrator but isn't" }).Count -eq 0) 'Unreadable membership must not generate a false demotion finding.'
 Write-Output 'User audit SID and unknown-state checks passed.'
+
+foreach ($mode in 'interactive', 'dry-run', 'unattended', 'whatif') {
+    $global:membershipError=$false; $global:dryRun=$mode -eq 'dry-run'; $global:unattended=$mode -eq 'unattended'; $global:readmeNoOpen=$null
+    if ($mode -eq 'whatif') { & (Join-Path $PSScriptRoot '../scripts/accounts/UserAudit.ps1') -WhatIf | Out-Null }
+    else { & (Join-Path $PSScriptRoot '../scripts/accounts/UserAudit.ps1') | Out-Null }
+    Assert-True ($global:readmeNoOpen -eq ($mode -ne 'interactive')) "$mode must choose the appropriate README opening behavior."
+}
+Write-Output 'README opening mode checks passed.'

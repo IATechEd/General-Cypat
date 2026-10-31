@@ -200,7 +200,10 @@ Remove any **individual user**, **Everyone**, **Guests** or **Anonymous** that a
 - [ ] Run a **Quick scan** (full scan in the background if time allows).
 
 **Exploit protection** (Windows Security → App & browser control → Exploit protection → System settings)
-- [ ] ★ **DEP**, **Mandatory ASLR**, **Bottom-up ASLR**, **SEHOP**, **CFG**: On by default.
+- [ ] ★ Review **DEP**, **Bottom-up ASLR**, **SEHOP** and **CFG**. Check
+      required application compatibility before changing Mandatory ASLR or
+      boot-level DEP; do not change boot settings on encrypted or unverified
+      drives.
 
 ---
 
