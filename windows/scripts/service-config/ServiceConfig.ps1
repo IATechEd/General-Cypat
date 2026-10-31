@@ -50,6 +50,20 @@ function Invoke-FileZillaReview {
 	}
 }
 
+function Invoke-RdpGroupReview {
+	$note = 'Direct group membership only; Administrators, nested groups and logon rights can also affect RDP access. Verify the scenario and effective access manually.'
+	try {
+		$group = Get-LocalGroup -SID 'S-1-5-32-555' -ErrorAction Stop
+		if (-not $group) { throw 'Built-in group unavailable.' }
+		$members = @(Get-LocalGroupMember -Group $group.Name -ErrorAction Stop)
+		if (@($members | Where-Object { -not $_.SID.Value }).Count) { throw 'Member SID unavailable.' }
+		$current = if ($members.Count) { (@($members | ForEach-Object { "$($_.Name) [$($_.SID.Value)]" }) -join ', ') } else { 'no direct members found' }
+		Add-ServiceReview 'Remote Desktop' 'Remote Desktop Users members' $current 'verify authorized RDP access' $note
+	} catch {
+		Add-ServiceReview 'Remote Desktop' 'Remote Desktop Users members' 'not determined' 'verify authorized RDP access' "$note Group or member enumeration failed; coverage is incomplete."
+	}
+}
+
 function Invoke-FirefoxReview {
 	# Installation or policy evidence prompts manual review. Do not infer an
 	# effective browser setting from files belonging to another user/profile.
@@ -399,8 +413,7 @@ if ((Get-ItemProperty -Path $ts -Name fDenyTSConnections -ErrorAction SilentlyCo
 			$fixes += @{ Label = "$($labels[$k]) on"; Args = @{ Name = $k; Value = $want[$k] }; Action = { param($a) Set-RegistryValue -Path $rdpTcp -Name $a.Name -Type DWord -Value $a.Value -SnapshotDir $outDir } }
 		}
 	}
-	$rdpUsers = @(Get-LocalGroupMember -Group 'Remote Desktop Users' -ErrorAction SilentlyContinue | ForEach-Object { ($_.Name -split '\\')[-1] })
-	$null = Add-Check 'Remote Desktop' 'Remote Desktop Users members' ($rdpUsers -join ', ') 'only users the README allows' ($rdpUsers.Count -gt 0) 'Report'
+	Invoke-RdpGroupReview
 	Invoke-ServiceFixes 'Remote Desktop' $fixes
 }
 

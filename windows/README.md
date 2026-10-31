@@ -26,7 +26,7 @@ right after reading the README and before the first run.
 |---|---|---|
 | `CriticalServices` | Service **names** of every critical/required service (`W3SVC`, `FTPSVC`, `LanmanServer`, `DNS`, `MSSQL$X`, `sshd`…) | Never stopped or disabled; role services in it are not even offered for disabling. Firewall: its built-in inbound rules are enabled, or a third-party service gets an allow rule for its exe. `LanmanServer`/`TermService` keep NTLM deny-all off; `LanmanServer` keeps NetBIOS on. ServiceConfig offers restart-on-failure for each. |
 | `RdpRequired` | `$true` only if the README says RDP must stay available | `$true`: RDP stays on, Remote Desktop firewall rules enabled, NTLM deny-all skipped. `$false`: RDP turned off (asked first if you're on RDP or the README mentions it). |
-| `RdpAllowedUsers` | Users who need RDP (with `RdpRequired = $true`) | Added to *Remote Desktop Users*. |
+| `RdpAllowedUsers` | Users who need RDP (with `RdpRequired = $true`) | Verified local users or explicitly qualified domain users are added by SID; existing group members are not removed. |
 | `DefaultPassword` | A password that passes the policy (14+, upper/lower/digit/symbol) | Required when Accounts creates or resets users (after asking). Never applied to you. |
 | `NoUpdates` | `$true` if the README says not to update | Skips update settings, app updates, update checks and Defender signature updates; Windows Update isn't forced to Automatic. |
 

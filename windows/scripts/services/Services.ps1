@@ -172,11 +172,7 @@ foreach ($name in $sessionRisk.Keys) {
 	}
 
 	if (Confirm-Action "Disable service '$name' ($($sessionRisk[$name]))") {
-		if ($PSCmdlet.ShouldProcess($name, 'Stop and disable') -and -not (Test-DryRun)) {
-			if ($svc.Status -ne 'Stopped') { $null = Stop-ServiceBounded -Name $name }
-			Set-Service -Name $name -StartupType Disabled -ErrorAction SilentlyContinue
-			Write-Log -Level Info "Disabled service: $name"
-		}
+		Disable-ServiceSafely -Name $name -Label $sessionRisk[$name]
 	}
 }
 
@@ -207,11 +203,36 @@ Get-ChildItem -Path 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction Silen
 # by cnf\scenario.psd1's RdpRequired, not guessed.
 #
 if ($Scenario.RdpRequired) {
-	Write-Log -Level Info 'Scenario requires RDP: allowing it and restricting to RdpAllowedUsers.'
+	Write-Log -Level Info 'Scenario requires RDP: allowing it and adding configured users; existing group members remain unchanged.'
 	Set-RegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Type DWord -Value 0 -SnapshotDir $snapshot
-	foreach ($user in @($Scenario.RdpAllowedUsers)) {
-		try { if (-not (Test-DryRun) -and $PSCmdlet.ShouldProcess($user, 'Add to Remote Desktop Users')) { Add-LocalGroupMember -Group 'Remote Desktop Users' -Member $user -ErrorAction Stop } }
-		catch { Write-Log -Level Warn "Could not add '$user' to Remote Desktop Users: $($_.Exception.Message)" }
+	$rdpUsers = @($Scenario.RdpAllowedUsers | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+	if ($rdpUsers.Count -and -not (Test-DryRun)) {
+		try {
+			$rdpGroup = Get-LocalGroup -SID 'S-1-5-32-555' -ErrorAction Stop
+			if (-not $rdpGroup) { throw 'Built-in Remote Desktop Users group unavailable.' }
+			$rdpMembers = @(Get-LocalGroupMember -Group $rdpGroup.Name -ErrorAction Stop)
+			if (@($rdpMembers | Where-Object { -not $_.SID.Value }).Count) { throw 'A Remote Desktop Users member has no readable SID.' }
+			$rdpMemberSids = @($rdpMembers | ForEach-Object { "$($_.SID.Value)" })
+			foreach ($user in $rdpUsers) {
+				try {
+					if ($user -match '^S-1-\d+(?:-\d+)+$') { $sid = [Security.Principal.SecurityIdentifier]::new($user) }
+					elseif ($user -notmatch '[@\\]' -or $user -match '^\.\\') {
+						$localName = $user -replace '^\.\\', ''
+						$local = Get-LocalUser -Name $localName -ErrorAction Stop
+						if (-not $local.SID.Value) { throw 'Local account SID unavailable.' }
+						$sid = $local.SID
+					} else { $sid = ([Security.Principal.NTAccount]$user).Translate([Security.Principal.SecurityIdentifier]) }
+					$accounts = @(Get-CimInstance -ClassName Win32_UserAccount -Filter "SID='$($sid.Value)'" -ErrorAction Stop)
+					if ($accounts.Count -ne 1 -or "$($accounts[0].SID)" -ne "$($sid.Value)") { throw 'Identity is not a uniquely verified user.' }
+					if ($sid.Value -in $rdpMemberSids) { continue }
+					if ($PSCmdlet.ShouldProcess($user, 'Add to Remote Desktop Users')) {
+						Add-LocalGroupMember -Group $rdpGroup.Name -Member $sid -ErrorAction Stop
+						$rdpMemberSids += "$($sid.Value)"
+						Write-Log -Level Info "Added '$user' to Remote Desktop Users."
+					}
+				} catch { Write-Log -Level Warn "Could not add '$user' to Remote Desktop Users: $($_.Exception.Message)" }
+			}
+		} catch { Write-Log -Level Warn "Could not verify Remote Desktop Users membership: $($_.Exception.Message)" }
 	}
 } elseif ($isRdpSession -or ($readmeText -and $readmeText -match '(?i)remote desktop|\bRDP\b')) {
 	# On RDP right now, or the README talks about Remote Desktop (it may be

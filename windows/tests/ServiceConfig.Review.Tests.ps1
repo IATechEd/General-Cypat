@@ -5,7 +5,7 @@ $path = Join-Path $PSScriptRoot '../scripts/service-config/ServiceConfig.ps1'
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
 if ($errors) { throw "ServiceConfig parse errors: $errors" }
-foreach ($name in 'Add-ServiceReview', 'Invoke-FileZillaReview', 'Invoke-FirefoxReview', 'Get-ChromeHttpsPolicySnapshot', 'Invoke-ChromeHttpsReview') {
+foreach ($name in 'Add-ServiceReview', 'Invoke-FileZillaReview', 'Invoke-RdpGroupReview', 'Invoke-FirefoxReview', 'Get-ChromeHttpsPolicySnapshot', 'Invoke-ChromeHttpsReview') {
 	$fn = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
 	if (-not $fn) { throw "Missing function: $name" }
 	. ([scriptblock]::Create($fn.Extent.Text))
@@ -26,6 +26,21 @@ Assert-True ($rows[1].Note -match 'saved GUI connection password does not prove'
 $rows.Clear()
 Invoke-FileZillaReview -Services @()
 Assert-True ($rows.Count -eq 0) 'Absent FileZilla services must not generate findings.'
+
+# RDP group inspection must respect localization and avoid false empty passes.
+function Get-LocalGroup { [CmdletBinding()] param($SID) if ($SID -ne 'S-1-5-32-555') { throw 'Wrong SID' }; if ($script:rdpGroupFailure) { throw 'Group unavailable' }; [pscustomobject]@{ Name='Bureau distant' } }
+function Get-LocalGroupMember { [CmdletBinding()] param($Group) if ($Group -ne 'Bureau distant') { throw 'Wrong group' }; $script:rdpMembers }
+$script:rdpGroupFailure=$false
+$script:rdpMembers=@([pscustomobject]@{ Name='DOMAIN\alice'; SID=[pscustomobject]@{ Value='S-1-5-21-9-8-7-1001' } })
+Invoke-RdpGroupReview
+Assert-True ($rows.Count -eq 1 -and $rows[0].Current -match 'DOMAIN\\alice' -and $rows[0].Current -match 'S-1-5-21-9-8-7-1001' -and $rows[0].Status -eq 'Review') 'RDP review must retain full identity and use localized group.'
+$rows.Clear(); $script:rdpGroupFailure=$true
+Invoke-RdpGroupReview
+Assert-True ($rows.Count -eq 1 -and $rows[0].Current -eq 'not determined' -and $rows[0].Note -match 'incomplete') 'Unreadable RDP group must not appear empty or secure.'
+$rows.Clear(); $script:rdpGroupFailure=$false; $script:rdpMembers=@()
+Invoke-RdpGroupReview
+Assert-True ($rows.Count -eq 1 -and $rows[0].Current -eq 'no direct members found' -and $rows[0].Note -match 'Administrators') 'Empty direct group must not imply no effective RDP access.'
+$rows.Clear()
 
 # Firefox is review-only; absence must not imply secure configuration.
 function Test-Path { param($LiteralPath, $ErrorAction) if ($script:firefoxUnreadable) { throw 'Access denied' }; return $script:firefoxInstalled }

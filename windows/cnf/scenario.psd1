@@ -33,8 +33,9 @@
 	#           now or the README mentions Remote Desktop).
 	RdpRequired       = $false
 
-	# With RdpRequired = $true: users who need RDP (existing accounts).
-	# Example: RdpAllowedUsers = @('jdoe', 'asmith')
+	# With RdpRequired = $true: existing users who need RDP. Unqualified
+	# names are local; qualify domain users as DOMAIN\user or user@domain.
+	# Existing group members are not removed. Example: @('jdoe', 'DOMAIN\asmith')
 	RdpAllowedUsers   = @()
 
 	# Password for accounts the Accounts category creates or resets (it asks
