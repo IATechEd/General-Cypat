@@ -77,26 +77,18 @@ function Enable-RequiredService {
 	}
 }
 
-# Stops a service without hanging the run: a service with a broken or
-# hostile component can stay in STOP_PENDING forever (Stop-Service then
-# blocks). Waits up to $Seconds; with -KillIfStuck, ends the service's
-# process - only when it runs in its own process (never a shared svchost).
-# Returns $true when the service ended up stopped.
+# Bound the wait for a normal service stop. A service process can host other
+# components even when it is not named svchost; leave a stalled process intact.
+# KillIfStuck remains accepted for existing callers, but never forces a kill.
 function Stop-ServiceBounded {
 	param([Parameter(Mandatory)][string]$Name, [int]$Seconds = 30, [switch]$KillIfStuck)
 	$svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
 	if (-not $svc -or $svc.Status -eq 'Stopped') { return $true }
 	sc.exe stop $Name | Out-Null
 	for ($i = 0; $i -lt [math]::Ceiling($Seconds / 2) -and (Get-Service -Name $Name).Status -ne 'Stopped'; $i++) { Start-Sleep -Seconds 2 }
-	if ((Get-Service -Name $Name).Status -eq 'Stopped') { return $true }
-	$cim = Get-CimInstance -ClassName Win32_Service -Filter "Name='$Name'" -ErrorAction SilentlyContinue
-	if ($KillIfStuck -and $cim.ProcessId -and $cim.PathName -notmatch '(?i)svchost\.exe') {
-		Stop-Process -Id $cim.ProcessId -Force -ErrorAction SilentlyContinue
-		Write-Log -Level Warn "$Name did not stop within ${Seconds}s - ended its process (PID $($cim.ProcessId))."
-		Start-Sleep -Seconds 3
-		return (Get-Service -Name $Name).Status -eq 'Stopped'
-	}
-	Write-Log -Level Warn "$Name did not stop within ${Seconds}s (still $((Get-Service -Name $Name).Status)) - it will be fully stopped after a reboot."
+	$status = (Get-Service -Name $Name -ErrorAction SilentlyContinue).Status
+	if ($status -eq 'Stopped') { return $true }
+	Write-Log -Level Warn "$Name did not stop within ${Seconds}s (status: $status); its process was left running for manual review."
 	return $false
 }
 

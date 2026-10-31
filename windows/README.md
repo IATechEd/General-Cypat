@@ -241,10 +241,10 @@ Built-in safeguards (learned from running on real images):
 - **"Do not update" READMEs are respected.** When the README says not to
   update the machine (or `NoUpdates = $true` in `cnf\scenario.psd1`), all
   update settings, app updates and update checks are skipped.
-- **Nothing can hang the run.** Service stops and restarts are time-limited.
-  A service stuck stopping (e.g. one with a malicious plugin DLL loaded) has
-  its own process ended after 60 s, never a shared `svchost`. Management
-  tools like `dnscmd` are time-limited too.
+- **Service stops are time-limited.** If a service does not stop normally,
+  its process is left intact and the issue is logged for manual review. A
+  requested service restart is not attempted after a failed stop. Some
+  management tools such as `dnscmd` also have time limits.
 
 ## Safety tiers
 

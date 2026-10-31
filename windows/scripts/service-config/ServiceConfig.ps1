@@ -228,12 +228,12 @@ function Write-ConfigFile {
 function Test-ServiceInstalled { param([string]$Name) return [bool](Get-Service -Name $Name -ErrorAction SilentlyContinue) }
 
 function Restart-ServiceIfRunning {
-	# Bounded restart (see Stop-ServiceBounded): a service with a hostile
-	# component (e.g. a malicious DNS plugin DLL) can hang in STOP_PENDING.
+	# A service can hang in STOP_PENDING. Do not terminate its process;
+	# leave it for review if a normal bounded stop does not complete.
 	param([string]$Name)
 	$svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
 	if (-not $svc -or $svc.Status -ne 'Running') { return }
-	if (-not (Stop-ServiceBounded -Name $Name -Seconds 60 -KillIfStuck)) { throw "$Name would not stop - restart it after a reboot to apply the change" }
+	if (-not (Stop-ServiceBounded -Name $Name -Seconds 60)) { throw "$Name did not stop normally; review its status before applying the change" }
 	Start-Service -Name $Name -ErrorAction Stop
 	Write-Log -Level Info "Restarted $Name to apply changes."
 }
