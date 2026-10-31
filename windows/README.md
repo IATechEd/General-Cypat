@@ -102,7 +102,11 @@ Ask-first: require Kerberos pre-authentication, clear reversible
 encryption / password-not-required / DES flags, mark privileged accounts
 "sensitive and cannot be delegated", `ms-DS-MachineAccountQuota` = 0, block
 anonymous LDAP (only the 7th `dSHeuristics` character), remove Anonymous
-Logon/Everyone from Pre-Windows 2000 Compatible Access. Report-only
+Logon/Everyone from Pre-Windows 2000 Compatible Access. Account-flag and
+admin-delegation changes exclude protected identities and require confirmation
+that accounts are not used by services or tasks on other domain computers.
+If local identity discovery is incomplete, those findings are review-only.
+Report-only
 (`state\<run>\ActiveDirectory\ad-review.csv` + review report): privileged
 group membership vs README admins, "Managed by" on those groups, DCSync and
 full-control rights on the domain root / AdminSDHolder, delegation, SPNs on

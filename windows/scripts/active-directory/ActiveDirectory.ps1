@@ -5,7 +5,7 @@ param()
 #
 # - Every check is written to state\<run>\ActiveDirectory\ad-review.csv and
 #   the review report.
-# - Account-flag and domain-setting fixes that no scenario depends on
+# - Account-flag and domain-setting fixes that may affect the environment
 #   (Kerberos pre-auth, reversible encryption, delegation of admin accounts,
 #   machine account quota, anonymous LDAP, Pre-Windows 2000 group) are
 #   ASKED first, one prompt per item.
@@ -92,33 +92,41 @@ try {
 # Who to leave alone: krbtgt, the scoring engine's accounts and accounts a
 # service or scheduled task runs as (same rules as Accounts.ps1).
 #
-$serviceAccountNames = @(@(Get-CimInstance -ClassName Win32_Service -ErrorAction SilentlyContinue | ForEach-Object { $_.StartName }) +
-	@(Get-ScheduledTask -ErrorAction SilentlyContinue | ForEach-Object { $_.Principal.UserId }) |
-	Where-Object { $_ } | ForEach-Object { ($_ -split '\\|@')[-1] } | Select-Object -Unique)
+$identityEvidence = Get-ADLocalIdentityEvidence
+if (-not $identityEvidence.Complete) {
+	Write-Log -Level Warn 'Active Directory: service/task identity discovery incomplete; account flag changes are review-only.'
+}
 $isSystemAccount = {
 	param($r)
 	$name = "$(Get-Prop $r 'sAMAccountName')"
-	# Guest, krbtgt, DefaultAccount by RID; then service and scoring accounts.
-	(Get-SidString $r) -match '-(501|502|503)$' -or $name -in $serviceAccountNames -or
+	(Get-SidString $r) -match '-(501|502|503)$' -or $name -in $identityEvidence.Names -or
+	(Get-SidString $r) -in $identityEvidence.Sids -or
 	"$name $(Get-Prop $r 'displayName') $(Get-Prop $r 'description')" -match '(?i)magistrate|scoring|cyber ?patriot|\bccs\b|aeacus|phocus|sarpedon'
 }
 $readmeText = Get-ScenarioReadmeText -NoOpen
 $roster = if ($readmeText) { ConvertFrom-ReadmeText -Text $readmeText } else { $null }
 $readmeAdmins = @(if ($roster -and $roster.Parsed) { $roster.Administrators })
-$self = @(@($env:USERNAME, $(if ($roster) { $roster.You })) | Where-Object { $_ } | Select-Object -Unique)
+try { $autoLogin = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction Stop }
+catch { $identityEvidence.Complete = $false; Write-Log -Level Warn 'Active Directory: automatic login identity unavailable; account flag changes are review-only.' }
+$self = @(@($env:USERNAME, $autoLogin.DefaultUserName, $(if ($roster) { $roster.You })) | Where-Object { $_ } | ForEach-Object { (($_ -split '@')[0] -split '\\')[-1] } | Select-Object -Unique)
+if ($self.Count -eq 0) { $identityEvidence.Complete = $false; Write-Log -Level Warn 'Active Directory: current login identity unavailable; account flag changes are review-only.' }
 $userProps = 'sAMAccountName', 'distinguishedName', 'userAccountControl', 'objectSid', 'displayName', 'description', 'adminCount',
 'servicePrincipalName', 'sIDHistory', 'msDS-AllowedToDelegateTo', 'primaryGroupID', 'pwdLastSet', 'memberOf'
 $users = @(Find-AD '(&(objectCategory=person)(objectClass=user))' $userProps)
-# Flag fixes (pre-auth, encryption, delegation) never break a service, so
-# only built-in and scoring-engine accounts are skipped for them.
-$normalUsers = @($users | Where-Object {
-		(Get-SidString $_) -notmatch '-(501|502|503)$' -and
-		"$(Get-Prop $_ 'sAMAccountName') $(Get-Prop $_ 'description')" -notmatch '(?i)magistrate|scoring|cyber ?patriot|\bccs\b|aeacus|phocus|sarpedon'
-	})
+# Preserve every finding, including protected accounts, in the report.
+$normalUsers = @($users)
+function Test-ADFlagCandidate {
+	param($Account)
+	if (-not (Get-Prop $Account 'distinguishedName')) { return $false }
+	$spns = $Account.Properties['serviceprincipalname']
+	return Test-ADAccountChangeEligible -Evidence $identityEvidence -Name "$(Get-Prop $Account 'sAMAccountName')" `
+		-Sid "$(Get-SidString $Account)" -ProtectedNames $self -HasSPN ($null -ne $spns -and $spns.Count -gt 0) `
+		-Description "$(Get-Prop $Account 'displayName') $(Get-Prop $Account 'description')"
+}
 
 #
 # Account flags (ask-first fixes). Each one is scored on several practice
-# images and no scenario needs it.
+# images, but may affect authentication and service dependencies.
 #
 $flagChecks = @(
 	@{ Flag = 0x400000; Area = 'Kerberos pre-authentication'; Current = 'not required (AS-REP roastable)'; Want = 'required'
@@ -132,9 +140,15 @@ $flagChecks = @(
 )
 foreach ($check in $flagChecks) {
 	$hits = @($normalUsers | Where-Object { ([int](Get-Prop $_ 'userAccountControl')) -band $check.Flag })
-	foreach ($h in $hits) { $null = Add-Check $check.Area (Get-Prop $h 'sAMAccountName') $check.Current $check.Want $true 'Fix' }
+	foreach ($h in $hits) {
+		$eligible = Test-ADFlagCandidate $h
+		$null = Add-Check $check.Area (Get-Prop $h 'sAMAccountName') $check.Current $check.Want $true $(if ($eligible) { 'Fix' } else { 'Report' }) $(if (-not $eligible) { 'Protected identity or incomplete discovery; review dependencies manually.' } else { '' })
+	}
 	if ($hits.Count -eq 0) { $null = Add-Check $check.Area 'all users' $check.Want $check.Want $false; continue }
+	$hits = @($hits | Where-Object { Test-ADFlagCandidate $_ })
+	if ($hits.Count -eq 0) { continue }
 	$names = @($hits | ForEach-Object { Get-Prop $_ 'sAMAccountName' })
+	if (-not (Confirm-Action "Have you verified that these accounts are not used by services or scheduled tasks on other domain computers: $($names -join ', ')?")) { continue }
 	Invoke-ADFix "$($check.Question) $($names -join ', ')" -Arguments @{ DNs = @($hits | ForEach-Object { Get-Prop $_ 'distinguishedName' }); Flag = $check.Flag } -Action {
 		param($a)
 		foreach ($dn in $a.DNs) {
@@ -192,15 +206,16 @@ foreach ($key in $groupDNs.Keys) {
 }
 $privilegedUsers = @($privilegedUsers | Select-Object -Unique)
 
-# Admins whose credentials can be delegated (ask-first: setting "sensitive
-# and cannot be delegated" on an admin account never breaks a scenario).
+# Admin delegation changes can affect services and require dependency review.
 $delegatableAdmins = @($normalUsers | Where-Object {
 		(Get-Prop $_ 'distinguishedName') -in $privilegedUsers -and -not (([int](Get-Prop $_ 'userAccountControl')) -band 0x100000)
 	})
 foreach ($a in $delegatableAdmins) {
-	$null = Add-Check 'Admin delegation' (Get-Prop $a 'sAMAccountName') 'can be delegated' 'sensitive and cannot be delegated' $true 'Fix'
+	$eligible = Test-ADFlagCandidate $a
+	$null = Add-Check 'Admin delegation' (Get-Prop $a 'sAMAccountName') 'can be delegated' 'sensitive and cannot be delegated' $true $(if ($eligible) { 'Fix' } else { 'Report' }) $(if (-not $eligible) { 'Protected identity or incomplete discovery; review dependencies manually.' } else { '' })
 }
-if ($delegatableAdmins) {
+$delegatableAdmins = @($delegatableAdmins | Where-Object { Test-ADFlagCandidate $_ })
+if ($delegatableAdmins -and (Confirm-Action "Have you verified that these accounts are not used by services or scheduled tasks on other domain computers: $(($delegatableAdmins | ForEach-Object { Get-Prop $_ 'sAMAccountName' }) -join ', ')?")) {
 	Invoke-ADFix "Mark admin accounts 'sensitive and cannot be delegated': $(($delegatableAdmins | ForEach-Object { Get-Prop $_ 'sAMAccountName' }) -join ', ')" `
 		-Arguments @($delegatableAdmins | ForEach-Object { Get-Prop $_ 'distinguishedName' }) -Action {
 		param($dns)
