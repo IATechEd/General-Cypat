@@ -102,7 +102,7 @@ foreach ($failure in 'services', 'tasks', 'unresolved', 'upn', 'group', 'blank-s
 	$global:members = @((New-Member 'host\operator' 'S-1-5-21-1-1100'), (New-Member 'host\worker' 'S-1-5-21-1-1101'))
 	$global:disabled = @(); $global:demoted = @(); $global:resets = @()
 	. (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1')
-	Assert-True ($global:disabled.Count -eq 0 -and $global:demoted.Count -eq 0 -and $global:resets.Count -eq 0) "$failure must block every disable, demotion and reset."
+	Assert-True ($global:disabled.Count -eq 0 -and $global:demoted.Count -eq 0 -and $global:resets.Count -eq 0) "$failure must block every disable, demotion and reset. disabled=$($global:disabled -join ','); demoted=$($global:demoted -join ','); resets=$($global:resets -join ',')"
 	if ($failure -eq 'upn') { Assert-True ('worker' -in $serviceAccountNames -and 'unresolvable.invalid' -notin $serviceAccountNames) 'UPN fallback must protect the username, not its domain.' }
 }
 $global:serviceFailure = $false; $global:taskFailure = $false; $global:blankTask = $false; $global:blankService = $false
@@ -180,3 +180,24 @@ $global:taskPrincipal = 'S-1-5-21-1-9999'; $global:servicePrincipal = $global:ta
 & (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1')
 Assert-True ($global:identityQueries -eq 1 -and $global:disabled.Count -eq 0 -and $global:demoted.Count -eq 0 -and $global:resets.Count -eq 0 -and $global:renamed.Count -eq 0) 'Cached unresolved SID must remain fail-closed.'
 Write-Host 'Repeated identity lookup checks passed.'
+
+# Incomplete identity discovery must not make protected administrators look
+# missing or permit promotion of accounts whose service use is unknown.
+function Confirm-Action { param($Question) $global:questions += $Question; return $Question -match 'BOTH parsed lists|Add to Administrators' }
+function Add-LocalGroupMember { param($Group, $Member) $global:promoted += $Member }
+$global:readme = "Authorized Administrators:`noperator`nworker`n`nAuthorized Users:`nworker"
+$global:users = @((New-User 'operator' 'S-1-5-21-1-1100'), (New-User 'worker' 'S-1-5-21-1-1101'))
+$global:members = @((New-Member 'host\operator' 'S-1-5-21-1-1100'))
+$global:serviceFailure = $true; $global:servicePrincipal = $null; $global:taskPrincipal = $null; $global:questions = @(); $global:promoted = @()
+& (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1')
+Assert-True ($global:promoted.Count -eq 0 -and @($global:questions | Where-Object { $_ -match 'Add to Administrators' }).Count -eq 0) 'Incomplete discovery must block administrator promotions.'
+$global:serviceFailure = $false; $global:questions = @(); $global:promoted = @()
+& (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1')
+Assert-True (($global:promoted -join ',') -eq 'worker') 'Verified discovery should allow confirmed promotion of a non-protected user.'
+$global:servicePrincipal = 'worker'; $global:questions = @(); $global:promoted = @()
+& (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1')
+Assert-True ($global:promoted.Count -eq 0) 'Service identities must not be promoted by roster reconciliation.'
+$global:servicePrincipal = $null; $global:members += New-Member 'host\worker' 'S-1-5-21-1-1101'; $global:questions = @(); $global:promoted = @()
+& (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1')
+Assert-True ($global:promoted.Count -eq 0 -and @($global:questions | Where-Object { $_ -match 'Add to Administrators' }).Count -eq 0) 'Existing administrators must not be offered for re-addition.'
+Write-Host 'Administrator promotion safety checks passed.'

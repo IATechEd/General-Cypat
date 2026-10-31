@@ -208,9 +208,12 @@ if ($roster -and $roster.Parsed -and -not $roster.RosterNeedsReview -and $adminG
 if ($rosterConfirmed) {
 	$authAdmins = @($roster.Administrators)
 	$authorized = $authAdmins + @($roster.Users)
-	$local = @(Get-LocalUser | Where-Object { -not (& $isSystemAccount $_) })
+	$allLocalUsers = @(Get-LocalUser)
+	$local = @($allLocalUsers | Where-Object { -not (& $isSystemAccount $_) })
 	$members = @(Get-LocalGroupMember -Group $adminGroup.Name -ErrorAction Stop)
-	$adminNames = @($local | Where-Object { $_.SID.Value -in @($members | ForEach-Object { $_.SID.Value }) } | ForEach-Object { $_.Name })
+	# Membership detection must include protected users too: filtering them out
+	# makes an existing administrator appear absent from the group.
+	$adminNames = @($allLocalUsers | Where-Object { $_.SID.Value -in @($members | ForEach-Object { $_.SID.Value }) } | ForEach-Object { $_.Name })
 
 	# Unlisted accounts are disabled, never deleted: a disabled account can
 	# be re-enabled if the README parse was wrong; a deleted one (and its
@@ -223,7 +226,8 @@ if ($rosterConfirmed) {
 			if ($PSCmdlet.ShouldProcess($n, 'Disable local account')) { Disable-LocalUser -Name $n; Write-Log -Level Warn "Disabled unauthorized account '$n'." }
 		}
 	}
-	$extraAdmins = @($adminNames | Where-Object { $_ -notin $authAdmins -and $_ -notin $self })
+	$eligibleNames = @($local | ForEach-Object { $_.Name })
+	$extraAdmins = @($adminNames | Where-Object { $_ -in $eligibleNames -and $_ -notin $authAdmins -and $_ -notin $self })
 	if ($extraAdmins -and (Confirm-Action "Remove from Administrators (README lists them as standard users or not at all): $($extraAdmins -join ', ')")) {
 		foreach ($n in $extraAdmins) {
 			$target = Get-LocalUser -Name $n -ErrorAction Stop
@@ -231,7 +235,12 @@ if ($rosterConfirmed) {
 			if ($PSCmdlet.ShouldProcess($n, 'Remove from Administrators')) { Remove-LocalGroupMember -Group $adminGroup.Name -Member $n; Write-Log -Level Warn "Removed '$n' from Administrators." }
 		}
 	}
-	$missingAdmins = @($authAdmins | Where-Object { $_ -notin $adminNames -and (Get-LocalUser -Name $_ -ErrorAction SilentlyContinue) })
+	$missingAdmins = @(if ($identitySafetyVerified) {
+		foreach ($name in $authAdmins) {
+			$target = Get-LocalUser -Name $name -ErrorAction SilentlyContinue
+			if ($target -and $name -notin $adminNames -and -not (& $isSystemAccount $target)) { $name }
+		}
+	} else { Write-Log -Level Warn 'Skipped administrator promotions: service/task identity safety is unverified.' })
 	if ($missingAdmins -and (Confirm-Action "Add to Administrators (README lists them as administrators): $($missingAdmins -join ', ')")) {
 		foreach ($n in $missingAdmins) {
 			if ($PSCmdlet.ShouldProcess($n, 'Add to Administrators')) { Add-LocalGroupMember -Group $adminGroup.Name -Member $n; Write-Log -Level Info "Added '$n' to Administrators." }
