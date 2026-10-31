@@ -240,7 +240,11 @@ Built-in safeguards (learned from running on real images):
   runs as.
 - **"Do not update" READMEs are respected.** When the README says not to
   update the machine (or `NoUpdates = $true` in `cnf\scenario.psd1`), all
-  update settings, app updates and update checks are skipped.
+  update settings, app updates and update checks are skipped. Otherwise the
+  script configures automatic downloads with notification before installation
+  (AUOptions 3), rather than scheduling unattended installs. Domain/MDM and
+  existing deadline policies can override this; verify effective settings. App
+  installers can have their own restart behavior.
 - **Service stops are time-limited.** If a service does not stop normally,
   its process is left intact and the issue is logged for manual review. A
   requested service restart is not attempted after a failed stop. Some

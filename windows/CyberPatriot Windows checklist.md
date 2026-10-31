@@ -57,8 +57,9 @@ Set-ExecutionPolicy Bypass -Scope Process -Force
   work through the red rows, then the yellow ones. CSV detail is in
   `state\<run>\` (`suspicious-items.csv`, `software-review.csv`,
   `service-review.csv`, `ad-review.csv`).
-- Reboot once at the end, then **check the score didn't drop** (Group
-  Policy re-applies at reboot/`gpupdate`).
+- Check required functionality and the score after changes. Do not restart the
+  image unless the operator explicitly decides it is safe and necessary; check
+  effective policy when it refreshes.
 
 ---
 
@@ -90,7 +91,7 @@ fix/create/reset. Report: groups, descriptions, missing users.
 
 ### Account Policy / Local Policy
 Scripts apply password, lockout, audit and security options; user-rights changes are ask-first.
-- [ ] Spot-check in `secpol.msc` after the run (and after reboot).
+- [ ] Spot-check in `secpol.msc` after the run and after policy refresh.
 - [ ] **Domain controller:** verify the values in `gpmc.msc` > Default Domain
       Policy (password/lockout) and Default Domain Controllers Policy (user
       rights, security options). Domain GPOs override local settings.
@@ -121,7 +122,8 @@ Telnet, RemoteRegistry, Spooler, RRAS) are **ask-first**.
 ### Operating System Updates
 - [ ] Unless the README says "do not update": Windows Update service
       Automatic (script) → **Settings > Windows Update > Check** and install.
-      Start early; it's slow. Reboot near the end.
+      Start early; it's slow. The script requests notification before
+      installation; schedule any restart only with explicit operator approval.
 
 ### Application Updates
 Scripts only report versions; winget upgrade is ask-first.

@@ -234,9 +234,10 @@ note the exe (Malware §8).
 
 Skip entirely if the README says not to update.
 - [ ] Settings → Windows Update → **Check for updates**, install. Start
-      early (slow); reboot near the end.
+      early (slow); do not restart without explicit operator approval.
 - [ ] `gpedit.msc` → Windows Components → Windows Update → *Configure
-      Automatic Updates* = **Enabled, 4 – Auto download and schedule install** ★
+      Automatic Updates*: review **3 – Auto download and notify for install**
+      against the scenario. Check effective domain/MDM and deadline policies.
 - [ ] Remove any policy that blocks updates (*Remove access to use all Windows Update features* = Disabled).
 
 ## 7. Application Updates
@@ -415,7 +416,8 @@ Only for services the image actually uses. Test the service after each change.
 
 ## 15. Before you stop
 
-- [ ] Reboot once (after updates), log back in, **check the score didn't drop**.
+- [ ] Check required services and the score after changes. Restart only when
+      explicitly approved and safe; some updates remain pending until then.
 - [ ] If points dropped after a change, undo that change first.
 - [ ] Re-read the README line by line; tick every request.
 - [ ] Compare scored-items count per category with what's left (category sheet).

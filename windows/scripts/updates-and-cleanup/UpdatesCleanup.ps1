@@ -1,7 +1,7 @@
 [CmdletBinding(SupportsShouldProcess)]
 param()
 
-Write-Log -Level Info 'Updates: enabling automatic updates (not forcing install or restart).'
+Write-Log -Level Info 'Updates: configuring automatic downloads with installation notification.'
 
 # Some scenarios forbid updating (e.g. "Please do not update the server") -
 # doing it anyway costs points, so every update action is skipped then.
@@ -12,9 +12,9 @@ if ((Test-ReadmeForbidsUpdates $readmeText) -or $Scenario.NoUpdates) {
 	return
 }
 
-if ($PSCmdlet.ShouldProcess('Windows Update', 'Enable automatic updates')) {
+if ($PSCmdlet.ShouldProcess('Windows Update', 'Enable automatic download and notify before installation')) {
 	Set-RegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -Name 'NoAutoUpdate' -Type DWord -Value 0
-	Set-RegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -Name 'AUOptions' -Type DWord -Value 4
+	Set-RegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -Name 'AUOptions' -Type DWord -Value 3
 }
 
 # Windows Recovery Environment disabled is a planted vuln (and blocks repair).
@@ -67,4 +67,4 @@ if ((Confirm-Action 'Check for and download available Windows updates now (no au
 	}
 }
 
-Write-Log -Level Info 'Updates: done - review and restart manually when convenient, this script never forces a reboot.'
+Write-Log -Level Info 'Updates: done - review effective policies and installer restart requirements before installing updates.'
