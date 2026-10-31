@@ -4,24 +4,27 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '../lib/Readme.psm1') -Force
 function Write-Log { param($Level, $Message) $global:messages += $Message }
 function Backup-CategoryState { param($Category) }
-function Get-LocalGroup { param($SID) [pscustomobject]@{ Name = 'Administrators' } }
+function Get-LocalGroup { [CmdletBinding()] param($SID) if ($SID -eq 'S-1-5-32-545') { if (-not $global:usersGroupMissing) { [pscustomobject]@{ Name = 'Utilisateurs' } }; return }; [pscustomobject]@{ Name = 'Administrators' } }
 function Get-LocalUser {
 	param($Name)
 	if ($Name) { return $global:users | Where-Object { $_.Name -eq $Name } }
 	return $global:users
 }
-function Get-LocalGroupMember { param($Group) return $global:members }
+function Get-LocalGroupMember { [CmdletBinding()] param($Group) if ($Group -eq 'Utilisateurs') { if ($global:groupReadFails) { throw 'Membership read failed' }; return $global:standardMembers }; return $global:members }
 function Disable-LocalUser {
 	param($Name)
 	$global:disabled += $Name
 	($global:users | Where-Object Name -eq $Name).Enabled = $false
 }
 function Remove-LocalGroupMember {
-	param($Group, $Member)
-	$global:demoted += $Member
-	$sid = ($global:users | Where-Object Name -eq $Member).SID.Value
+	[CmdletBinding()] param($Group, $Member)
+	$global:removedMembers += $Member
+	$sid = if ($Member.Value) { $Member.Value } else { ($global:users | Where-Object Name -eq $Member).SID.Value }
+	$target = $global:users | Where-Object { $_.SID.Value -eq $sid } | Select-Object -First 1
+	$global:demoted += $target.Name
 	$global:members = @($global:members | Where-Object { $_.SID.Value -ne $sid })
 }
+
 function Get-CimInstance { [CmdletBinding()] param($ClassName, $Filter) if ($ClassName -eq 'Win32_UserAccount') { $global:identityQueries++; foreach ($u in $global:users) { if ($Filter -eq "SID='$($u.SID.Value)'") { [pscustomobject]@{ SID = $u.SID.Value } } }; return }; if ($global:serviceFailure) { [pscustomobject]@{ StartName = 'LocalSystem' }; Write-Error 'Service enumeration failed' }; if ($global:blankService) { [pscustomobject]@{ StartName = '' } }; if ($global:servicePrincipal) { [pscustomobject]@{ StartName = $global:servicePrincipal } } }
 function Get-ScheduledTask { [CmdletBinding()] param() if ($global:taskFailure) { Write-Error 'Task enumeration failed' }; if ($global:blankTask) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = ''; GroupId = 'S-1-5-32-545' } } }; if ($global:taskPrincipal) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = $global:taskPrincipal; LogonType = $global:taskLogonType; GroupId = $global:taskGroupId } } } }
 function Set-RegistryValue { param($Path, $Name, $Type, $Value) }
@@ -184,7 +187,7 @@ Write-Host 'Repeated identity lookup checks passed.'
 # Incomplete identity discovery must not make protected administrators look
 # missing or permit promotion of accounts whose service use is unknown.
 function Confirm-Action { param($Question) $global:questions += $Question; return $Question -match 'BOTH parsed lists|Add to Administrators' }
-function Add-LocalGroupMember { param($Group, $Member) $global:promoted += $Member }
+function Add-LocalGroupMember { [CmdletBinding()] param($Group, $Member) if ($global:groupAddFails) { throw 'Membership write failed' }; $global:groupAdds += [pscustomobject]@{ Group = $Group; Sid = $Member.Value }; $account = $global:users | Where-Object { $_.SID.Value -eq $Member.Value } | Select-Object -First 1; $global:promoted += $account.Name }
 $global:readme = "Authorized Administrators:`noperator`nworker`n`nAuthorized Users:`nworker"
 $global:users = @((New-User 'operator' 'S-1-5-21-1-1100'), (New-User 'worker' 'S-1-5-21-1-1101'))
 $global:members = @((New-Member 'host\operator' 'S-1-5-21-1-1100'))
@@ -201,3 +204,47 @@ $global:servicePrincipal = $null; $global:members += New-Member 'host\worker' 'S
 & (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1')
 Assert-True ($global:promoted.Count -eq 0 -and @($global:questions | Where-Object { $_ -match 'Add to Administrators' }).Count -eq 0) 'Existing administrators must not be offered for re-addition.'
 Write-Host 'Administrator promotion safety checks passed.'
+
+# SID-based group operations avoid localization and domain/local name collisions.
+function Confirm-Action { param($Question) return $Question -match 'BOTH parsed lists|Create account|Remove from Administrators' }
+function New-LocalUser {
+    [CmdletBinding()] param($Name, $Password, [switch]$PasswordNeverExpires)
+    $account = New-User $Name 'S-1-5-21-1-1200'
+    $global:users += $account; $global:created += $Name
+    return $account
+}
+$global:users = @((New-User 'operator' 'S-1-5-21-1-1100'))
+$global:members = @((New-Member 'host\operator' 'S-1-5-21-1-1100'))
+$global:standardMembers = @(); $global:created = @(); $global:groupAdds = @(); $global:promoted = @()
+$global:readme = "Authorized Administrators:`noperator`n`nAuthorized Users:`nnewuser"
+$global:servicePrincipal = $null; $global:taskPrincipal = $null; $global:usersGroupMissing = $false
+& (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1')
+Assert-True (($global:created -join ',') -eq 'newuser') 'Confirmed missing user must be created.'
+Assert-True ($global:groupAdds.Count -eq 1 -and $global:groupAdds[0].Group -eq 'Utilisateurs' -and $global:groupAdds[0].Sid -eq 'S-1-5-21-1-1200') 'Creation must use localized built-in group and the new local SID.'
+$global:users = @((New-User 'operator' 'S-1-5-21-1-1100')); $global:created = @(); $global:usersGroupMissing = $true
+$creationFailed = $false
+try { & (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1') } catch { $creationFailed = $true }
+Assert-True ($creationFailed -and $global:created.Count -eq 0) 'Missing built-in Users group must block creation before mutation.'
+$global:usersGroupMissing = $false; $global:groupReadFails = $true; $global:created = @()
+$creationFailed = $false
+try { & (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1') } catch { $creationFailed = $true }
+Assert-True ($creationFailed -and $global:created.Count -eq 0) 'Unreadable Users membership must block creation before mutation.'
+$global:groupReadFails = $false
+$global:users = @((New-User 'operator' 'S-1-5-21-1-1100'), (New-User 'worker' 'S-1-5-21-1-1101'))
+$global:members = @((New-Member 'host\operator' 'S-1-5-21-1-1100'), (New-Member 'host\worker' 'S-1-5-21-1-1101'), (New-Member 'domain\worker' 'S-1-5-21-2-1101'))
+$global:readme = "Authorized Administrators:`noperator`n`nAuthorized Users:`nworker"; $global:demoted = @(); $global:removedMembers = @()
+& (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1')
+Assert-True (($global:demoted -join ',') -eq 'worker') 'Confirmed extra local administrator must be demoted.'
+Assert-True ($global:removedMembers.Count -eq 1 -and $global:removedMembers[0].Value -eq 'S-1-5-21-1-1101') 'Demotion must pass the local SID rather than an ambiguous name.'
+Assert-True (@($global:members | Where-Object { $_.SID.Value -eq 'S-1-5-21-2-1101' }).Count -eq 1) 'A same-named domain administrator must remain untouched.'
+Write-Host 'Localized and collision-safe account membership checks passed.'
+
+# A post-creation membership failure is explicit and preserves the account.
+$global:users = @((New-User 'operator' 'S-1-5-21-1-1100')); $global:members = @((New-Member 'host\operator' 'S-1-5-21-1-1100'))
+$global:readme = "Authorized Administrators:`noperator`n`nAuthorized Users:`nnewuser"; $global:created = @(); $global:messages = @(); $global:groupAddFails = $true
+$creationFailed = $false
+try { & (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1') } catch { $creationFailed = $true }
+Assert-True ($creationFailed -and ($global:created -join ',') -eq 'newuser' -and @($global:users | Where-Object Name -eq 'newuser').Count -eq 1) 'Failed membership must retain the created user for review.'
+Assert-True (@($global:messages | Where-Object { $_ -match 'retained for manual review' }).Count -eq 1) 'Partial creation must be reported.'
+$global:groupAddFails = $false
+Write-Host 'Partial account creation checks passed.'

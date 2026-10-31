@@ -232,7 +232,7 @@ if ($rosterConfirmed) {
 		foreach ($n in $extraAdmins) {
 			$target = Get-LocalUser -Name $n -ErrorAction Stop
 			if (-not (& $hasOtherEnabledAdmin $target.SID.Value)) { Write-Log -Level Warn "Skipped demoting '$n': no other enabled local administrator was found."; continue }
-			if ($PSCmdlet.ShouldProcess($n, 'Remove from Administrators')) { Remove-LocalGroupMember -Group $adminGroup.Name -Member $n; Write-Log -Level Warn "Removed '$n' from Administrators." }
+			if ($PSCmdlet.ShouldProcess($n, 'Remove from Administrators')) { Remove-LocalGroupMember -Group $adminGroup.Name -Member $target.SID -ErrorAction Stop; Write-Log -Level Warn "Removed '$n' from Administrators." }
 		}
 	}
 	$missingAdmins = @(if ($identitySafetyVerified) {
@@ -243,7 +243,11 @@ if ($rosterConfirmed) {
 	} else { Write-Log -Level Warn 'Skipped administrator promotions: service/task identity safety is unverified.' })
 	if ($missingAdmins -and (Confirm-Action "Add to Administrators (README lists them as administrators): $($missingAdmins -join ', ')")) {
 		foreach ($n in $missingAdmins) {
-			if ($PSCmdlet.ShouldProcess($n, 'Add to Administrators')) { Add-LocalGroupMember -Group $adminGroup.Name -Member $n; Write-Log -Level Info "Added '$n' to Administrators." }
+			if ($PSCmdlet.ShouldProcess($n, 'Add to Administrators')) {
+				$target = Get-LocalUser -Name $n -ErrorAction Stop
+				Add-LocalGroupMember -Group $adminGroup.Name -Member $target.SID -ErrorAction Stop
+				Write-Log -Level Info "Added '$n' to Administrators."
+			}
 		}
 	}
 	$disabled = @($local | Where-Object { $_.Name -in $authorized -and -not $_.Enabled } | ForEach-Object { $_.Name })
@@ -254,9 +258,22 @@ if ($rosterConfirmed) {
 	if ($missing -and (Confirm-Action "Create account(s) listed in the README but missing: $($missing -join ', ')")) {
 		foreach ($n in $missing) {
 			if ($PSCmdlet.ShouldProcess($n, 'Create local account')) {
-				New-LocalUser -Name $n -Password (& $getPassword $n) -PasswordNeverExpires:$false | Out-Null
-				Add-LocalGroupMember -Group 'Users' -Member $n -ErrorAction SilentlyContinue
-				if ($n -in $authAdmins) { Add-LocalGroupMember -Group $adminGroup.Name -Member $n }
+				# Resolve the built-in Users group before creation; names vary by locale.
+				$usersGroup = Get-LocalGroup -SID 'S-1-5-32-545' -ErrorAction Stop
+				if (-not $usersGroup) { throw 'Could not resolve the built-in Users group; account creation skipped.' }
+				$null = @(Get-LocalGroupMember -Group $usersGroup.Name -ErrorAction Stop)
+				$created = New-LocalUser -Name $n -Password (& $getPassword $n) -PasswordNeverExpires:$false -ErrorAction Stop
+				try {
+					if (-not $created.SID) { throw 'The new account SID was not returned.' }
+					$usersMembers = @(Get-LocalGroupMember -Group $usersGroup.Name -ErrorAction Stop)
+					if ($created.SID.Value -notin @($usersMembers | ForEach-Object { $_.SID.Value })) {
+						Add-LocalGroupMember -Group $usersGroup.Name -Member $created.SID -ErrorAction Stop
+					}
+					if ($n -in $authAdmins) { Add-LocalGroupMember -Group $adminGroup.Name -Member $created.SID -ErrorAction Stop }
+				} catch {
+					Write-Log -Level Warn "Created '$n' but could not complete group membership; the account is retained for manual review."
+					throw
+				}
 				Write-Log -Level Info "Created account '$n'$(if ($n -in $authAdmins) { ' (administrator)' })."
 			}
 		}

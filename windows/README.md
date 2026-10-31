@@ -300,7 +300,10 @@ Built-in safeguards (learned from running on real images):
   - *User rights and ASR rules*: review role dependencies before enabling changes.
   - *Accounts vs README*: disable (never delete) accounts the README doesn't list, remove
     non-admins from Administrators, add missing admins, enable disabled
-    authorized accounts, and create missing accounts.
+    authorized accounts, and create missing accounts. Group membership changes
+    use local user SIDs and resolve the built-in Users group by SID. If a newly
+    created account cannot be added to its groups, it remains for manual review
+    and the category reports the failure.
   - *Passwords*: give **every local user except you** (the account running
     the script, plus the README's "(you)") a new password. This works even
     without a readable README. The password is `DefaultPassword` in
