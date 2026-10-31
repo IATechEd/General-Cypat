@@ -78,6 +78,17 @@ foreach ($share in (Get-SmbShare -ErrorAction SilentlyContinue)) {
 $visible = @{}
 Get-Service -ErrorAction SilentlyContinue | ForEach-Object { $visible[$_.Name] = $true }
 foreach ($key in (Get-ChildItem -Path 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction SilentlyContinue)) {
+	if ($key.GetValue('Start') -eq 4 -and $key.PSChildName -in (@('EventLog', 'BFE', 'mpssvc', 'WinDefend', 'Dhcp') + @($Scenario.CriticalServices))) {
+		try {
+			$acl = $key.GetAccessControl()
+			$evidence = Get-SystemRegistryWriteEvidence -Rules @($acl.Access)
+			if ($evidence.Complete -and (-not $evidence.HasAllow -or $evidence.HasDeny)) {
+				Add-Finding 'Service permissions' "Disabled critical service '$($key.PSChildName)': registry SYSTEM rules [$($evidence.Rules)] do not show an unopposed SetValue grant. Review $($key.Name) permissions if startup changes fail. Group/privilege effective access is not calculated; no ACL changes made."
+			} elseif (-not $evidence.Complete) {
+				Add-Finding 'Audit coverage' "Could not resolve all registry permission identities for disabled critical service '$($key.PSChildName)'. Review its ACL manually."
+			}
+		} catch { Add-Finding 'Audit coverage' "Could not inspect registry permissions for disabled critical service '$($key.PSChildName)'." }
+	}
 	$type = $key.GetValue('Type')
 	$image = $key.GetValue('ImagePath', $null, 'DoNotExpandEnvironmentNames')
 	if ($type -in 16, 32 -and $image -and -not $visible.ContainsKey($key.PSChildName)) {

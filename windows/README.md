@@ -149,6 +149,8 @@ keys keep scoring but that is too scenario-specific to delete blind:
   commands (including tasks under Microsoft-named folders)
 - permanent WMI command/script consumers and their filter bindings
 - registry-backed TCP port forwarding (`netsh interface portproxy`)
+- disabled critical services whose registry permissions lack a direct SYSTEM
+  write grant or contain a SYSTEM write denial
 - non-default or Everyone-accessible shares
 - listeners outside `C:\Windows`
 - known hacking, remote-access and P2P tools
@@ -166,6 +168,14 @@ files can also be legitimate. Preserve forensic evidence and export the exact
 configuration before making a manual change; do not bulk-delete registry keys.
 WMI query failures are reported as incomplete coverage. User startup inspection
 covers loaded user registry hives only, not every offline profile.
+
+If a critical service cannot be enabled, inspect both its service permissions
+(`sc.exe sdshow <service>`) and its registry key permissions under
+`HKLM\SYSTEM\CurrentControlSet\Services`. Registry findings show SYSTEM ACE
+evidence, not a complete effective-access calculation. Export the affected key
+and record its ACL before considering a repair against a trusted baseline for
+the same Windows version and role. The script does not reset service ACLs;
+group membership, privileges and service protection also require review.
 
 `UserAudit` is detection-only. It lists every local account (enabled/admin
 status) and finds the scenario README on any profile's Desktop:

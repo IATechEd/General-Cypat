@@ -33,4 +33,26 @@ function Get-PersistenceReview {
 	return $rows.ToArray()
 }
 
-Export-ModuleMember -Function Get-PersistenceReview
+function Get-SystemRegistryWriteEvidence {
+	param([object[]]$Rules)
+	$allow = $false; $deny = $false; $complete = $true
+	$systemRules = @()
+	foreach ($rule in $Rules) {
+		try {
+			if ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
+			$id = "$($rule.IdentityReference)"
+			if ($id -notmatch '^S-1-') { $id = ([Security.Principal.NTAccount]$id).Translate([Security.Principal.SecurityIdentifier]).Value }
+			if ($id -ne 'S-1-5-18') { continue }
+			$systemRules += "$($rule.AccessControlType): $($rule.RegistryRights)"
+			if (($rule.RegistryRights -band [Security.AccessControl.RegistryRights]::SetValue) -ne 0) {
+				if ($rule.AccessControlType -eq 'Allow') { $allow = $true }
+				elseif ($rule.AccessControlType -eq 'Deny') { $deny = $true }
+			}
+		} catch { $complete = $false }
+	}
+	# This is direct/inherited SYSTEM ACE evidence, not a full token-based
+	# effective-access calculation (groups and privileges can also matter).
+	[pscustomobject]@{ Complete = $complete; HasAllow = $allow; HasDeny = $deny; Rules = ($systemRules -join '; ') }
+}
+
+Export-ModuleMember -Function Get-PersistenceReview, Get-SystemRegistryWriteEvidence
