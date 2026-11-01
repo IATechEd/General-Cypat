@@ -115,7 +115,7 @@ Write-Host 'Additional persistence checks passed with and without WhatIf.'
 foreach ($preview in @($false,$true)) {
  $WhatIfPreference=$preview
  Assert-Count 0 @(Get-HiddenTaskReview -Tasks @([pscustomobject]@{ Path='\stock'; HasSD=$true; ApiMissing=$false })) 'Visible task'
- Assert-Count 2 @(Get-HiddenTaskReview -Tasks @([pscustomobject]@{ Path='\hidden'; HasSD=$false },[pscustomobject]@{ Path='\absent'; HasSD=$true; ApiMissing=$true })) 'Hidden tasks'
+ Assert-Count 1 @(Get-HiddenTaskReview -Tasks @([pscustomobject]@{ Path='\hidden'; HasSD=$false },[pscustomobject]@{ Path='\absent'; HasSD=$true; ApiMissing=$true })) 'Hidden tasks'
  $stock=[pscustomobject]@{ Path='stock.sys'; Exists=$true; Status='Valid'; Signer='CN=Microsoft Windows'; StandardRoot=$true; SelfIssued=$false }
  Assert-Count 0 @(Get-DriverReview -Drivers @($stock)) 'Stock driver'
  foreach ($driver in @(

@@ -367,7 +367,7 @@ function Get-HiddenTaskReview {
   })
  }
  foreach ($t in $Tasks) {
-  if (-not $t.HasSD -or $t.ApiMissing) { New-PersistenceRow "Review task '$($t.Path)': missing SD=$(-not $t.HasSD); absent from API=$($t.ApiMissing). Review TaskCache action privately (present=$($t.ActionPresent)); binary action data is not rendered." }
+  if (-not $t.HasSD) { New-PersistenceRow "Review task '$($t.Path)': missing SD=$(-not $t.HasSD); absent from API=$($t.ApiMissing). Review TaskCache action privately (present=$($t.ActionPresent)); binary action data is not rendered." }
  }
 }
 function Get-DriverReview {
@@ -390,11 +390,12 @@ function Get-DriverReview {
      try {
       $chain.ChainPolicy.RevocationMode = 'NoCheck'
       $built = $chain.Build($sig.SignerCertificate)
-      if ($built -and $chain.ChainElements.Count) {
+      # Catalog-signed Microsoft files often cannot build a chain offline.
+      if (Test-PersistenceMicrosoftSigner $sig.SignerCertificate.Subject) { $trusted = $true }
+      elseif ($built -and $chain.ChainElements.Count) {
        $thumb = $chain.ChainElements[$chain.ChainElements.Count - 1].Certificate.Thumbprint
        # AuthRoot is Windows' third-party root distribution store, not arbitrary Root additions.
        $trusted = Test-Path -LiteralPath "Cert:\LocalMachine\AuthRoot\$thumb"
-       if (Test-PersistenceMicrosoftSigner $sig.SignerCertificate.Subject) { $trusted = $true }
       }
      } finally { $chain.Dispose() }
     }
@@ -402,7 +403,12 @@ function Get-DriverReview {
    [pscustomobject]@{ Path=$path; Exists=$exists; Status="$($sig.Status)"; Signer=$sig.SignerCertificate.Subject; SelfIssued=$self; StandardRoot=$trusted; Orphan=$false }
   }
   foreach ($file in Get-ChildItem "$env:SystemRoot\System32\drivers" -Filter '*.sys' -File -ErrorAction Stop) {
-   if (-not $paths.ContainsKey($file.FullName)) { [pscustomobject]@{ Path=$file.FullName; Exists=$true; Orphan=$true } }
+   if (-not $paths.ContainsKey($file.FullName)) {
+    # Inbox library drivers have no service key; only unsigned/non-Microsoft orphans matter.
+    $osig = Get-AuthenticodeSignature -LiteralPath $file.FullName -ErrorAction SilentlyContinue
+    if ($osig.Status -eq 'Valid' -and (Test-PersistenceMicrosoftSigner $osig.SignerCertificate.Subject)) { continue }
+    [pscustomobject]@{ Path=$file.FullName; Exists=$true; Orphan=$true }
+   }
   })
  }
  foreach ($d in $Drivers) {

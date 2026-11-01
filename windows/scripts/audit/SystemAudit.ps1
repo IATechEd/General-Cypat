@@ -30,6 +30,10 @@ $persistenceChecks = [ordered]@{
 	'PowerShell modules'     = { Get-PowerShellModuleReview }
 	'RDP shadow access'      = { Get-RdpShadowRuleReview }
 	'extra fixed volumes'    = { Get-ExtraVolumeReview }
+	'hidden scheduled tasks' = { Get-HiddenTaskReview }
+	'driver signing'         = { Get-DriverReview }
+	'masquerading binaries'  = { Get-MasqueradeReview }
+	'browser extensions'     = { Get-BrowserExtensionReview }
 }
 foreach ($checkName in $persistenceChecks.Keys) {
 	try {

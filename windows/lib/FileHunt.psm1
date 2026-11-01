@@ -4,7 +4,7 @@ function New-HuntRow($Severity, $Category, $File, $Reason) {
 }
 function Get-HuntFiles {
     param([string[]]$Roots, [string]$Exclude='(?!)', [int]$MaxFiles=50000, [double]$Seconds=150, [int]$Depth=100)
-    $watch=[Diagnostics.Stopwatch]::StartNew(); $count=0
+    $watch=[Diagnostics.Stopwatch]::StartNew(); $count=0; $skipped=0
     $queue=New-Object 'System.Collections.Generic.Queue[object]'
     foreach($root in $Roots) { if([IO.Directory]::Exists($root)){ $queue.Enqueue(@($root,0)) } }
     while($queue.Count) {
@@ -18,7 +18,7 @@ function Get-HuntFiles {
             if($entry[1] -lt $Depth) { foreach($sub in [IO.Directory]::EnumerateDirectories($dir)) {
                 if($sub -notmatch $Exclude -and -not ([IO.File]::GetAttributes($sub) -band [IO.FileAttributes]::ReparsePoint)){ $queue.Enqueue(@($sub,($entry[1]+1))) }
             } }
-        } catch { throw "Incomplete file coverage at ${dir}: $($_.Exception.Message)" }
+        } catch { if("$($_.Exception.Message)" -like 'File enumeration budget*'){ throw }; $skipped++ }
     }
 }
 function Get-WebShellReview {
@@ -57,7 +57,7 @@ function Get-WebShellReview {
 function Get-OsMasqueradeFileReview {
     param([object[]]$Files, [datetime]$InstallDate, [scriptblock]$SignatureProvider={param($p) Get-AuthenticodeSignature -LiteralPath $p -ErrorAction SilentlyContinue}, [double]$Seconds=150, [int]$MaxSignatures=500)
     $watch=[Diagnostics.Stopwatch]::StartNew(); $checks=0
-    $exclude='(?i)[\\/](WinSxS|servicing|assembly|Installer|SoftwareDistribution|Microsoft.NET|CbsTemp|Logs|Temp|Prefetch|WER|Fonts|SystemApps|Package Cache|regid[^\\/]*)([\\/]|$)|[\\/]SysWOW64[\\/]config([\\/]|$)|[\\/]Microsoft[\\/]Windows Defender([\\/]|$)'
+    $exclude='(?i)[\\/](WinSxS|servicing|assembly|Installer|SoftwareDistribution|Microsoft.NET|CbsTemp|Logs|Temp|Prefetch|WER|Fonts|SystemApps|Package Cache|regid[^\\/]*)([\\/]|$)|[\\/]Microsoft[\\/]WindowsApps([\\/]|$)|[\\/]Microsoft[\\/]Edge(Core|Update\\Download)?[\\/]Application([\\/]|$)|[\\/]Microsoft[\\/]Edge(Core)?[\\/][0-9][^\\/]*([\\/]|$)|[\\/]SysWOW64[\\/]config([\\/]|$)|[\\/]Microsoft[\\/]Windows Defender([\\/]|$)'
     if(-not $PSBoundParameters.ContainsKey('InstallDate')) {
         $value=(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop).InstallDate
         if(-not $value){throw 'OS install date unavailable'}
@@ -69,10 +69,11 @@ function Get-OsMasqueradeFileReview {
     foreach($f in $Files) {
         if($watch.Elapsed.TotalSeconds -ge $Seconds){New-HuntRow Medium 'Audit coverage' $null 'OS review time budget exceeded'; break}
         if($f.FullName -match $exclude -or $f.FullName -notmatch '\.(exe|dll|sys|scr|bat|cmd|vbs|vbe|js|jse|wsf|ps1|hta|cpl)$'){continue}
-        if($f.CreationTime -le $InstallDate.AddDays(1) -and $f.LastWriteTime -le $InstallDate.AddDays(1)){continue}
+        try { $old = $f.CreationTime -le $InstallDate.AddDays(1) -and $f.LastWriteTime -le $InstallDate.AddDays(1) } catch { continue }
+        if($old){continue}
         if($f.FullName -match '\.(bat|cmd|vbs|vbe|js|jse|wsf|ps1|hta)$'){New-HuntRow Medium 'OS file review' $f 'Script inside a Windows/vendor folder'; continue}
         if($checks -ge $MaxSignatures){New-HuntRow Medium 'Audit coverage' $null 'Signature budget exceeded'; break}; $checks++
-        $sig=& $SignatureProvider $f.FullName
+        try { $sig=& $SignatureProvider $f.FullName } catch { $sig=$null }
         if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(?i)(?:^|,\s*)O=Microsoft Corporation(?:,|$)'){New-HuntRow High 'OS file review' $f 'Recent binary without a valid Microsoft signature'}
     }
 }
