@@ -1,20 +1,24 @@
 # Mocked policy-flow regression tests; no Windows policy or accounts are changed.
 # Run with: pwsh -NoProfile -File tests/LocalPolicy.Tests.ps1
 $ErrorActionPreference = 'Stop'
-function Write-Log { param($Level, $Message) $global:messages += $Message }
+function global:Write-Log { param($Level, $Message) $global:messages += $Message }
 function Backup-CategoryState { param($Category) $global:testRoot }
 function Get-ScenarioReadmeText { param([switch]$NoOpen) $null }
-function Get-ItemProperty { param($Path) [pscustomobject]@{ DefaultUserName = 'operator' } }
-function Get-LocalUser {
+function global:Get-ItemProperty { param($Path, $LiteralPath, $Name) if ($LiteralPath -eq 'HKLM:\SYSTEM\CurrentControlSet\Services\Example' -and $Name -eq 'Type') { return [pscustomobject]@{ Type = 0x40 } }; [pscustomobject]@{ DefaultUserName = 'operator' } }
+function global:Get-LocalUser {
 	[CmdletBinding()] param($Name)
 	if ($Name -eq 'operator') { [pscustomobject]@{ Name = $Name; SID = [pscustomobject]@{ Value = 'S-1-5-21-1-1000' }; PasswordLastSet = $global:primaryLastSet } }
 	if ($Name -eq 'worker') { [pscustomobject]@{ Name = $Name; SID = [pscustomobject]@{ Value = 'S-1-5-21-1-1001' } } }
 }
-function Get-CimInstance {
+function global:Get-CimInstance {
 	[CmdletBinding()] param($ClassName, $Filter)
 	switch ($ClassName) {
 		Win32_ComputerSystem { [pscustomobject]@{ PartOfDomain = $false; DomainRole = 0 } }
 		Win32_Service {
+            if ($global:mode -eq 'relaxed') {
+                [pscustomobject]@{ Name = 'Example_ab12'; StartName = '' }
+                [pscustomobject]@{ Name = 'Virtual'; StartName = 'NT SERVICE\Example' }
+            }
 			if ($global:mode -eq 'service-error') { Write-Error 'Service enumeration denied' }
 			if ($global:servicePrincipal) { [pscustomobject]@{ StartName = $global:servicePrincipal } }
 			if ($global:mode -in @('blank-service', 'both-gaps')) { [pscustomobject]@{ StartName = '' } }
@@ -27,8 +31,9 @@ function Get-CimInstance {
 		}
 	}
 }
-function Get-ScheduledTask {
+function global:Get-ScheduledTask {
 	[CmdletBinding()] param()
+	if ($global:mode -eq 'relaxed') { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = ''; GroupId = 'Users'; LogonType = 'Group' } } }
 	if ($global:mode -eq 'task-error') { Write-Error 'Task enumeration denied' }
 	if ($global:taskPrincipal) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = $global:taskPrincipal; LogonType = $global:taskLogonType; GroupId = $global:taskGroupId } } }
 	if ($global:mode -in @('group-task', 'both-gaps')) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = ''; GroupId = 'S-1-5-32-545' } } }
@@ -44,6 +49,7 @@ function Read-PrivilegeRights { param($InfPath) @{} }
 function Get-UserRightsPlan { param($Current, $ServiceAccounts) @{ Notes = @(); Changes = @{} } }
 function Set-RegistryValue { param($Path, $Name, $Type, $Value, $SnapshotDir) }
 function Confirm-Action { param($Question) $false }
+Import-Module (Join-Path $PSScriptRoot '../lib/IdentityDiscovery.psm1') -Force
 function Assert-True($Value, $Message) { if (-not $Value) { throw $Message } }
 $global:testRoot = Join-Path ([IO.Path]::GetTempPath()) ('local-policy-tests-' + [guid]::NewGuid())
 $oldTemp = $env:TEMP
@@ -54,6 +60,8 @@ New-Item -ItemType Directory -Path $global:testRoot | Out-Null
 try {
 	foreach ($case in @(
 		@{ Mode = 'safe'; Service = $null; Task = $null; Apply = $true },
+        @{ Mode = 'relaxed'; Apply = $true },
+        @{ Mode = 'relaxed'; Service = 'missing-worker'; Apply = $false },
 		@{ Mode = 'safe'; Service = 'LocalSystem'; Apply = $true },
 		@{ Mode = 'safe'; Service = '.\worker'; Apply = $true },
 		@{ Mode = 'safe'; Task = 'S-1-5-21-1-1001'; Apply = $true },

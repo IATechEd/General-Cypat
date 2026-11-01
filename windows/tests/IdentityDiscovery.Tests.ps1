@@ -1,24 +1,20 @@
 # Mock identity discovery without modifying Windows accounts.
 # Run with: pwsh -NoProfile -File tests/IdentityDiscovery.Tests.ps1
 $ErrorActionPreference = 'Stop'
-$source = Get-Content (Join-Path $PSScriptRoot '../scripts/accounts/Accounts.ps1') -Raw
-$start = $source.IndexOf('$identitySafetyVerified = $true')
-$end = $source.IndexOf('$guest = Get-LocalUser', $start)
-if ($start -lt 0 -or $end -lt 0) { throw 'Identity discovery block not found.' }
-$discovery = [scriptblock]::Create($source.Substring($start, $end - $start))
-function Get-CimInstance { [CmdletBinding()] param($ClassName, $Filter) return $global:services }
-function Get-ScheduledTask { [CmdletBinding()] param() return $global:tasks }
-function Get-ItemProperty {
+function global:Get-CimInstance { [CmdletBinding()] param($ClassName, $Filter) return $global:services }
+function global:Get-ScheduledTask { [CmdletBinding()] param() return $global:tasks }
+function global:Get-ItemProperty {
     [CmdletBinding()] param($LiteralPath, $Name)
     if ($LiteralPath -ne 'HKLM:\SYSTEM\CurrentControlSet\Services\Example' -or $Name -ne 'Type') { throw 'Unexpected template lookup' }
     if ($null -ne $global:templateType) { return [pscustomobject]@{ Type = $global:templateType } }
 }
-function Write-Log { param($Level, $Message) $global:logs += [pscustomobject]@{ Level = $Level; Message = $Message } }
+function global:Write-Log { param($Level, $Message) $global:logs += [pscustomobject]@{ Level = $Level; Message = $Message } }
+Import-Module (Join-Path $PSScriptRoot '../lib/IdentityDiscovery.psm1') -Force
 function Assert-True { param($Condition, $Message) if (-not $Condition) { throw $Message } }
 function Invoke-Discovery {
     $global:logs = @()
-    . $discovery
-    return $identitySafetyVerified
+    $evidence = Get-ServiceTaskIdentityEvidence
+    return $evidence.Verified
 }
 function New-Service { param($Name) [pscustomobject]@{ Name = $Name; StartName = '' } }
 function New-Task { param($UserId, $GroupId, $LogonType) [pscustomobject]@{ TaskPath = '\'; TaskName = 'Test'; Principal = [pscustomobject]@{ UserId = $UserId; GroupId = $GroupId; LogonType = $LogonType } } }

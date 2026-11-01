@@ -2,10 +2,10 @@
 # Run with: pwsh -NoProfile -File tests/Accounts.Tests.ps1
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '../lib/Readme.psm1') -Force
-function Write-Log { param($Level, $Message) $global:messages += $Message }
+function global:Write-Log { param($Level, $Message) $global:messages += $Message }
 function Backup-CategoryState { param($Category) }
 function Get-LocalGroup { [CmdletBinding()] param($SID) if ($SID -eq 'S-1-5-32-545') { if (-not $global:usersGroupMissing) { [pscustomobject]@{ Name = 'Utilisateurs' } }; return }; [pscustomobject]@{ Name = 'Administrators' } }
-function Get-LocalUser {
+function global:Get-LocalUser {
 	param($Name)
 	if ($Name) { return $global:users | Where-Object { $_.Name -eq $Name } }
 	return $global:users
@@ -26,10 +26,10 @@ function Remove-LocalGroupMember {
 	$global:members = @($global:members | Where-Object { $_.SID.Value -ne $sid })
 }
 
-function Get-CimInstance { [CmdletBinding()] param($ClassName, $Filter) if ($ClassName -eq 'Win32_UserAccount') { $global:identityQueries++; foreach ($u in $global:users) { if ($Filter -eq "SID='$($u.SID.Value)'") { [pscustomobject]@{ SID = $u.SID.Value } } }; return }; if ($global:serviceFailure) { [pscustomobject]@{ StartName = 'LocalSystem' }; Write-Error 'Service enumeration failed' }; if ($global:blankService) { [pscustomobject]@{ StartName = '' } }; if ($global:servicePrincipal) { [pscustomobject]@{ StartName = $global:servicePrincipal } } }
-function Get-ScheduledTask { [CmdletBinding()] param() if ($global:taskFailure) { Write-Error 'Task enumeration failed' }; if ($global:blankTask) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = ''; GroupId = 'S-1-5-32-545' } } }; if ($global:taskPrincipal) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = $global:taskPrincipal; LogonType = $global:taskLogonType; GroupId = $global:taskGroupId } } } }
+function global:Get-CimInstance { [CmdletBinding()] param($ClassName, $Filter) if ($ClassName -eq 'Win32_UserAccount') { $global:identityQueries++; foreach ($u in $global:users) { if ($Filter -eq "SID='$($u.SID.Value)'") { [pscustomobject]@{ SID = $u.SID.Value } } }; return }; if ($global:serviceFailure) { [pscustomobject]@{ StartName = 'LocalSystem' }; Write-Error 'Service enumeration failed' }; if ($global:blankService) { [pscustomobject]@{ StartName = '' } }; if ($global:servicePrincipal) { [pscustomobject]@{ StartName = $global:servicePrincipal } } }
+function global:Get-ScheduledTask { [CmdletBinding()] param() if ($global:taskFailure) { Write-Error 'Task enumeration failed' }; if ($global:blankTask) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = ''; GroupId = 'S-1-5-32-545' } } }; if ($global:taskPrincipal) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = $global:taskPrincipal; LogonType = $global:taskLogonType; GroupId = $global:taskGroupId } } } }
 function Set-RegistryValue { param($Path, $Name, $Type, $Value) }
-function Get-ItemProperty { param($Path) [pscustomobject]@{ DefaultUserName = 'autologon' } }
+function global:Get-ItemProperty { param($Path) [pscustomobject]@{ DefaultUserName = 'autologon' } }
 function Get-ScenarioReadmeText { param([switch]$NoOpen) return $global:readme }
 function Set-LocalUser { param($Name, $Password, $PasswordNeverExpires) $global:resets += $Name; if ($Password) { $global:passwords += ([System.Net.NetworkCredential]::new('', $Password)).Password } }
 function Confirm-Action {
@@ -42,6 +42,7 @@ function New-User($Name, $Sid) {
 		PasswordRequired = $true; PasswordExpires = [datetime]::Now; UserMayChangePassword = $true }
 }
 function New-Member($Name, $Sid) { [pscustomobject]@{ Name = $Name; SID = [pscustomobject]@{ Value = $Sid }; ObjectClass = 'User' } }
+Import-Module (Join-Path $PSScriptRoot '../lib/IdentityDiscovery.psm1') -Force
 function Assert-True($Value, $Message) { if (-not $Value) { throw $Message } }
 
 $env:USERNAME = 'operator'

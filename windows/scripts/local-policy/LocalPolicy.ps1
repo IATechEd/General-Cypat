@@ -34,82 +34,16 @@ if ($isDomainController) {
 # (you, the README's "(you)", the auto-login user) whose password is already
 # past the new maximum are set to "password never expires".
 #
-# Discover every service/task identity before any account mutation. A partial
-# inventory is not evidence that an account is unused. Group task principals
-# are deliberately blocked: resolving a group SID does not identify its users.
-$identitySafetyVerified = $true
-$servicePrincipals = @()
-try {
-	$services = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)
-	$tasks = @(Get-ScheduledTask -ErrorAction Stop)
-	$missingServices = @()
-	$missingTasks = @()
-	foreach ($service in $services) {
-		if ([string]::IsNullOrWhiteSpace($service.StartName)) { $missingServices += "$($service.Name)"; continue }
-		$servicePrincipals += $service.StartName
-	}
-	foreach ($task in $tasks) {
-		if (-not $task.Principal -or [string]::IsNullOrWhiteSpace($task.Principal.UserId) -or "$($task.Principal.LogonType)" -in @('Group', '4') -or -not [string]::IsNullOrWhiteSpace($task.Principal.GroupId)) { $missingTasks += "$($task.TaskPath)$($task.TaskName)"; continue }
-		$servicePrincipals += $task.Principal.UserId
-	}
-	if ($missingServices.Count -or $missingTasks.Count) {
-		$identitySafetyVerified = $false
-		if ($missingServices.Count) { Write-Log -Level Warn "Service identities unavailable: $($missingServices.Count); examples: $(($missingServices | Select-Object -First 3) -join ', '). Review before account changes." }
-		if ($missingTasks.Count) { Write-Log -Level Warn "Tasks with unverified individual identities: $($missingTasks.Count); examples: $(($missingTasks | Select-Object -First 3) -join ', '). Group principals need review." }
-	}
-} catch {
-	$identitySafetyVerified = $false
-	Write-Log -Level Warn "Service/task discovery incomplete: $($_.Exception.Message)"
-}
-$serviceAccountSids = @()
-$serviceAccountNames = @()
-$userSidChecks = @{}
-foreach ($principal in $servicePrincipals) {
-	$identity = "$principal".Trim()
-	# UPNs are user@domain, while NT account names are domain\user.
-	$serviceAccountNames += (($identity -split '@')[0] -split '\\')[-1]
-	try {
-		$sid = switch -Regex ($identity) {
-			'^(LocalSystem|SYSTEM|NT AUTHORITY\\SYSTEM)$' { 'S-1-5-18'; break }
-			'^(LocalService|LOCAL SERVICE|NT AUTHORITY\\LOCAL SERVICE)$' { 'S-1-5-19'; break }
-			'^(NetworkService|NETWORK SERVICE|NT AUTHORITY\\NETWORK SERVICE)$' { 'S-1-5-20'; break }
-			'^S-1-\d+(?:-\d+)+$' { $identity; break }
-			default {
-				$localName = $identity -replace '^\.\\', ''
-				if ($env:COMPUTERNAME -and $identity.StartsWith("$env:COMPUTERNAME\", [StringComparison]::OrdinalIgnoreCase)) { $localName = ($identity -split '\\', 2)[1] }
-				if ($localName -notmatch '[@\\]') {
-					$account = Get-LocalUser -Name $localName -ErrorAction Stop
-					if (-not $account.SID.Value) { throw "No SID for '$identity'." }
-					$account.SID.Value
-				} else {
-					([Security.Principal.NTAccount]$identity).Translate([Security.Principal.SecurityIdentifier]).Value
-				}
-			}
-		}
-		if (-not $sid) { throw "No SID for '$identity'." }
-		# A SID can identify a group or an orphaned account. Only the three
-		# passwordless Windows service principals are exempt from user lookup.
-		if ($sid -notin @('S-1-5-18', 'S-1-5-19', 'S-1-5-20')) {
-			if (-not $userSidChecks.ContainsKey($sid)) {
-				try {
-					$resolvedUsers = @(Get-CimInstance -ClassName Win32_UserAccount -Filter "SID='$sid'" -ErrorAction Stop)
-					$userSidChecks[$sid] = $resolvedUsers.Count -eq 1 -and "$($resolvedUsers[0].SID)" -eq $sid
-				} catch { $userSidChecks[$sid] = $false }
-			}
-			if (-not $userSidChecks[$sid]) { throw "Identity '$identity' is not a uniquely verified user account." }
-		}
-		$serviceAccountSids += $sid
-	} catch {
-		$identitySafetyVerified = $false
-		Write-Log -Level Warn "Could not resolve service/task principal '$identity': $($_.Exception.Message)"
-	}
-}
+$identityEvidence = Get-ServiceTaskIdentityEvidence
+$identitySafetyVerified = $identityEvidence.Verified
+$serviceAccountSids = $identityEvidence.ServiceAccountSids
+$serviceAccountNames = $identityEvidence.ServiceAccountNames
 # A machine-wide age limit can expire service passwords even when Accounts
 # correctly leaves their flags alone. Only a positively verified non-expiring
 # local identity (or a well-known passwordless service identity) is safe.
 $canApplyMaxPasswordAge = $identitySafetyVerified
 foreach ($sid in @($serviceAccountSids | Select-Object -Unique)) {
-	if ($sid -in @('S-1-5-18', 'S-1-5-19', 'S-1-5-20')) { continue }
+	if ($sid -in @('S-1-5-18', 'S-1-5-19', 'S-1-5-20', 'S-1-5-80')) { continue }
 	try {
 		$accounts = @(Get-CimInstance -ClassName Win32_UserAccount -Filter "SID='$sid'" -ErrorAction Stop)
 		if ($accounts.Count -ne 1 -or $accounts[0].LocalAccount -isnot [bool] -or $accounts[0].LocalAccount -ne $true -or
