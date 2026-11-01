@@ -150,7 +150,7 @@ function ConvertFrom-ServiceObjectSddl {
 }
 
 function Save-ServiceObjectAclSnapshot {
-    param($Name, $Sddl)
+    param($Name, $Sddl, [switch]$RequirePersisted)
     try {
         $root = $null
         if (Get-Command Get-StateRoot -ErrorAction SilentlyContinue) { $root = Get-StateRoot }
@@ -160,7 +160,89 @@ function Save-ServiceObjectAclSnapshot {
         [pscustomobject]@{ Name=$Name; Sddl=$Sddl; Time=(Get-Date -Format o) } |
             ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dir ("service-object-acl-{0}-{1}.json" -f $Name,[guid]::NewGuid())) -ErrorAction Stop
     } catch {
+        if ($RequirePersisted) { throw }
         Write-Log -Level Warn "Service object ACL snapshot unavailable; rollback is memory-only: $($_.Exception.Message)"
+    }
+}
+
+
+# Only the explicit low-privilege SID allowlist is eligible. Service identities,
+# SYSTEM, administrators and all deny/audit ACEs are consequently untouched.
+function Remove-ServiceObjectDangerousRights {
+    param([Parameter(Mandatory)][string]$Sddl)
+    $descriptor = ConvertFrom-ServiceObjectSddl $Sddl
+    $sids = @('S-1-1-0','S-1-5-11','S-1-5-32-545','S-1-5-4','S-1-5-7')
+    $rights = [ordered]@{ GA=0x10000000; GW=0x40000000; WD=0x40000; WO=0x80000; DC=2; SD=0x10000; WP=0x20 }
+    $removed = @()
+    for ($i = $descriptor.DiscretionaryAcl.Count - 1; $i -ge 0; $i--) {
+        $ace = $descriptor.DiscretionaryAcl[$i]
+        if ($ace.AceQualifier -ne [Security.AccessControl.AceQualifier]::AccessAllowed -or
+            $ace.SecurityIdentifier.Value -notin $sids) { continue }
+        $hits = @()
+        foreach ($right in $rights.Keys) {
+            if ($ace.AccessMask -band $rights[$right]) {
+                $hits += $right
+                $ace.AccessMask = $ace.AccessMask -band (-bnot $rights[$right])
+            }
+        }
+        if ($hits.Count) {
+            $removed += [pscustomobject]@{ AceIndex=$i; Sid=$ace.SecurityIdentifier.Value; Rights=$hits }
+            if ($ace.AccessMask -eq 0) { $descriptor.DiscretionaryAcl.RemoveAce($i) }
+        }
+    }
+    $updated = $Sddl
+    if ($removed.Count) { $updated = $descriptor.GetSddlForm([Security.AccessControl.AccessControlSections]::All) }
+    [pscustomobject]@{ Sddl=$updated; RemovedRights=$removed }
+}
+
+function Repair-ServiceObjectDangerousRights {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([string[]]$Name)
+    $candidates = @()
+    $services = @(Get-Service -ErrorAction Stop)
+    foreach ($svc in $services) {
+        if ($Name -and $svc.Name -notin $Name) { continue }
+        if ($svc.Name -match 'CSSClient|aeacus|phocus|magistrate|sarpedon' -or
+            $svc.DisplayName -match 'CSSClient|aeacus|phocus|magistrate|sarpedon') { continue }
+        # Per-user service instances (<Template>_<hex>) are recreated with their template's permissions
+        # every session and often reject permission writes: harden the template, not the instance.
+        if (-not $Name -and $svc.Name -match '_[0-9a-f]{4,8}$') { continue }
+        try {
+            $original = Get-ServiceObjectSddl $svc.Name
+            $result = Remove-ServiceObjectDangerousRights $original
+            if ($result.RemovedRights.Count) {
+                $candidates += [pscustomobject]@{ Name=$svc.Name; Original=$original; Updated=$result.Sddl }
+            }
+        } catch { Write-Log -Level Warn "Cannot inspect service permissions for $($svc.Name): $($_.Exception.Message)" }
+    }
+    if (-not $candidates.Count) { return }
+    $names = ($candidates | ForEach-Object { $_.Name }) -join ', '
+    $action = 'Remove dangerous service permissions granted to Everyone/Users'
+    if (Test-DryRun) {
+        foreach ($item in $candidates) { Write-Host "What if: $action on $($item.Name)" }
+        return
+    }
+    if (-not $PSCmdlet.ShouldProcess($names, $action)) { return }
+    if (-not (Confirm-Action "$action on: $names (they can no longer reconfigure or take over those services)")) { return }
+    foreach ($item in $candidates) {
+        $changed = $false
+        try {
+            if ((Get-ServiceObjectSddl $item.Name) -cne $item.Original) { throw 'Permissions changed since inspection; retry after review.' }
+            Save-ServiceObjectAclSnapshot $item.Name $item.Original -RequirePersisted
+            $changed = $true
+            Set-ServiceObjectSddl $item.Name $item.Updated
+            $actual = ConvertFrom-ServiceObjectSddl (Get-ServiceObjectSddl $item.Name)
+            $expected = ConvertFrom-ServiceObjectSddl $item.Updated
+            if ($actual.GetSddlForm([Security.AccessControl.AccessControlSections]::All) -cne
+                $expected.GetSddlForm([Security.AccessControl.AccessControlSections]::All)) { throw 'Service permissions verification failed.' }
+            Write-Log -Level Info "Removed dangerous low-privilege service permissions on $($item.Name)."
+        } catch {
+            Write-Log -Level Warn "Service permissions repair failed for $($item.Name): $($_.Exception.Message)"
+            if ($changed) {
+                try { Set-ServiceObjectSddl $item.Name $item.Original }
+                catch { Write-Log -Level Warn "Could not restore original service permissions for $($item.Name): $($_.Exception.Message)" }
+            }
+        }
     }
 }
 
@@ -337,4 +419,4 @@ function Test-IsAdministrator {
 	return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-Export-ModuleMember -Function Write-Log, Set-LogFile, Set-Unattended, Set-DryRun, Test-DryRun, Test-Unattended, Confirm-Action, Enable-RequiredService, Stop-ServiceBounded, Get-SuspectSoftware, Test-IsAdministrator
+Export-ModuleMember -Function Repair-ServiceObjectDangerousRights, Write-Log, Set-LogFile, Set-Unattended, Set-DryRun, Test-DryRun, Test-Unattended, Confirm-Action, Enable-RequiredService, Stop-ServiceBounded, Get-SuspectSoftware, Test-IsAdministrator

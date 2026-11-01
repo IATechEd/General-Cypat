@@ -250,4 +250,9 @@ if ($Scenario.RdpRequired) {
 	else { Write-Log -Level Info 'RDP denied via registry.' }
 }
 
+# Low-privileged principals holding change-config/write-permission rights on a service can take it
+# over; one grouped, ask-first fix. A failure here must not fail the rest of the category.
+try { Repair-ServiceObjectDangerousRights -WhatIf:$WhatIfPreference }
+catch { Write-Log -Level Warn "Service permission hardening could not complete: $($_.Exception.Message)" }
+
 Write-Log -Level Info 'Services: done.'

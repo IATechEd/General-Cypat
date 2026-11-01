@@ -10,6 +10,7 @@ function Get-ScenarioReadmeText { param([switch]$NoOpen) return $global:readme }
 function Confirm-Action { param($Question) $global:questions += $Question; return $global:approve }
 function Get-Service { param($Name) if ($Name -and $global:serviceStates.ContainsKey($Name)) { return $global:serviceStates[$Name] } }
 function Set-Service { [CmdletBinding()] param($Name, $StartupType) $global:changes += "set:$Name" }
+function Repair-ServiceObjectDangerousRights { [CmdletBinding()] param([switch]$WhatIf) }
 function Start-Service { param($Name) $global:changes += "start:$Name" }
 function Stop-ServiceBounded { param($Name) $global:changes += "stop:$Name"; return -not $global:stopFails }
 function Start-Sleep { param($Seconds) }
