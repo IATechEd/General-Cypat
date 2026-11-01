@@ -340,6 +340,18 @@ if ((Get-Service -Name LanmanServer -ErrorAction SilentlyContinue).Status -eq 'R
 					Set-SmbServerConfiguration -EnableSMB1Protocol $false -RequireSecuritySignature $true -EncryptData $true -RejectUnencryptedAccess $true -Force -ErrorAction Stop } }
 		}
 	}
+	# Minimum SMB dialect (newer builds only). SMB 3.1.1 is dialect code 785; 0 means
+	# "not set". Raising the floor cuts off SMB 2.x/3.0 clients, so it is its own
+	# confirmation rather than part of the bundle above.
+	$dialectFixes = @()
+	if ($smb -and $smb.PSObject.Properties['Smb2DialectMin']) {
+		$dialectNames = @{ 0 = 'not set'; 514 = 'SMB 2.0.2'; 528 = 'SMB 2.1'; 768 = 'SMB 3.0'; 770 = 'SMB 3.0.2'; 785 = 'SMB 3.1.1' }
+		$dialectNow = [int]$smb.Smb2DialectMin
+		$dialectLabel = if ($dialectNames.ContainsKey($dialectNow)) { $dialectNames[$dialectNow] } else { "dialect $dialectNow" }
+		if (Add-Check 'SMB' 'Minimum SMB dialect' $dialectLabel 'SMB 3.1.1 (older SMB 2/3.0 clients stop working)' ($dialectNow -lt 785)) {
+			$dialectFixes += @{ Label = 'minimum SMB dialect 3.1.1'; Action = { Set-SmbServerConfiguration -Smb2DialectMin SMB311 -Force -ErrorAction Stop } }
+		}
+	}
 	# Shares open to Everyone/Guests/Anonymous for writing -> read only.
 	$defaultShare = '^(ADMIN\$|IPC\$|[A-Z]\$|print\$|NETLOGON|SYSVOL)$'
 	$extraShares = @(Get-SmbShare -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch $defaultShare })
@@ -357,6 +369,7 @@ if ((Get-Service -Name LanmanServer -ErrorAction SilentlyContinue).Status -eq 'R
 		}
 	}
 	Invoke-ServiceFixes 'SMB file sharing' $fixes
+	Invoke-ServiceFixes 'SMB minimum protocol' $dialectFixes
 
 	# Shares are reported above. Removing one can discard its settings and ACLs;
 	# review scenario requirements and capture its configuration before removal.
