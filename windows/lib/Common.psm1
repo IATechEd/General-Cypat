@@ -59,23 +59,171 @@ function Confirm-Action {
 # EventLog, Defender -> WinDefend) call this first. Images plant those
 # services as Disabled, and main.ps1 runs categories alphabetically, so they
 # can't rely on Services.ps1 having fixed it already.
+# Only called by the required-service path, after an access-denied startup change.
+function Test-ServiceAccessDenied {
+    param($Record)
+    $e = $Record.Exception
+    while ($e) {
+        if ($e -is [UnauthorizedAccessException] -or
+            ($e -is [ComponentModel.Win32Exception] -and $e.NativeErrorCode -eq 5) -or
+            $e.HResult -eq -2147024891) { return $true }
+        $e = $e.InnerException
+    }
+    return $false
+}
+
+function Initialize-ServiceAclPrivilege {
+    if (-not ('RequiredServicePrivilege' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+public sealed class RequiredServicePrivilege : IDisposable {
+    [StructLayout(LayoutKind.Sequential, Pack=1)] struct TP { public uint Count; public long Luid; public uint Attributes; }
+    [DllImport("advapi32.dll", SetLastError=true)] static extern bool OpenProcessToken(IntPtr p, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern bool LookupPrivilegeValue(string system, string name, out long luid);
+    [DllImport("advapi32.dll", SetLastError=true)] static extern bool AdjustTokenPrivileges(IntPtr token, bool all, ref TP state, int size, out TP previous, out int needed);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    IntPtr token; TP previous; bool changed;
+    public RequiredServicePrivilege(string name) {
+        if (!OpenProcessToken(GetCurrentProcess(), 0x28, out token)) throw new Win32Exception();
+        try {
+            long luid;
+            if (!LookupPrivilegeValue(null, name, out luid)) throw new Win32Exception();
+            TP state = new TP { Count=1, Luid=luid, Attributes=2 }; int needed;
+            bool ok = AdjustTokenPrivileges(token, false, ref state, Marshal.SizeOf(typeof(TP)), out previous, out needed);
+            int error = Marshal.GetLastWin32Error();
+            changed = ok;
+            if (!ok || error != 0) throw new Win32Exception(error);
+        } catch { Dispose(); throw; }
+    }
+    public void Dispose() {
+        if (token == IntPtr.Zero) return;
+        if (changed) { TP ignored; int needed; AdjustTokenPrivileges(token, false, ref previous, Marshal.SizeOf(typeof(TP)), out ignored, out needed); }
+        CloseHandle(token); token=IntPtr.Zero;
+    }
+}
+'@ -ErrorAction Stop
+    }
+}
+
+function Save-ServiceAclSnapshot {
+    param($Name, $Acl)
+    $root = $null
+    if (Get-Command Get-StateRoot -ErrorAction SilentlyContinue) {
+        try { $root = Get-StateRoot } catch { }
+    }
+    if (-not $root) { Write-Log -Level Warn 'No state root: service ACL rollback is available only in memory for this operation.'; return }
+    $dir = Join-Path $root 'Services'
+    New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
+    [pscustomobject]@{ Name=$Name; Path="HKLM:\SYSTEM\CurrentControlSet\Services\$Name"; Sddl=$Acl.Sddl; Owner=$Acl.GetOwner([Security.Principal.SecurityIdentifier]).Value; Start=4 } |
+        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dir ("service-acl-{0}-{1}.json" -f $Name,[guid]::NewGuid())) -ErrorAction Stop
+}
+
+function Set-ServiceKeySecurity {
+    param($Name, $Security, [Security.AccessControl.RegistryRights]$Rights)
+    $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey("SYSTEM\CurrentControlSet\Services\$Name", [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, $Rights)
+    if (-not $key) { throw 'Service registry key unavailable.' }
+    try { $key.SetAccessControl($Security) } finally { $key.Dispose() }
+}
+
+function Repair-RequiredServiceAcl {
+    param($Name)
+    $original = $null; $take = $null; $restore = $null; $changed = $false
+    try {
+        if (Test-DryRun) { Write-Host "What if: Repair required service $Name registry ACL"; return $false }
+        if (-not (Confirm-Action "Repair registry permissions on required service $Name")) {
+            Write-Log -Level Warn "Required service $Name ACL repair declined (including unattended mode)."
+            return $false
+        }
+        $path = "HKLM:\SYSTEM\CurrentControlSet\Services\$Name"
+        if ((Get-ItemProperty -LiteralPath $path -Name Start -ErrorAction Stop).Start -ne 4) { throw 'Service registry state is no longer Disabled; repair unavailable.' }
+        # -LiteralPath fails on registry keys in Windows PowerShell 5.1 (ItemNotFound); the
+        # name was validated against ^[A-Za-z0-9_.-]+$ so -Path has no wildcard risk.
+        $original = Get-Acl -Path $path -ErrorAction Stop
+        Save-ServiceAclSnapshot $Name $original
+        Initialize-ServiceAclPrivilege
+        $take = New-Object RequiredServicePrivilege('SeTakeOwnershipPrivilege')
+        $restore = New-Object RequiredServicePrivilege('SeRestorePrivilege')
+        $admin = New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')
+        $owner = New-Object Security.AccessControl.RegistrySecurity
+        $owner.SetOwner($admin)
+        $changed = $true
+        Set-ServiceKeySecurity $Name $owner TakeOwnership
+        $acl = New-Object Security.AccessControl.RegistrySecurity
+        $acl.SetSecurityDescriptorSddlForm($original.Sddl)
+        # The service control manager writes this key as SYSTEM; grant SYSTEM what the
+        # default ACL gives it (FullControl) on this one key only, not Administrators.
+        $system = New-Object Security.Principal.SecurityIdentifier('S-1-5-18')
+        $rule = New-Object Security.AccessControl.RegistryAccessRule($system, 'FullControl', 'None', 'None', 'Allow')
+        $acl.AddAccessRule($rule)
+        Set-ServiceKeySecurity $Name $acl 'ChangePermissions, TakeOwnership'
+        Set-Service -Name $Name -StartupType Automatic -ErrorAction Stop
+        if (-not (Start-RequiredServiceBounded $Name)) { throw 'Service did not reach Running within 30 seconds.' }
+        return $true
+    } catch {
+        Write-Log -Level Warn "Required service $Name ACL repair unavailable/failed: $($_.Exception.Message)"
+        if ($changed -and $original) {
+            try {
+                Set-Service -Name $Name -StartupType Disabled -ErrorAction Stop
+            } catch { Write-Log -Level Warn "Could not restore $Name Start: $_" }
+            try {
+                $rollback = New-Object Security.AccessControl.RegistrySecurity
+                $rollback.SetSecurityDescriptorSddlForm($original.Sddl)
+                Set-ServiceKeySecurity $Name $rollback 'ChangePermissions, TakeOwnership'
+            }
+            catch { Write-Log -Level Warn "Could not restore $Name original SDDL/owner: $_" }
+        }
+        return $false
+    } finally {
+        if ($restore) { $restore.Dispose() }
+        if ($take) { $take.Dispose() }
+    }
+}
+
+function Start-RequiredServiceBounded {
+    param($Name)
+    # sc.exe submits the start request without Start-Service's unbounded wait.
+    & sc.exe start $Name | Out-Null
+    for ($i=0; $i -lt 15; $i++) {
+        if ((Get-Service -Name $Name -ErrorAction Stop).Status -eq 'Running') { return $true }
+        Start-Sleep -Seconds 2
+    }
+    return $false
+}
+
 function Enable-RequiredService {
-	param([Parameter(Mandatory)][string[]]$Name)
-	foreach ($n in $Name) {
-		$svc = Get-Service -Name $n -ErrorAction SilentlyContinue
-		if ($null -eq $svc -or ($svc.StartType -ne 'Disabled' -and $svc.Status -eq 'Running')) { continue }
-		if ($script:DryRun) { Write-Host "What if: Ensure service $n is Automatic and running"; continue }
-		try {
-			if ($svc.StartType -eq 'Disabled') {
-				Set-Service -Name $n -StartupType Automatic -ErrorAction Stop
-				Write-Log -Level Info "Required service $n was Disabled - set to Automatic."
-			}
-			Start-Service -Name $n -ErrorAction Stop
-			Write-Log -Level Info "Started required service $n."
-		} catch {
-			Write-Log -Level Warn "Required service $n could not be enabled/started: $($_.Exception.Message)"
-		}
-	}
+    [CmdletBinding(SupportsShouldProcess)]
+    param([Parameter(Mandatory)][string[]]$Name, [switch]$PassThru)
+    foreach ($n in $Name) {
+        $ok = $false
+        try {
+            if ($n -notmatch '^[a-zA-Z0-9_.-]+$') { throw 'Ambiguous service name; exact service key name required.' }
+            $svc = Get-Service -Name $n -ErrorAction SilentlyContinue
+            if ($null -eq $svc) { continue }
+            if ($svc.StartType -ne 'Disabled' -and $svc.Status -eq 'Running') { $ok = $true; continue }
+            if (Test-DryRun) { Write-Host "What if: Ensure service $n is Automatic and running"; continue }
+            if (-not $PSCmdlet.ShouldProcess($n, 'Enable required service')) { continue }
+            $aclRepaired = $false
+            if ($svc.StartType -eq 'Disabled') {
+                try {
+                    Set-Service -Name $n -StartupType Automatic -ErrorAction Stop
+                    Write-Log -Level Info "Required service $n was Disabled - set to Automatic."
+                } catch {
+                    if (-not (Test-ServiceAccessDenied $_)) { throw }
+                    if (-not (Repair-RequiredServiceAcl $n)) { continue }
+                    $aclRepaired = $true
+                }
+            }
+            if ($aclRepaired -or (Start-RequiredServiceBounded $n)) { $ok = $true; Write-Log -Level Info "Started required service $n." }
+            else { Write-Log -Level Warn "Required service $n did not reach Running within 30 seconds." }
+        } catch {
+            Write-Log -Level Warn "Required service $n could not be enabled/started: $($_.Exception.Message)"
+        } finally {
+            if ($PassThru -and $n) { $ok }
+        }
+    }
 }
 
 # Bound the wait for a normal service stop. A service process can host other

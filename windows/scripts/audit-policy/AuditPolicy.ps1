@@ -1,9 +1,9 @@
 [CmdletBinding(SupportsShouldProcess)]
 param()
 
-Enable-RequiredService -Name EventLog
-if (-not (Test-DryRun) -and (Get-Service -Name EventLog -ErrorAction Stop).Status -ne 'Running') {
-	throw 'EventLog is not running; audit settings were left unchanged. Review the service permissions/start configuration and retry.'
+$eventLogReady = Enable-RequiredService -Name EventLog -PassThru
+if (-not (Test-DryRun) -and ($eventLogReady -eq $false -or (Get-Service -Name EventLog -ErrorAction Stop).Status -ne 'Running')) {
+	throw 'EventLog is not running; audit settings were left unchanged. Required-service repair may have been declined or unavailable; review the preceding warnings and service permissions/start configuration, then retry.'
 }
 Write-Log -Level Info 'Audit Policy: capturing rollback snapshot.'
 $snapshot = Backup-CategoryState -Category AuditPolicy
