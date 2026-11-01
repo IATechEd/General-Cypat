@@ -203,6 +203,11 @@ function Backup-ConfigFile {
 	Copy-Item -LiteralPath $Path -Destination (Join-Path $backupDir $name) -Force
 }
 
+function Test-DhcpServerNameProtectionNeeded {
+    param($Setting)
+    return ($null -ne $Setting -and $Setting.NameProtection -eq $false)
+}
+
 function Invoke-ServiceFixes {
 	# One prompt per service listing every change; each change runs on its own
 	# so one failure doesn't block the rest.
@@ -580,6 +585,21 @@ if ((Test-ServiceInstalled 'DHCPServer') -and (Get-Command Get-DhcpServerAuditLo
 		}
 		$null = Add-Check 'DHCP' 'Authorized in AD' $setting.IsAuthorized 'True (domain only)' ($setting.IsDomainJoined -and -not $setting.IsAuthorized) 'Report' 'Authorize in the DHCP console (needs domain admin).'
 	}
+
+    $serverDns = try { Get-DhcpServerv4DnsSetting -ErrorAction Stop } catch { $null }
+    if ($serverDns -and (Test-DhcpServerNameProtectionNeeded $serverDns)) {
+        $null = Add-Check 'DHCP' 'server-level name protection' $serverDns.NameProtection 'True' $true
+        if (Test-DryRun) { Write-Host 'What if: Enable DHCP server-level name protection' }
+        $fixes += @{ Label='server-level name protection'; Action={
+            $before = Get-DhcpServerv4DnsSetting -ErrorAction Stop
+            if (-not (Test-DhcpServerNameProtectionNeeded $before)) { return }
+            $dir = Join-Path (Get-StateRoot) 'ServiceConfig'
+            New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
+            $before | Export-Clixml (Join-Path $dir ("dhcp-dns-$([guid]::NewGuid()).xml")) -ErrorAction Stop
+            Set-DhcpServerv4DnsSetting -NameProtection $true -ErrorAction Stop
+            if ((Get-DhcpServerv4DnsSetting -ErrorAction Stop).NameProtection -ne $true) { throw 'DHCP name protection verification failed' }
+        } }
+    }
 	foreach ($scope in @(try { Get-DhcpServerv4Scope -ErrorAction Stop } catch { $null })) {
 		if (-not $scope) { continue }
 		$dns = try { Get-DhcpServerv4DnsSetting -ScopeId $scope.ScopeId -ErrorAction Stop } catch { $null }

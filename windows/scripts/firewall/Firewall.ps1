@@ -177,16 +177,18 @@ if ($PSCmdlet.ShouldProcess('Windows Defender Firewall', 'Enable all profiles, b
 	}
 	Write-Log -Level Info 'Firewall profiles hardened (default deny inbound / allow outbound, logging enabled).'
 
-	# Turn off the stock Remote Desktop shadowing rule if something enabled it (the
-	# snapshot taken above covers rollback). Custom shadow rules require confirmation below.
-	$shadowRules = @(Get-NetFirewallRule -Direction Inbound -Action Allow -Enabled True -ErrorAction SilentlyContinue |
-			Where-Object { $_.Group -eq '@FirewallAPI.dll,-28752' -and ($_.Name -match '(?i)shadow' -or $_.DisplayName -match '(?i)shadow') })
-	if ($shadowRules.Count -gt 0) {
-		try {
-			$shadowRules | Disable-NetFirewallRule -ErrorAction Stop
-			Write-Log -Level Info "Disabled $($shadowRules.Count) stock Remote Desktop shadowing firewall rule(s); RDP itself is unaffected."
-		} catch { Write-Log -Level Warn "Could not disable the RDP shadowing firewall rule(s): $($_.Exception.Message)" }
-	}
+
+    # The category snapshot covers rollback; never enable this as an allow rule.
+    try {
+        $shadow = Get-NetFirewallRule -Name RemoteDesktop-Shadow-In-TCP -ErrorAction Stop
+        if ($shadow.Enabled -ne 'True' -or $shadow.Action -ne 'Block') {
+            Set-NetFirewallRule -Name RemoteDesktop-Shadow-In-TCP -Enabled True -Action Block -ErrorAction Stop
+            $shadow = Get-NetFirewallRule -Name RemoteDesktop-Shadow-In-TCP -ErrorAction Stop
+            if ($shadow.Enabled -ne 'True' -or $shadow.Action -ne 'Block') { throw 'Shadow block verification failed' }
+        }
+        Write-Log -Level Info 'Stock Remote Desktop shadowing firewall rule enabled with Action Block; verified.'
+    } catch { Write-Log -Level Warn "Could not block stock RDP shadowing: $($_.Exception.Message)" }
+
 }
 
 

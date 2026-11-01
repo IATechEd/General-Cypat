@@ -231,3 +231,34 @@ if (($autoLogon -eq '1' -or $hasPlaintext) -and
 
 Write-Log -Level Info "Administrative Templates: done ($($settings.Count) policy values)."
 Write-Log -Level Warn 'Tier 3 items (Device Guard/VBS, Credential Guard, LSA protection (RunAsPPL), Secure Boot/DMA policies) are intentionally not automated - see README.'
+
+function Test-MachinePathWritable {
+    param([string]$Entry)
+    $expanded = [Environment]::ExpandEnvironmentVariables($Entry.Trim().Trim('"'))
+    return $expanded -match '(?i)^[A-Z]:\\(temp|tmp)(\\|$)|\\Users\\|\\Windows\\Temp(\\|$)|\\AppData\\|\\Downloads(\\|$)|\\ProgramData\\(?!Microsoft(\\|$))'
+}
+function Get-SafeMachinePath {
+    param([string]$Value)
+    return (@($Value.Split(';') | Where-Object { -not (Test-MachinePathWritable $_) }) -join ';')
+}
+try {
+    $keyPath = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+    $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($keyPath)
+    try { $oldPath = $key.GetValue('Path','',[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) } finally { if ($key) { $key.Dispose() } }
+    $removed = @($oldPath.Split(';') | Where-Object { Test-MachinePathWritable $_ })
+    if ($removed.Count) {
+        $question = "Remove user-writable machine PATH entries: $($removed -join '; ')"
+        if (Test-DryRun) { Write-Host "What if: $question" }
+        elseif (-not (Test-Unattended) -and (Confirm-Action $question) -and $PSCmdlet.ShouldProcess('Machine PATH', $question) -and -not (Test-DryRun)) {
+            $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($keyPath, $true)
+            try {
+                $current = $key.GetValue('Path','',[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                if ($current -cne $oldPath) { throw 'PATH changed since inspection; rerun to review' }
+                @{ Path=$oldPath; Kind="$($key.GetValueKind('Path'))" } | ConvertTo-Json | Set-Content (Join-Path $snapshot ("machine-path-$([guid]::NewGuid()).json")) -ErrorAction Stop
+                $newPath = Get-SafeMachinePath $oldPath
+                $key.SetValue('Path', $newPath, [Microsoft.Win32.RegistryValueKind]::ExpandString)
+                if ($key.GetValue('Path','',[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) -cne $newPath -or $key.GetValueKind('Path') -ne 'ExpandString') { throw 'PATH verification failed' }
+            } finally { if ($key) { $key.Dispose() } }
+        }
+    }
+} catch { Write-Log -Level Warn "Machine PATH repair failed: $($_.Exception.Message)" }

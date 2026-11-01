@@ -46,3 +46,43 @@ if ($PSCmdlet.ShouldProcess('Security event log', 'Set max size to 192 MB')) {
 Set-RegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name 'SCENoApplyLegacyAuditPolicy' -Type DWord -Value 1
 
 Write-Log -Level Info 'Audit Policy: done.'
+
+function Test-UnsafeEvtxAce {
+    param([string]$Sid, [string]$AccessType, [long]$Rights)
+    # Individual mutation bits only: composite FullControl includes harmless read bits.
+    $writeMask = 2 -bor 4 -bor 16 -bor 256 -bor 65536 -bor 262144 -bor 524288
+    return ($AccessType -eq 'Allow' -and $Sid -in @('S-1-1-0','S-1-5-32-545','S-1-5-11','S-1-5-4') -and ($Rights -band $writeMask) -ne 0)
+}
+function Get-UnsafeEvtxRules {
+    param($Acl)
+    @($Acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object {
+        Test-UnsafeEvtxAce $_.IdentityReference.Value "$($_.AccessControlType)" ([long]$_.FileSystemRights)
+    })
+}
+$evtxFiles = @()
+try {
+$evtxFiles = @(Get-ChildItem -LiteralPath (Join-Path $env:SystemRoot 'System32\winevt\Logs') -Filter '*.evtx' -File -ErrorAction Stop | ForEach-Object {
+    try { if (@(Get-UnsafeEvtxRules $_.GetAccessControl()).Count) { $_.FullName } }
+    catch { Write-Log -Level Warn "Cannot inspect event log ACL $($_.Exception.Message)" }
+})
+} catch { Write-Log -Level Warn "Event log file ACL enumeration failed; review required: $($_.Exception.Message)" }
+if ($evtxFiles.Count) {
+    $question = "Remove broad-principal write ACEs from event logs: $($evtxFiles -join ', ')"
+    if (Test-DryRun) { Write-Host "What if: $question" }
+    elseif (-not (Test-Unattended) -and (Confirm-Action $question) -and $PSCmdlet.ShouldProcess('Event log file ACLs', $question) -and -not (Test-DryRun)) {
+        foreach ($file in $evtxFiles) {
+            try {
+                $info = [IO.FileInfo]::new($file)
+                $acl = $info.GetAccessControl()
+                $bad = @(Get-UnsafeEvtxRules $acl)
+                if (-not $bad.Count) { continue }
+                if (@($bad | Where-Object { $_.IsInherited }).Count) { throw 'Unsafe inherited ACE requires parent ACL review; file left unchanged' }
+                @{ File=$file; SDDL=$acl.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::All) } |
+                    ConvertTo-Json | Set-Content (Join-Path $snapshot ("evtx-acl-$([guid]::NewGuid()).json")) -ErrorAction Stop
+                foreach ($ace in $bad) { $acl.RemoveAccessRuleSpecific($ace) }
+                $info.SetAccessControl($acl)
+                if (@(Get-UnsafeEvtxRules $info.GetAccessControl()).Count) { throw 'Event log ACL verification failed' }
+            } catch { Write-Log -Level Warn "Event log ACL repair failed for ${file}: $($_.Exception.Message)" }
+        }
+    }
+}
