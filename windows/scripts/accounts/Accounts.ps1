@@ -55,6 +55,7 @@ if ($identitySafetyVerified -and $guest -and $guest.Name -notin $protected -and
 	Write-Log -Level Info 'Guest account disabled.'
 }
 
+$expiryRetry = @()
 foreach ($u in (Get-LocalUser | Where-Object { -not (& $isSystemAccount $_) })) {
 	if (-not $u.PasswordRequired -and $PSCmdlet.ShouldProcess($u.Name, 'Require a password')) {
 		net user $u.Name /passwordreq:yes | Out-Null
@@ -74,7 +75,11 @@ foreach ($u in (Get-LocalUser | Where-Object { -not (& $isSystemAccount $_) })) 
 				$adsiUser.UserFlags = [int]$adsiUser.UserFlags.Value -band (-bnot 0x10000)
 				$adsiUser.SetInfo()
 				Write-Log -Level Info "Account '$($u.Name)': password set to expire per policy (flag cleared directly: $($_.Exception.GetType().Name))."
-			} catch { Write-Log -Level Warn "Account '$($u.Name)': could not clear 'password never expires': $($_.Exception.Message)" }
+			} catch {
+				Write-Log -Level Warn "Account '$($u.Name)': could not clear 'password never expires': $($_.Exception.Message)"
+				# A weak existing password blocks the change; retry after the password reset below.
+				$expiryRetry += $u.Name
+			}
 		}
 	}
 	if (-not $u.UserMayChangePassword -and $PSCmdlet.ShouldProcess($u.Name, 'Allow user to change password')) {
@@ -248,6 +253,13 @@ if ($skipped) { Write-Log -Level Info "Left alone (krbtgt / scoring engine / ser
 if ($resettable -and (Confirm-Action "Set the new password for every user except you ($($self -join '/')): $($resettable -join ', ')")) {
 	foreach ($n in $resettable) {
 		if ($PSCmdlet.ShouldProcess($n, 'Set new password')) { Set-LocalUser -Name $n -Password (& $getPassword $n); Write-Log -Level Info "New password set for '$n'." }
+	}
+	# Accounts whose 'password never expires' flag was blocked by a weak old password.
+	foreach ($n in @($expiryRetry | Where-Object { $_ -in $resettable -and $_ -notin $protected })) {
+		if ($PSCmdlet.ShouldProcess($n, 'Clear "password never expires" after password reset')) {
+			try { Set-LocalUser -Name $n -PasswordNeverExpires $false -ErrorAction Stop; Write-Log -Level Info "Account '$n': password set to expire per policy (after reset)." }
+			catch { Write-Log -Level Warn "Account '$n': still could not clear 'password never expires': $($_.Exception.Message)" }
+		}
 	}
 }
 Write-Log -Level Info 'Accounts: done.'
