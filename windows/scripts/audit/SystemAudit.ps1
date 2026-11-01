@@ -402,7 +402,8 @@ foreach ($f in ($files | Where-Object { $_.FullName -match '(?i)\\Users\\[^\\]+\
 }
 # Binaries planted in the Windows folders after install and not validly
 # signed (e.g. a rogue SIP/AMSI DLL in System32).
-$installed = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction SilentlyContinue).InstallDate
+$installSeconds = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue).InstallDate
+$installed = if ($installSeconds) { ([datetime]'1970-01-01').AddSeconds($installSeconds).ToLocalTime() } else { $null }
 if ($installed) {
 	foreach ($dir in "$env:windir\System32", "$env:windir\SysWOW64", "$env:windir\System32\drivers", "$env:windir") {
 		Get-ChildItem -LiteralPath $dir -File -Force -ErrorAction SilentlyContinue |
@@ -417,6 +418,28 @@ if ($installed) {
 			}
 	}
 }
+# Independent bounded detection blocks; coverage rows have no physical file.
+Import-Module (Join-Path $toolRoot 'lib/FileHunt.psm1') -Force
+$huntTiming = @()
+$huntChecks = [ordered]@{
+    'web scripts' = { Get-WebShellReview }
+    'OS files' = { Get-OsMasqueradeFileReview }
+    'file artifacts' = { Get-FileArtifactReview -Files $files }
+    'orphan folders' = { Get-OrphanProgramFolderReview }
+}
+foreach ($huntName in $huntChecks.Keys) {
+    $huntWatch = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        foreach ($row in @(& $huntChecks[$huntName])) {
+            if ($row.File -is [IO.FileInfo]) { Add-Item $row.Severity $row.Category $row.File $row.Reason }
+            else {
+                $items.Add([pscustomobject]@{Severity=$row.Severity; Category=$row.Category; Path=$row.File.FullName; Reason=$row.Reason; Signed=''; SizeKB=''; Modified=''; SHA256=''})
+            }
+        }
+    } catch { Add-Finding 'Audit coverage' "$huntName`: $($_.Exception.Message)" }
+    $huntTiming += "$huntName=$([math]::Round($huntWatch.Elapsed.TotalSeconds, 2))s"
+}
+Write-Log -Level Info ("SystemAudit timing: " + ($huntTiming -join '; '))
 # What Defender itself has caught.
 foreach ($t in @(Get-MpThreatDetection -ErrorAction SilentlyContinue)) {
 	foreach ($res in @($t.Resources)) {
