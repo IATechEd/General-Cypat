@@ -51,6 +51,15 @@ if (@(Get-ReadmeAccountInstruction -Text "Do not remove 'Wireshark'. Critical so
 $curly = @(Get-ReadmeAccountInstruction -Text ('Please create a user for ' + [char]0x201C + 'Marta Vieira' + [char]0x201D + ' on this PC.'))
 if (($curly -join '|') -ne 'Marta Vieira') { throw 'Curly-quoted names must parse.' }
 
+# Updates reader: forbids PATCHING, not an OS version upgrade; apps are not the machine.
+foreach ($forbid in 'Please do not update the server.', 'Do not install Windows updates on this computer.', 'Please DO NOT UPDATE this image.',
+	'You must not apply any security updates.', 'Do not update or upgrade the machine.', 'Never patch the system.', "Don't download updates for this VM.") {
+	if (-not (Test-ReadmeForbidsUpdates $forbid)) { throw "Must forbid updates: $forbid" }
+}
+foreach ($allow in 'Do NOT attempt to upgrade the operating system on this machine.', 'Do not upgrade Windows 11 to a newer version.',
+	'Install updates but do not upgrade the OS.', "Don't update Firefox.", 'Updates are allowed; keep the system patched.', 'It is team policy to use only Windows 11.') {
+	if (Test-ReadmeForbidsUpdates $allow) { throw "Must NOT forbid updates: $allow" }
+}
 # Role names map to real service names.
 if ((Get-ReadmeServiceAlias -Entry 'RDP') -notcontains 'TermService') { throw 'RDP must map to TermService.' }
 if ((Get-ReadmeServiceAlias -Entry 'SMB') -notcontains 'LanmanServer') { throw 'SMB must map to LanmanServer.' }

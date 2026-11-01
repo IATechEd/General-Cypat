@@ -262,11 +262,18 @@ function Get-ScenarioReadmeText {
 # README instructions that change what's safe to automate.
 function Test-ReadmeForbidsUpdates {
 	param([string]$Text)
-	# About the machine itself ("do not update the server"), not an app
-	# ("don't update Firefox").
-	$verb = "(do not|don't|dont|never|should not|must not)\s+(update|upgrade|patch)"
-	$target = "(\s+(the|this|any))?\s*(server|machine|computer|system|windows|os\b|operating system|[.!]|$)"
-	return [bool]($Text -and ($Text -match "(?im)$verb$target" -or $Text -match '(?i)no (windows |os )?updates (should|may|are to) be installed'))
+	# About the machine itself ("do not update the server", "do not install Windows
+	# updates"), not an app ("don't update Firefox"). An OS *upgrade* ban ("do not
+	# upgrade the operating system", "do not upgrade Windows 11 to a newer version")
+	# stops a version change, not patching, so "upgrade" alone does not count.
+	if (-not $Text) { return $false }
+	$not = "(?:do\s+not|don't|dont|never|should\s+not|must\s+not|shouldn't|mustn't|please\s+do\s+not)"
+	$machine = "(?:\s+(?:the|this|any|that|our))?\s*(?:server|machine|computer|system|windows|os\b|operating system|image|vm\b|virtual machine|pc\b|laptop|workstation|host|box|[.!]|$)"
+	$verb = "(?:update|patch)(?:\s+or\s+(?:upgrade|patch|update))?"
+	if ($Text -match "(?im)\b$not\s+$verb$machine") { return $true }
+	# "do not install/apply/download (any) (Windows) updates/patches"
+	if ($Text -match "(?im)\b$not\s+(?:install|apply|download|run|perform)\s+(?:any\s+|all\s+|the\s+)?(?:windows\s+|security\s+|os\s+)?(?:updates?|patches|hotfixes?)\b") { return $true }
+	return [bool]($Text -match '(?i)no (windows |os )?updates (should|may|are to) be installed')
 }
 
 # What the README says about a program: the sentence that names it and
