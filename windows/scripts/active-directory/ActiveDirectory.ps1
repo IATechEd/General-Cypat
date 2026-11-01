@@ -439,8 +439,16 @@ foreach ($target in @(@{ Name = 'Domain root'; DN = $domainDN }, @{ Name = 'Admi
 #
 $ntds = Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\NTDS\Parameters' -ErrorAction SilentlyContinue
 $signing = $ntds.LDAPServerIntegrity
-$null = Add-Check 'LDAP signing' 'LDAPServerIntegrity' $(if ($null -eq $signing) { '(default: none)' } else { $signing }) '2 (require signing)' ($signing -ne 2) 'Report' `
+$null = Add-Check 'LDAP signing' 'LDAPServerIntegrity' $(if ($null -eq $signing) { '(default: none)' } else { $signing }) '2 (require signing)' ($signing -ne 2) 'Fix' `
 	'Default Domain Controllers Policy > Security Options > "Domain controller: LDAP server signing requirements" = Require signing (older clients may fail to bind)'
+if ($signing -ne 2) {
+	Write-Log -Level Warn 'Default Domain Controllers Policy can override this setting at the next policy refresh.'
+	Invoke-ADFix 'Require LDAP signing on this domain controller (LDAPServerIntegrity = 2; clients that use unsigned LDAP binds stop working)' -Action {
+		$path = 'HKLM:\SYSTEM\CurrentControlSet\Services\NTDS\Parameters'
+		Set-RegistryValue -Path $path -Name LDAPServerIntegrity -Type DWord -Value 2 -SnapshotDir $outDir | Out-Null
+		if ((Get-ItemProperty -Path $path -ErrorAction Stop).LDAPServerIntegrity -ne 2) { throw 'LDAP signing verification failed.' }
+	}
+}
 $binding = $ntds.LdapEnforceChannelBinding
 $null = Add-Check 'LDAP channel binding' 'LdapEnforceChannelBinding' $(if ($null -eq $binding) { '(default: never)' } else { $binding }) '1 or 2' (-not $binding) 'Report' `
 	'"Domain controller: LDAP server channel binding token requirements" = When supported'
