@@ -41,7 +41,8 @@ function Invoke-ADFix {
 	# One prompt per fix; values travel in -Arguments (a closure can't see
 	# this script's helper functions).
 	param([string]$Question, [scriptblock]$Action, $Arguments)
-	if ((Test-Unattended) -or (Test-DryRun)) { return }
+	if (Test-DryRun) { Write-Host "What if: $Question"; return }
+	if (Test-Unattended) { return }
 	if (-not (Confirm-Action $Question)) { return }
 	if (-not $PSCmdlet.ShouldProcess('Active Directory', $Question) -or (Test-DryRun)) { return }
 	try { & $Action $Arguments; Write-Log -Level Info "[AD] $Question - done." }
@@ -369,6 +370,127 @@ try {
 		}
 	}
 } catch { Write-Log -Level Warn "[AD] Could not read dSHeuristics: $($_.Exception.Message)" }
+
+
+function Get-NspiHeuristics {
+    param([string]$Value)
+    $chars = $Value.PadRight(8, '0').ToCharArray()
+    $chars[7] = '0'
+    return -join $chars
+}
+function Select-UnsafeGpoAces {
+    param($Aces, [string[]]$ProtectedSids, [switch]$Sysvol)
+    foreach ($ace in $Aces) {
+        if ($ace.Type -ne 'Allow' -or $ace.Sid -in $ProtectedSids) { continue }
+        $rights = @(("$($ace.Rights)" -split ',').Trim())
+        $unsafe = if ($Sysvol) {
+            @($rights | Where-Object { $_ -in @('Write','WriteData','CreateFiles','AppendData','CreateDirectories','WriteAttributes','WriteExtendedAttributes','Modify','FullControl','Delete','DeleteSubdirectoriesAndFiles','ChangePermissions','TakeOwnership') }).Count -gt 0
+        } else {
+            (@($rights | Where-Object { $_ -in @('GenericAll','GenericWrite','WriteDacl','WriteOwner','CreateChild','DeleteChild','Delete','DeleteTree') }).Count -gt 0) -or
+                ('WriteProperty' -in $rights -and (!$ace.ObjectType -or "$($ace.ObjectType)" -eq [guid]::Empty.ToString()))
+        }
+        if ($unsafe) { $ace }
+    }
+}
+function Get-UnsafeGpoRules {
+    param($Security, [string[]]$ProtectedSids, [switch]$Sysvol)
+    $aces = @(foreach ($rule in $Security.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        [pscustomobject]@{ Sid=$rule.IdentityReference.Value; Type="$($rule.AccessControlType)";
+            Rights=$(if ($Sysvol) { "$($rule.FileSystemRights)" } else { "$($rule.ActiveDirectoryRights)" });
+            ObjectType=$(if (!$Sysvol) { $rule.ObjectType }); Rule=$rule }
+    })
+    Select-UnsafeGpoAces -Aces $aces -ProtectedSids $ProtectedSids -Sysvol:$Sysvol
+}
+try {
+    $dsDN = "CN=Directory Service,CN=Windows NT,CN=Services,$configDN"
+    $heur = "$(([ADSI]"LDAP://$dsDN").Properties['dSHeuristics'].Value)"
+    if (Add-Check 'Anonymous NSPI' 'dSHeuristics' $heur '8th character 0' ($heur.Length -ge 8 -and $heur[7] -ne '0') 'Fix') {
+        Invoke-ADFix 'Block anonymous NSPI (set only dSHeuristics character 8 to 0)' -Arguments $dsDN -Action {
+            param($dn)
+            $e = [ADSI]"LDAP://$dn"
+            $old = "$($e.Properties['dSHeuristics'].Value)"
+            $new = Get-NspiHeuristics $old
+            if ($new -eq $old) { return }
+            New-Item -ItemType Directory -Path $outDir -Force -ErrorAction Stop | Out-Null
+            @{ DN=$dn; dSHeuristics=$old } | ConvertTo-Json | Set-Content (Join-Path $outDir ("nspi-$([guid]::NewGuid()).json")) -ErrorAction Stop
+            $e.Properties['dSHeuristics'].Value = $new
+            $e.CommitChanges()
+            $e.RefreshCache()
+            if ("$($e.Properties['dSHeuristics'].Value)" -cne $new) { throw 'NSPI verification failed' }
+        }
+    }
+} catch { Write-Log -Level Warn "[AD] NSPI check failed: $($_.Exception.Message)" }
+try {
+    $gpoDomainDN = "$(([ADSI]'LDAP://RootDSE').defaultNamingContext)"
+    $gpoDomain = [ADSI]"LDAP://$gpoDomainDN"
+    $gpoDomainSid = (New-Object Security.Principal.SecurityIdentifier($gpoDomain.Properties['objectSid'][0], 0)).Value
+    $gpoProtected = @('S-1-5-18','S-1-5-32-544','S-1-3-0','S-1-5-9') + @(512,519,520,516 | ForEach-Object { "$gpoDomainSid-$_" })
+    $policies = [ADSI]"LDAP://CN=Policies,CN=System,$gpoDomainDN"
+    $gpoHits = @(foreach ($entry in $policies.Children) {
+        if ($entry.SchemaClassName -ne 'groupPolicyContainer') { continue }
+        $name = "$($entry.Properties['displayName'].Value)"
+        try {
+            $guid = "$($entry.Properties['cn'].Value)"
+            if ($guid -notmatch '^\{[0-9a-fA-F-]{36}\}$') { throw 'Invalid GPO GUID' }
+            $folder = Join-Path $env:SystemRoot "SYSVOL\domain\Policies\$guid"
+            $adRules = @(Get-UnsafeGpoRules $entry.ObjectSecurity $gpoProtected)
+            $fsRules = @()
+            if ([IO.Directory]::Exists($folder)) {
+                $fsRules = @(Get-UnsafeGpoRules ([IO.DirectoryInfo]::new($folder).GetAccessControl()) $gpoProtected -Sysvol)
+            } else { Write-Log -Level Warn "GPO SYSVOL folder absent; skipping: $folder" }
+            foreach ($rule in @($adRules) + @($fsRules)) {
+                $null = Add-Check 'GPO edit permissions' $name "$($rule.Sid): $($rule.Rights)" 'Remove unauthorized write access' $true 'Fix'
+            }
+            if ($adRules.Count -or $fsRules.Count) {
+                [pscustomobject]@{ Name=$name; Path=$entry.Path; Folder=$folder; Protected=$gpoProtected }
+            }
+        } catch { Write-Log -Level Warn "GPO inspection failed for ${name}: $($_.Exception.Message)" }
+    })
+    if ($gpoHits.Count) {
+        Invoke-ADFix "Restrict GPO edit permissions: $(($gpoHits.Name | Select-Object -Unique) -join ', ')" -Arguments $gpoHits -Action {
+            param($hits)
+            $failures = @()
+            foreach ($hit in $hits) {
+                try {
+                    $entry = [ADSI]$hit.Path
+                    $security = $entry.ObjectSecurity
+                    $adRules = @(Get-UnsafeGpoRules $security $hit.Protected)
+                    $folderSecurity = $null
+                    $fsRules = @()
+                    if ([IO.Directory]::Exists($hit.Folder)) {
+                        $directory = [IO.DirectoryInfo]::new($hit.Folder)
+                        $folderSecurity = $directory.GetAccessControl()
+                        $fsRules = @(Get-UnsafeGpoRules $folderSecurity $hit.Protected -Sysvol)
+                    } else { Write-Log -Level Warn "GPO SYSVOL folder absent; skipping: $($hit.Folder)" }
+                    if (!$adRules.Count -and !$fsRules.Count) { continue }
+                    $dir = Join-Path (Get-StateRoot) 'ActiveDirectory'
+                    New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
+                    @{ Name=$hit.Name; Path=$hit.Path; Folder=$hit.Folder;
+                        ADSddl=$security.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::All);
+                        FolderSddl=$(if ($folderSecurity) { $folderSecurity.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::All) }) } |
+                        ConvertTo-Json | Set-Content (Join-Path $dir ("gpo-$([guid]::NewGuid()).json")) -ErrorAction Stop
+                    foreach ($ace in $adRules) { $security.RemoveAccessRuleSpecific($ace.Rule) }
+                    if ($adRules.Count) { $entry.ObjectSecurity = $security; $entry.CommitChanges() }
+                    foreach ($ace in $fsRules) {
+                        $folderSecurity.RemoveAccessRuleSpecific($ace.Rule)
+                        $replacement = [Security.AccessControl.FileSystemAccessRule]::new($ace.Rule.IdentityReference,
+                            [Security.AccessControl.FileSystemRights]'ReadAndExecute, Synchronize',
+                            $ace.Rule.InheritanceFlags, $ace.Rule.PropagationFlags, [Security.AccessControl.AccessControlType]::Allow)
+                        $folderSecurity.AddAccessRule($replacement)
+                    }
+                    if ($fsRules.Count) { $directory.SetAccessControl($folderSecurity) }
+                    $entry.RefreshCache()
+                    if (@(Get-UnsafeGpoRules $entry.ObjectSecurity $hit.Protected).Count) { throw 'AD GPO ACL verification failed (possibly inherited write access)' }
+                    if ($folderSecurity -and @(Get-UnsafeGpoRules ($directory.GetAccessControl()) $hit.Protected -Sysvol).Count) { throw 'SYSVOL GPO ACL verification failed (possibly inherited write access)' }
+                } catch {
+                    $failures += $hit.Name
+                    Write-Log -Level Warn "GPO repair failed for $($hit.Name): $($_.Exception.Message)"
+                }
+            }
+            if ($failures.Count) { throw "GPO repair/verification failed: $($failures -join ', ')" }
+        }
+    }
+} catch { Write-Log -Level Warn "GPO ACL enumeration failed: $($_.Exception.Message)" }
 
 # Pre-Windows 2000 Compatible Access: Anonymous Logon / Everyone in it let
 # anonymous users read the whole directory.
