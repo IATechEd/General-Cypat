@@ -64,19 +64,75 @@ function Invoke-RdpGroupReview {
 	}
 }
 
-function Invoke-FirefoxReview {
-	# Installation or policy evidence prompts manual review. Do not infer an
-	# effective browser setting from files belonging to another user/profile.
-	$found = $false; $unknown = $false
-	foreach ($path in @("$env:ProgramFiles\Mozilla Firefox\firefox.exe", "${env:ProgramFiles(x86)}\Mozilla Firefox\firefox.exe", "$env:LOCALAPPDATA\Mozilla Firefox\firefox.exe", 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox', 'HKCU:\SOFTWARE\Policies\Mozilla\Firefox')) {
-		try { if (Test-Path -LiteralPath $path -ErrorAction Stop) { $found = $true } } catch { $unknown = $true }
+function Get-FirefoxPolicyChange {
+	param([AllowNull()]$Existing, [bool]$AllowUpdates = $true)
+	if ($null -ne $Existing -and [string]::IsNullOrWhiteSpace($Existing)) { throw 'Empty policy file; review manually.' }
+	$doc = if ($null -eq $Existing) { [pscustomobject]@{} } else { ConvertFrom-Json -InputObject $Existing -ErrorAction Stop }
+	if ($doc -isnot [pscustomobject]) { throw 'Policy root must be an object.' }
+	foreach ($name in 'policies') {
+		if (-not $doc.PSObject.Properties[$name]) { $doc | Add-Member NoteProperty $name ([pscustomobject]@{}) }
+		if ($doc.$name -isnot [pscustomobject]) { throw 'Policies must be an object.' }
 	}
-	if (-not $found -and -not $unknown) { return }
-	$note = 'Review each required user profile and browser version. Use about:policies to check active policies and errors; policy, profile settings and exceptions can differ. HKCU and the local app path cover only the executing user. No browser settings were changed.'
-	if ($unknown) { $note += ' Some installation or policy locations were unreadable; coverage is incomplete.' }
-	Add-ServiceReview 'Firefox' 'HTTPS-only mode' 'not determined' 'review HTTPS-only mode and exceptions' "$note Check Settings > Privacy & Security > HTTPS-Only Mode and its exceptions."
-	Add-ServiceReview 'Firefox' 'Pop-up blocking' 'not determined' 'review pop-up blocking and exceptions' "$note Check Settings > Privacy & Security > Permissions, including allowed sites."
-	Add-ServiceReview 'Firefox' 'Application updates' 'not determined' 'review update settings against scenario requirements' "$note Check Settings > General > Firefox Updates and any active enterprise update policies; honor NoUpdates."
+	$p = $doc.policies
+	if (-not $p.PSObject.Properties['PopupBlocking']) { $p | Add-Member NoteProperty PopupBlocking ([pscustomobject]@{}) }
+	if ($p.PopupBlocking -isnot [pscustomobject]) { throw 'PopupBlocking must be an object.' }
+	$changes = @()
+	if ($p.HttpsOnlyMode -cne 'enabled' -and $p.HttpsOnlyMode -cne 'force_enabled') { $p | Add-Member NoteProperty HttpsOnlyMode 'enabled' -Force; $changes += 'HTTPS-only mode on' }
+	if ($p.PopupBlocking.Default -isnot [bool] -or $p.PopupBlocking.Default -ne $true) { $p.PopupBlocking | Add-Member NoteProperty Default $true -Force; $changes += 'pop-up blocking on' }
+	if ($AllowUpdates -and ($p.AppAutoUpdate -isnot [bool] -or $p.AppAutoUpdate -ne $true)) { $p | Add-Member NoteProperty AppAutoUpdate $true -Force; $changes += 'automatic updates on' }
+	[pscustomobject]@{ Document = $doc; Changes = @($changes) }
+}
+
+function Set-FirefoxPolicy {
+	[CmdletBinding(SupportsShouldProcess)]
+	param([string]$Path, [bool]$AllowUpdates)
+	if (-not $PSCmdlet.ShouldProcess($Path, 'Merge Firefox policies') -or (Test-DryRun)) { return }
+	$existing = $null
+	$present = Test-Path -LiteralPath $Path -ErrorAction Stop
+	if ($present) { $existing = [IO.File]::ReadAllText($Path); if ([string]::IsNullOrWhiteSpace($existing)) { throw 'Empty policy file; review manually.' } }
+	$plan = Get-FirefoxPolicyChange -Existing $existing -AllowUpdates $AllowUpdates
+	if (-not $plan.Changes.Count) { return }
+	# Serialize before backup or mutation; refuse excessive nesting rather than lose data.
+	$json = $plan.Document | ConvertTo-Json -Depth 20 -WarningAction Stop
+	New-Item -ItemType Directory -Path $backupDir -Force -ErrorAction Stop | Out-Null
+	$backup = Join-Path $backupDir (($Path -replace '[:\\/ ]+', '_').Trim('_'))
+	if ($present) { Copy-Item -LiteralPath $Path -Destination $backup -ErrorAction Stop }
+	else { [IO.File]::WriteAllText(($backup + '.absent'), 'absent', [Text.UTF8Encoding]::new($false)) }
+	New-Item -ItemType Directory -Path (Split-Path -Parent $Path) -Force -ErrorAction Stop | Out-Null
+	[IO.File]::WriteAllText($Path, $json, [Text.UTF8Encoding]::new($false))
+}
+
+function Invoke-FirefoxReview {
+	param([string[]]$InstallDirs = @("$env:ProgramFiles\Mozilla Firefox", "${env:ProgramFiles(x86)}\Mozilla Firefox"))
+	$fixes = @(); $unknown = $false
+	$note = 'Stored policy file values only. Review each required profile and about:policies for effective policies, errors and exceptions. Running Firefox is not stopped or restarted.'
+	foreach ($dir in @($InstallDirs | Select-Object -Unique)) {
+		try {
+			if (-not (Test-Path -LiteralPath "$dir/firefox.exe" -ErrorAction Stop)) { continue }
+			$path = "$dir/distribution/policies.json"
+			$text = $null; $current = [pscustomobject]@{}
+			if (Test-Path -LiteralPath $path -ErrorAction Stop) {
+				$text = [IO.File]::ReadAllText($path)
+				if ([string]::IsNullOrWhiteSpace($text)) { throw 'Empty policy file.' }
+				$current = (ConvertFrom-Json -InputObject $text -ErrorAction Stop).policies
+			}
+			$allowUpdates = -not ($Scenario.NoUpdates -or (Test-ReadmeForbidsUpdates (Get-ScenarioReadmeText -NoOpen)))
+			if (-not $allowUpdates) { Write-Log -Level Info '[Firefox] Automatic update changes skipped: scenario forbids updates.' }
+			$plan = Get-FirefoxPolicyChange -Existing $text -AllowUpdates $allowUpdates
+			foreach ($setting in @(
+				@{ Name='HTTPS-only mode'; Value=$current.HttpsOnlyMode; On=($current.HttpsOnlyMode -cin @('enabled','force_enabled')) },
+				@{ Name='Pop-up blocking'; Value=$current.PopupBlocking.Default; On=($current.PopupBlocking.Default -is [bool] -and $current.PopupBlocking.Default) },
+				@{ Name='Application updates'; Value=$current.AppAutoUpdate; On=($current.AppAutoUpdate -is [bool] -and $current.AppAutoUpdate) }
+			)) {
+				$status = if ($null -eq $setting.Value) { 'not set' } elseif ($setting.On) { 'enabled' } else { 'disabled' }
+				if ($setting.Name -eq 'Application updates' -and -not $allowUpdates) { Add-ServiceReview 'Firefox' "$($setting.Name) ($dir)" $status 'scenario forbids update changes' $note }
+				else { $null = Add-Check 'Firefox' "$($setting.Name) ($dir)" $status 'enabled' (-not $setting.On) 'Fix' $note }
+			}
+			if ($plan.Changes.Count) { $fixes += @{ Label=($plan.Changes -join '; '); Args=@{ Path=$path; AllowUpdates=$allowUpdates }; Action={ param($a) Set-FirefoxPolicy @a } } }
+		} catch { $unknown = $true; Write-Log -Level Warn '[Firefox] Policy or installation unreadable/invalid; no fix queued for this location.' }
+	}
+	if ($unknown) { foreach ($setting in 'HTTPS-only mode','Pop-up blocking','Application updates') { Add-ServiceReview 'Firefox' $setting 'not determined' 'manual review' "$note Coverage is incomplete: installation or policy unreadable/invalid." } }
+	if ($fixes.Count) { Invoke-ServiceFixes 'Firefox' $fixes }
 }
 
 function Get-ChromeHttpsPolicySnapshot {
