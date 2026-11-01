@@ -442,11 +442,14 @@ $signing = $ntds.LDAPServerIntegrity
 $null = Add-Check 'LDAP signing' 'LDAPServerIntegrity' $(if ($null -eq $signing) { '(default: none)' } else { $signing }) '2 (require signing)' ($signing -ne 2) 'Fix' `
 	'Default Domain Controllers Policy > Security Options > "Domain controller: LDAP server signing requirements" = Require signing (older clients may fail to bind)'
 if ($signing -ne 2) {
-	Write-Log -Level Warn 'Default Domain Controllers Policy can override this setting at the next policy refresh.'
+	Write-Log -Level Warn 'LDAP signing will also be written to the Default Domain Controllers Policy so a refresh keeps it.'
 	Invoke-ADFix 'Require LDAP signing on this domain controller (LDAPServerIntegrity = 2; clients that use unsigned LDAP binds stop working)' -Action {
 		$path = 'HKLM:\SYSTEM\CurrentControlSet\Services\NTDS\Parameters'
 		Set-RegistryValue -Path $path -Name LDAPServerIntegrity -Type DWord -Value 2 -SnapshotDir $outDir | Out-Null
 		if ((Get-ItemProperty -Path $path -ErrorAction Stop).LDAPServerIntegrity -ne 2) { throw 'LDAP signing verification failed.' }
+		try {
+			Set-GptTmplRegistryValue -GpoGuid '{6AC1786C-016F-11D2-945F-00C04FB984F9}' -Path 'MACHINE\System\CurrentControlSet\Services\NTDS\Parameters\LDAPServerIntegrity' -Type DWord -Value 2 -SnapshotDir $outDir -ErrorAction Stop
+		} catch { Write-Log -Level Warn "LDAP signing is set locally, but the Default Domain Controllers Policy update failed; policy refresh may overwrite it: $_" }
 	}
 }
 $binding = $ntds.LdapEnforceChannelBinding
