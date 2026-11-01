@@ -143,6 +143,8 @@ function Restore-CategoryState {
 			auditpol /restore /file:$tmp | Out-Null
 			if ($LASTEXITCODE -ne 0) { throw "AuditPolicy restore failed (auditpol exit $LASTEXITCODE)." }
 			Remove-Item -Path $tmp -Force -ErrorAction SilentlyContinue
+			# Put back the local GPO audit file too, if the run replaced it.
+			try { $null = Restore-AuditPolicyFile -SnapshotDir $SnapshotDir } catch { Write-Log -Level Warn "Could not restore the local GPO audit file: $($_.Exception.Message)" }
 		}
 		'Firewall' {
 			netsh advfirewall import (Join-Path $SnapshotDir 'firewall.wfw') | Out-Null

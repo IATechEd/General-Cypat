@@ -31,6 +31,10 @@ if ($PSCmdlet.ShouldProcess('All audit categories', 'Enable success and failure 
 	auditpol /set /category:* /success:enable /failure:enable | Out-Null
 	if ($LASTEXITCODE -ne 0) { Write-Log -Level Warn "auditpol /set exited $LASTEXITCODE." }
 	else { Write-Log -Level Info 'All audit categories set to Success and Failure.' }
+	# Keep them across policy refreshes: a local GPO audit.csv would otherwise reset them.
+	try {
+		if (Sync-AuditPolicyFile -SnapshotDir $snapshot) { Write-Log -Level Info 'Local Group Policy audit file updated, so a policy refresh keeps these audit settings.' }
+	} catch { Write-Log -Level Warn "Could not keep audit settings across policy refreshes (local GPO audit file): $($_.Exception.Message)" }
 }
 
 # More auditing fills the Security log faster; give it room (default 20 MB).

@@ -94,6 +94,48 @@ function Update-GptVersion {
 	}
 }
 
+function Sync-AuditPolicyFile {
+	# A local GPO can carry an advanced-audit file (Machine\Microsoft\Windows NT\Audit\
+	# audit.csv). Every policy refresh re-applies it over the live audit policy, so an
+	# empty or weak file undoes auditpol: auditing reads "No Auditing" again after one
+	# gpupdate. Write the live (already hardened) settings into that file, but only when
+	# it exists - without it nothing overrides the live state. The original is saved once.
+	param([Parameter(Mandatory)][string]$SnapshotDir)
+	if (-not $script:PolRoot) { return $false }
+	$file = Join-Path $script:PolRoot 'Machine\Microsoft\Windows NT\Audit\audit.csv'
+	if (-not (Test-Path -LiteralPath $file)) { return $false }
+	$tmp = Join-Path ([IO.Path]::GetTempPath()) ("audit-gpo-{0}.csv" -f [guid]::NewGuid())
+	try {
+		auditpol /backup /file:$tmp | Out-Null
+		if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tmp)) { throw "auditpol backup failed (exit $LASTEXITCODE)." }
+		$rows = @(Import-Csv -LiteralPath $tmp)
+		if ($rows.Count -eq 0) { throw 'auditpol returned no audit settings.' }
+		$backup = Join-Path $SnapshotDir 'gpo-audit.csv'
+		if (-not (Test-Path -LiteralPath $backup)) { Copy-Item -LiteralPath $file -Destination $backup -Force -ErrorAction Stop }
+		$lines = @('Machine Name,Policy Target,Subcategory,Subcategory GUID,Inclusion Setting,Exclusion Setting,Setting Value')
+		foreach ($row in $rows) {
+			$fields = foreach ($value in @($row.'Policy Target', $row.Subcategory, $row.'Subcategory GUID', $row.'Inclusion Setting', $row.'Exclusion Setting', $row.'Setting Value')) {
+				if ("$value" -match '[,"]') { '"' + ("$value" -replace '"', '""') + '"' } else { "$value" }
+			}
+			$lines += ',' + ($fields -join ',')
+		}
+		[IO.File]::WriteAllLines($file, $lines, (New-Object Text.UTF8Encoding($false)))
+		Update-GptVersion -Scope Machine
+		return $true
+	} finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+}
+
+function Restore-AuditPolicyFile {
+	param([Parameter(Mandatory)][string]$SnapshotDir)
+	if (-not $script:PolRoot) { return $false }
+	$backup = Join-Path $SnapshotDir 'gpo-audit.csv'
+	$file = Join-Path $script:PolRoot 'Machine\Microsoft\Windows NT\Audit\audit.csv'
+	if (-not (Test-Path -LiteralPath $backup) -or -not (Test-Path -LiteralPath $file)) { return $false }
+	Copy-Item -LiteralPath $backup -Destination $file -Force -ErrorAction Stop
+	Update-GptVersion -Scope Machine
+	return $true
+}
+
 function Backup-PolFile {
 	param([string]$File)
 	if ($script:BackedUp[$File] -or -not (Test-Path $File)) { return }
@@ -168,4 +210,4 @@ function Sync-PolicyFileValue {
 	Write-Log -Level Info "Local Group Policy file also enforced $($target.Key)\$Name - updated ($Mode) so a policy refresh won't undo the fix."
 }
 
-Export-ModuleMember -Function Read-PolFile, Write-PolFile, Sync-PolicyFileValue, Restore-PolicyFileValues
+Export-ModuleMember -Function Sync-AuditPolicyFile, Restore-AuditPolicyFile, Read-PolFile, Write-PolFile, Sync-PolicyFileValue, Restore-PolicyFileValues
