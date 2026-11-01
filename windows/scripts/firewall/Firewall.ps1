@@ -51,7 +51,10 @@ foreach ($name in ($critical | Where-Object { $_ -and $_ -ne 'CSSClient' } | Sel
 		$g = $builtInGroups[$name]
 		$filter = @{ Direction = 'Inbound'; ErrorAction = 'Stop' }
 		foreach ($k in 'Group', 'DisplayGroup', 'Name') { if ($g.ContainsKey($k)) { $filter[$k] = $g[$k] } }
-		$rules = @(Get-NetFirewallRule @filter | Where-Object { $_.Action -eq 'Allow' })
+		# The Remote Desktop group also contains the RDP *shadowing* rule, which lets one
+		# session view or control another. It is not needed to reach RDP, so it is never
+		# part of the required-access set (and is disabled below if it is on).
+		$rules = @(Get-NetFirewallRule @filter | Where-Object { $_.Action -eq 'Allow' -and $_.Name -notmatch '(?i)shadow' -and $_.DisplayName -notmatch '(?i)shadow' })
 		if ($rules.Count -eq 0) { throw "Critical service ${name}: no '$($g.Label)' inbound allow rules; firewall profiles left unchanged." }
 		$disabled = @($rules | Where-Object { $_.Enabled -eq 'False' })
 		if ($disabled.Count -gt 0) {
@@ -139,6 +142,17 @@ if ($PSCmdlet.ShouldProcess('Windows Defender Firewall', 'Enable all profiles, b
 		Set-NetFirewallProfile -Profile $profileName -LogFileName $logPath -ErrorAction Stop
 	}
 	Write-Log -Level Info 'Firewall profiles hardened (default deny inbound / allow outbound, logging enabled).'
+
+	# Turn off the stock Remote Desktop shadowing rule if something enabled it (the
+	# snapshot taken above covers rollback). Custom shadow rules stay report-only.
+	$shadowRules = @(Get-NetFirewallRule -Direction Inbound -Action Allow -Enabled True -ErrorAction SilentlyContinue |
+			Where-Object { $_.Group -eq '@FirewallAPI.dll,-28752' -and ($_.Name -match '(?i)shadow' -or $_.DisplayName -match '(?i)shadow') })
+	if ($shadowRules.Count -gt 0) {
+		try {
+			$shadowRules | Disable-NetFirewallRule -ErrorAction Stop
+			Write-Log -Level Info "Disabled $($shadowRules.Count) stock Remote Desktop shadowing firewall rule(s); RDP itself is unaffected."
+		} catch { Write-Log -Level Warn "Could not disable the RDP shadowing firewall rule(s): $($_.Exception.Message)" }
+	}
 }
 
 
