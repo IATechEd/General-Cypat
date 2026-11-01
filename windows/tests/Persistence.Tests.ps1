@@ -112,3 +112,40 @@ foreach ($preview in @($false,$true)) {
 }
 $WhatIfPreference = $false
 Write-Host 'Additional persistence checks passed with and without WhatIf.'
+foreach ($preview in @($false,$true)) {
+ $WhatIfPreference=$preview
+ Assert-Count 0 @(Get-HiddenTaskReview -Tasks @([pscustomobject]@{ Path='\stock'; HasSD=$true; ApiMissing=$false })) 'Visible task'
+ Assert-Count 2 @(Get-HiddenTaskReview -Tasks @([pscustomobject]@{ Path='\hidden'; HasSD=$false },[pscustomobject]@{ Path='\absent'; HasSD=$true; ApiMissing=$true })) 'Hidden tasks'
+ $stock=[pscustomobject]@{ Path='stock.sys'; Exists=$true; Status='Valid'; Signer='CN=Microsoft Windows'; StandardRoot=$true; SelfIssued=$false }
+ Assert-Count 0 @(Get-DriverReview -Drivers @($stock)) 'Stock driver'
+ foreach ($driver in @(
+  [pscustomobject]@{ Path='unsigned.sys'; Exists=$true; Status='NotSigned' },
+  [pscustomobject]@{ Path='private.sys'; Exists=$true; Status='Valid'; Signer='CN=Private'; SelfIssued=$true; StandardRoot=$false }
+ )) {
+  $rows=@(Get-DriverReview -Drivers @($driver)); Assert-Count 1 $rows 'High driver'
+  if ($rows[0].Finding -notmatch '^HIGH') { throw 'Driver severity missing' }
+ }
+ $rows=@(Get-DriverReview -Drivers @([pscustomobject]@{ Path='vendor.sys'; Exists=$true; Status='Valid'; Signer='O=VMware'; StandardRoot=$true }))
+ if ($rows.Count -ne 1 -or $rows[0].Finding -notmatch '^LOW') { throw 'Vendor driver severity' }
+ Assert-Count 2 @(Get-DriverReview -Drivers @([pscustomobject]@{ Path='orphan.sys'; Orphan=$true },[pscustomobject]@{ Path='missing.sys'; Exists=$false })) 'Driver missing/orphan'
+ $cert=[pscustomobject]@{ Store='TrustedPublisher'; Subject='CN=localhost'; Issuer='CN=localhost'; NotBefore=[datetime]'2025-01-01'; NotAfter=[datetime]'2030-01-01' }
+ $rows=@(Get-RootCertificateReview -Certificates @($cert,$old) -InstallDate '2020-01-01')
+ Assert-Count 1 $rows 'Publisher certificate'
+ if ($rows[0].Finding -notmatch 'TrustedPublisher') { throw 'Certificate store missing' }
+ $goodFile=[pscustomobject]@{ Path='MicrosoftEdgeUpdate.exe'; Status='Valid'; Signer='O=Microsoft Corporation' }
+ $badFile=[pscustomobject]@{ Path='MicrosoftEdgeUpdate.exe'; Status='NotSigned' }
+ Assert-Count 0 @(Get-MasqueradeReview -Files @($goodFile)) 'Microsoft binary'
+ Assert-Count 1 @(Get-MasqueradeReview -Files @($badFile)) 'Masquerade'
+ Assert-Count 1 @(Get-MasqueradeReview -Files @($goodFile,$badFile) -Limit 1) 'Signature cap coverage'
+ $json='{"addons":[{"id":"custom@example","defaultLocale":{"name":"Custom"},"location":"app-profile","active":true,"userDisabled":false},{"id":"builtin@example","location":"app-builtin"},{"id":"system@example","location":"app-system-defaults"},{"id":"default-theme@mozilla.org"}]}' | ConvertFrom-Json
+ $extensions=@(foreach ($a in $json.addons) { [pscustomobject]@{ Browser='Firefox'; User='Example'; Id=$a.id; Name=$a.defaultLocale.name; Location=$a.location; Active=$a.active; UserDisabled=$a.userDisabled } })
+ Assert-Count 1 @(Get-BrowserExtensionReview -Extensions $extensions) 'Firefox JSON inventory'
+ $rows=@(Get-BrowserExtensionReview -Extensions @([pscustomobject]@{ Id='custom'; Permissions=@('tabs') }))
+ if ($rows[0].Finding -notmatch '^MEDIUM') { throw 'Broad permission severity' }
+ $rows=@(Get-BrowserExtensionReview -Extensions @([pscustomobject]@{ Id='uBlock0@raymondhill.net'; Permissions=@('<all_urls>') }))
+ if ($rows[0].Finding -notmatch '^LOW') { throw 'Allowlisted extension severity' }
+ Assert-Count 1 @(Get-ServiceCommandReview -Services @([pscustomobject]@{ Type=16; PSChildName='MicrosoftExample'; ImagePath='C:\Tools\service.exe'; Status='NotSigned' })) 'Service imitation'
+ Assert-Count 0 @(Get-ServiceCommandReview -Services @([pscustomobject]@{ Type=16; PSChildName='AdobeExample'; ImagePath='C:\Tools\service.exe'; Status='Valid'; Signer='O=Adobe Inc.' })) 'Vendor service'
+}
+$WhatIfPreference=$false
+Write-Host 'New review checks passed with and without WhatIf.'

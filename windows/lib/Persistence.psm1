@@ -80,6 +80,7 @@ function Get-ServiceCommandReview {
  if (-not $PSBoundParameters.ContainsKey('Services')) {
   $Services = @(Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction Stop | ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction Stop })
  }
+ $signatureChecks = 0
  foreach ($s in $Services) {
   if (-not ([int]$s.Type -band 0x30)) { continue }
   $line = Expand-PersistencePath "$($s.ImagePath)" $SystemRoot
@@ -87,6 +88,20 @@ function Get-ServiceCommandReview {
   if ($line -match '^"([^"]+)"\s*(.*)$') { $binary = $Matches[1]; $arguments = $Matches[2] }
   elseif ($line -match '^(\S+?\.exe)(?:\s+(.*))?$') { $binary = $Matches[1]; $arguments = $Matches[2] }
   elseif ($line) { New-PersistenceRow "Review service '$($s.PSChildName)' ImagePath privately: executable resolution is ambiguous (unquoted spaces or unsupported syntax)." 'Audit coverage'; continue }
+  $brand = ''; if ("$($s.DisplayName) $($s.PSChildName)" -match '(?i)^(Apache|Microsoft|Windows|Google|Adobe)') { $brand = $Matches[1] }
+  if (-not $brand -and "$($s.PSChildName)" -match '(?i)^(Apache|Microsoft|Windows|Google|Adobe)') { $brand=$Matches[1] }
+  if ($brand -and $binary -notmatch '(?i)^C:\\Windows\\|^C:\\Program Files\\(?:Windows[^\\]*|Common Files|Microsoft[^\\]*)\\') {
+   $status=$s.Status; $signer=$s.Signer
+   if (-not $PSBoundParameters.ContainsKey('Services')) {
+    if ($signatureChecks -ge 400) { New-PersistenceRow 'Review service signature coverage: truncated at 400 checks.' 'Audit coverage'; break }
+    $signatureChecks++; $sig=Get-AuthenticodeSignature -LiteralPath $binary -ErrorAction SilentlyContinue
+    $status="$($sig.Status)"; $signer=$sig.SignerCertificate.Subject
+   }
+   $vendor=$brand; if ($brand -eq 'Windows') { $vendor='Microsoft' }
+   if ($status -ne 'Valid' -or ($signer -notmatch ('(?i)(^|,\s*)(O|CN)=' + $vendor + '(?:[ ,]|$)') -and -not (Test-PersistenceMicrosoftSigner $signer))) {
+    New-PersistenceRow "MEDIUM review service '$($s.PSChildName)': service name imitates a known product; verify binary '$binary' and vendor."
+   }
+  }
   $hostPayload = ($binary -match '(?i)(^|\\)(cmd|powershell|pwsh|wscript|cscript|mshta|rundll32)\.exe$' -and ([string]$arguments).Trim())
   if ($hostPayload -or (Test-PersistenceWritablePath $binary)) {
    New-PersistenceRow "Review service '$($s.PSChildName)' ImagePath executable '$binary': interpreter payload or user-writable location; verify arguments privately."
@@ -222,12 +237,13 @@ function Get-HostsFileReview {
 function Get-RootCertificateReview {
  param([object[]]$Certificates, [datetime]$InstallDate)
  if (-not $PSBoundParameters.ContainsKey('InstallDate')) {
-  $InstallDate = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).InstallDate
+  $seconds = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop).InstallDate
+  $InstallDate = ([datetime]'1970-01-01').AddSeconds([double]$seconds)
   if ($InstallDate -eq [datetime]::MinValue) { throw 'OS install date unavailable; verify roots manually.' }
  }
  if (-not $PSBoundParameters.ContainsKey('Certificates')) {
-  $Certificates = @(foreach ($store in 'Cert:\LocalMachine\Root','Cert:\LocalMachine\AuthRoot') {
-   if (Test-Path -LiteralPath $store -ErrorAction Stop) { Get-ChildItem -LiteralPath $store -ErrorAction Stop }
+  $Certificates = @(foreach ($store in 'Cert:\LocalMachine\Root','Cert:\LocalMachine\AuthRoot','Cert:\LocalMachine\TrustedPublisher','Cert:\LocalMachine\CA','Cert:\LocalMachine\TrustedPeople') {
+   if (Test-Path -LiteralPath $store -ErrorAction Stop) { Get-ChildItem -LiteralPath $store -ErrorAction Stop | ForEach-Object { $_ | Add-Member -NotePropertyName Store -NotePropertyValue $store -PassThru } }
   })
  }
  foreach ($cert in @($Certificates | Select-Object -Last 400)) {
@@ -237,8 +253,8 @@ function Get-RootCertificateReview {
   $recent = $branded -and ([datetime]$cert.NotBefore -gt $InstallDate)
   $longLived = $subject -eq $cert.Issuer -and ([datetime]$cert.NotAfter -gt (Get-Date).AddYears(25))
   $oddIssuer = $cn -and $subject -notmatch '(?i)(?:^|,\s*)O\s*=' -and $cert.Issuer -and $subject -ne $cert.Issuer
-  if ($recent -or $longLived -or $oddIssuer) {
-   New-PersistenceRow "Review root certificate thumbprint '$($cert.Thumbprint)', CN '$cn', NotBefore $(([datetime]$cert.NotBefore).ToString('yyyy-MM-dd')): verify trust and installation provenance."
+  if ($recent -or $longLived -or $oddIssuer -or ($subject -match '(?i)localhost|test|kernel mode driver') -or ($cert.Store -match 'TrustedPublisher|TrustedPeople|\\CA$' -and $subject -eq $cert.Issuer -and [datetime]$cert.NotBefore -gt $InstallDate)) {
+   New-PersistenceRow "Review certificate store '$($cert.Store)' root certificate thumbprint '$($cert.Thumbprint)', CN '$cn', NotBefore $(([datetime]$cert.NotBefore).ToString('yyyy-MM-dd')): verify trust and installation provenance."
   }
  }
 }
@@ -318,3 +334,128 @@ function Get-ExtraVolumeReview {
 }
 
 Export-ModuleMember -Function Get-ServiceCommandReview, Get-HiddenAccountReview, Get-AccessibilityReview, Get-ComHijackReview, Get-ExtensionDllReview, Get-HostsFileReview, Get-RootCertificateReview, Get-PowerShellModuleReview, Get-RdpShadowRuleReview, Get-ExtraVolumeReview
+
+function Get-PersistenceBinaryPath {
+ param([string]$Command)
+ $p = [Environment]::ExpandEnvironmentVariables($Command).Trim()
+ if ($p -match '^"([^"]+)"') { $p = $Matches[1] }
+ elseif ($p -match '^(.*?\.(exe|sys))(?=\s|$)') { $p = $Matches[1] }
+ $p = $p -replace '^\\\?\?\\',''
+ $root = $env:SystemRoot; if (-not $root) { $root = 'C:\Windows' }
+ $p = $p -replace '^\\SystemRoot', $root
+ if ($p -match '^System32\\') { $p = "$root\$p" }
+ $p
+}
+function Test-PersistenceMicrosoftSigner {
+ param([string]$Signer)
+ $Signer -match '(?i)(^|,\s*)(O|CN)=Microsoft (Corporation|Windows(?: Hardware Compatibility Publisher)?)(,|$)'
+}
+function Get-HiddenTaskReview {
+ param([object[]]$Tasks)
+ if (-not $PSBoundParameters.ContainsKey('Tasks')) {
+  $root = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache'
+  $visible = @(); $api = $false
+  if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) {
+   try { $visible = @(Get-ScheduledTask -ErrorAction Stop | ForEach-Object { "$($_.TaskPath)$($_.TaskName)" }); $api = $true }
+   catch { New-PersistenceRow 'Review scheduled task API coverage: enumeration failed.' 'Audit coverage' }
+  }
+  $Tasks = @(foreach ($key in Get-ChildItem -LiteralPath "$root\Tree" -Recurse -ErrorAction Stop) {
+   if (-not $key.GetValue('Id')) { continue }
+   $path = '\' + ($key.Name -split '\\TaskCache\\Tree\\',2)[1]
+   $action = Get-ItemProperty -LiteralPath "$root\Tasks\$($key.GetValue('Id'))" -ErrorAction SilentlyContinue
+   [pscustomobject]@{ Path=$path; HasSD=($key.GetValueNames() -contains 'SD'); ApiMissing=($api -and $visible -notcontains $path); ActionPresent=($null -ne $action.Actions) }
+  })
+ }
+ foreach ($t in $Tasks) {
+  if (-not $t.HasSD -or $t.ApiMissing) { New-PersistenceRow "Review task '$($t.Path)': missing SD=$(-not $t.HasSD); absent from API=$($t.ApiMissing). Review TaskCache action privately (present=$($t.ActionPresent)); binary action data is not rendered." }
+ }
+}
+function Get-DriverReview {
+ param([object[]]$Drivers)
+ if (-not $PSBoundParameters.ContainsKey('Drivers')) {
+  $paths = @{}
+  $Drivers = @(foreach ($key in Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction Stop) {
+   $s = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction Stop
+   if ([int]$s.Type -notin @(1,2)) { continue }
+   $path = Get-PersistenceBinaryPath "$($s.ImagePath)"
+   if (-not $path) { $path = "$env:SystemRoot\System32\drivers\$($key.PSChildName).sys" }
+   $paths[$path] = $true
+   $exists = Test-Path -LiteralPath $path
+   $sig = $null; $self = $false; $trusted = $false
+   if ($exists) {
+    $sig = Get-AuthenticodeSignature -LiteralPath $path -ErrorAction SilentlyContinue
+    if ($sig.SignerCertificate) {
+     $self = $sig.SignerCertificate.Subject -eq $sig.SignerCertificate.Issuer
+     $chain = New-Object Security.Cryptography.X509Certificates.X509Chain
+     try {
+      $chain.ChainPolicy.RevocationMode = 'NoCheck'
+      $built = $chain.Build($sig.SignerCertificate)
+      if ($built -and $chain.ChainElements.Count) {
+       $thumb = $chain.ChainElements[$chain.ChainElements.Count - 1].Certificate.Thumbprint
+       # AuthRoot is Windows' third-party root distribution store, not arbitrary Root additions.
+       $trusted = Test-Path -LiteralPath "Cert:\LocalMachine\AuthRoot\$thumb"
+       if (Test-PersistenceMicrosoftSigner $sig.SignerCertificate.Subject) { $trusted = $true }
+      }
+     } finally { $chain.Dispose() }
+    }
+   }
+   [pscustomobject]@{ Path=$path; Exists=$exists; Status="$($sig.Status)"; Signer=$sig.SignerCertificate.Subject; SelfIssued=$self; StandardRoot=$trusted; Orphan=$false }
+  }
+  foreach ($file in Get-ChildItem "$env:SystemRoot\System32\drivers" -Filter '*.sys' -File -ErrorAction Stop) {
+   if (-not $paths.ContainsKey($file.FullName)) { [pscustomobject]@{ Path=$file.FullName; Exists=$true; Orphan=$true } }
+  })
+ }
+ foreach ($d in $Drivers) {
+  if ($d.Orphan) { New-PersistenceRow "LOW review orphan driver '$($d.Path)': no driver service references this file." }
+  elseif (-not $d.Exists) { New-PersistenceRow "HIGH review driver '$($d.Path)': service image file missing." }
+  elseif ($d.Status -ne 'Valid' -or $d.SelfIssued -or -not $d.StandardRoot) { New-PersistenceRow "HIGH review driver '$($d.Path)': unsigned, self-issued, or signed by a certificate that is not a standard Windows root; verify trust provenance." }
+  elseif (-not (Test-PersistenceMicrosoftSigner $d.Signer)) { New-PersistenceRow "LOW review third-party driver, verify '$($d.Path)' and vendor signature." }
+ }
+}
+function Get-MasqueradeReview {
+ param([object[]]$Files, [ValidateRange(1,10000)][int]$Limit=400)
+ if (-not $PSBoundParameters.ContainsKey('Files')) {
+  $names = @('MicrosoftEdgeUpdate.exe','msedge.exe','OneDrive.exe','MsMpEng.exe','svchost.exe','explorer.exe','taskhostw.exe','SecurityHealthSystray.exe')
+  $paths = @{}
+  foreach ($root in @("${env:ProgramFiles}\Microsoft*","${env:ProgramFiles(x86)}\Microsoft","$env:SystemRoot\System32","$env:SystemRoot\SysWOW64")) {
+   foreach ($f in Get-ChildItem -Path $root -Recurse -File -ErrorAction SilentlyContinue) { if ($names -contains $f.Name) { $paths[$f.FullName]=$true } }
+  }
+  $targets = @(Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction Stop | ForEach-Object { (Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction Stop).ImagePath })
+  if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) { $targets += @(Get-ScheduledTask -ErrorAction Stop | ForEach-Object { foreach ($a in $_.Actions) { $a.Execute } }) }
+  foreach ($target in $targets) {
+   $p = Get-PersistenceBinaryPath "$target"
+   if ($p -match '(?i)^C:\\(?:Program Files \(x86\)\\Microsoft|Windows\\(?:System32|SysWOW64))\\[^\\]+\\') { $paths[$p]=$true }
+  }
+  $Files = @(foreach ($p in ($paths.Keys | Sort-Object | Select-Object -First ($Limit+1))) { [pscustomobject]@{ Path=$p } })
+  $i=0
+  foreach ($f in $Files) { if ($i++ -ge $Limit) { break }; $sig=Get-AuthenticodeSignature -LiteralPath $f.Path -ErrorAction SilentlyContinue; $f | Add-Member Status "$($sig.Status)"; $f | Add-Member Signer "$($sig.SignerCertificate.Subject)" }
+ }
+ if ($Files.Count -gt $Limit) { New-PersistenceRow "Review masquerade coverage: truncated at $Limit signature checks." 'Audit coverage' }
+ foreach ($f in ($Files | Select-Object -First $Limit)) { if ($f.Status -ne 'Valid' -or -not (Test-PersistenceMicrosoftSigner $f.Signer)) { New-PersistenceRow "Review Microsoft-named/location binary '$($f.Path)': verify non-Microsoft or invalid signature." } }
+}
+function Get-BrowserExtensionReview {
+ param([object[]]$Extensions)
+ if (-not $PSBoundParameters.ContainsKey('Extensions')) {
+  $Extensions = @(foreach ($user in Get-ChildItem "$env:SystemDrive\Users" -Directory -ErrorAction Stop) {
+   foreach ($file in Get-ChildItem "$($user.FullName)\AppData\Roaming\Mozilla\Firefox\Profiles\*\extensions.json" -ErrorAction SilentlyContinue) {
+    $json = Get-Content -LiteralPath $file.FullName -Raw -ErrorAction Stop | ConvertFrom-Json
+    foreach ($a in $json.addons) { [pscustomobject]@{ Browser='Firefox'; User=$user.Name; Profile=$file.Directory.Name; Id=$a.id; Name=$a.defaultLocale.name; Location=$a.location; Active=$a.active; UserDisabled=$a.userDisabled; Permissions=@($a.userPermissions.permissions)+@($a.userPermissions.origins) } }
+   }
+   foreach ($browser in @(@('Chrome','Google\Chrome'),@('Edge','Microsoft\Edge'))) {
+    foreach ($file in Get-ChildItem "$($user.FullName)\AppData\Local\$($browser[1])\User Data\*\Extensions\*\*\manifest.json" -ErrorAction SilentlyContinue) {
+     $m=Get-Content -LiteralPath $file.FullName -Raw -ErrorAction Stop | ConvertFrom-Json
+     $id=$file.Directory.Parent.Name; $name=$m.name
+     if ($name -like '__MSG_*') { $name=$id }
+     [pscustomobject]@{ Browser=$browser[0]; User=$user.Name; Profile=$file.Directory.Parent.Parent.Parent.Name; Id=$id; Name=$name; Permissions=@($m.permissions)+@($m.host_permissions) }
+    }
+   }
+  })
+ }
+ foreach ($e in $Extensions) {
+  if ($e.Location -match '^app-(builtin|system-)' -or $e.Id -in @('default-theme@mozilla.org','firefox-compact-light@mozilla.org','firefox-compact-dark@mozilla.org','firefox-alpenglow@mozilla.org')) { continue }
+  $allowed = $e.Id -in @('uBlock0@raymondhill.net','{446900e4-71c2-419f-a6a7-df9c091e268b}','cjpalhdlnbpafiamejdnhcphjbkeiagm','nngceckbapebfimnlniiiahkandclblb')
+  $priority='LOW'; if (-not $allowed -and @($e.Permissions | Where-Object { $_ -in @('<all_urls>','webRequest','tabs','cookies','nativeMessaging') }).Count) { $priority='MEDIUM' }
+  New-PersistenceRow "$priority review $($e.Browser) extension '$($e.Name)' id '$($e.Id)', user '$($e.User)', profile '$($e.Profile)', active=$($e.Active), userDisabled=$($e.UserDisabled); verify authorization."
+ }
+}
+Export-ModuleMember -Function Get-HiddenTaskReview, Get-DriverReview, Get-MasqueradeReview, Get-BrowserExtensionReview
