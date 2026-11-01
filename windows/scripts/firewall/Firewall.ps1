@@ -178,7 +178,7 @@ if ($PSCmdlet.ShouldProcess('Windows Defender Firewall', 'Enable all profiles, b
 	Write-Log -Level Info 'Firewall profiles hardened (default deny inbound / allow outbound, logging enabled).'
 
 	# Turn off the stock Remote Desktop shadowing rule if something enabled it (the
-	# snapshot taken above covers rollback). Custom shadow rules stay report-only.
+	# snapshot taken above covers rollback). Custom shadow rules require confirmation below.
 	$shadowRules = @(Get-NetFirewallRule -Direction Inbound -Action Allow -Enabled True -ErrorAction SilentlyContinue |
 			Where-Object { $_.Group -eq '@FirewallAPI.dll,-28752' -and ($_.Name -match '(?i)shadow' -or $_.DisplayName -match '(?i)shadow') })
 	if ($shadowRules.Count -gt 0) {
@@ -189,6 +189,29 @@ if ($PSCmdlet.ShouldProcess('Windows Defender Firewall', 'Enable all profiles, b
 	}
 }
 
+
+function Test-CustomRdpShadowRule {
+	param($Rule)
+	$text = "$($Rule.Name) $($Rule.DisplayName) $($Rule.Description)"
+	return ($Rule.Enabled -eq 'True' -and $Rule.Direction -eq 'Inbound' -and $Rule.Action -eq 'Allow' -and
+		$Rule.Group -ne '@FirewallAPI.dll,-28752' -and $Rule.Group -ne 'Remote Desktop' -and
+		$Rule.DisplayGroup -ne 'Remote Desktop' -and $text -match '(?i)shadow' -and $text -match '(?i)(rdp|remote desktop|termsrv|mstsc)')
+}
+$customShadow = @(Get-NetFirewallRule -Direction Inbound -Action Allow -Enabled True -ErrorAction Stop | Where-Object { Test-CustomRdpShadowRule $_ })
+if ($customShadow.Count) {
+	$question = "Disable $($customShadow.Count) custom RDP shadowing allow rule(s)"
+	Write-Log -Level Warn "$question - review required."
+	if (-not (Test-DryRun) -and -not (Test-Unattended) -and (Confirm-Action $question) -and $PSCmdlet.ShouldProcess('Windows Defender Firewall', $question)) {
+		try {
+			$customShadow | Disable-NetFirewallRule -ErrorAction Stop
+			foreach ($rule in $customShadow) {
+				$actual = @(Get-NetFirewallRule -Name $rule.Name -ErrorAction Stop)
+				if ($actual.Count -ne 1 -or $actual[0].Enabled -ne 'False') { throw "Rule disable verification failed: $($rule.Name)" }
+			}
+			Write-Log -Level Info "$question - verified."
+		} catch { Write-Log -Level Warn "$question failed: $($_.Exception.Message)" }
+	}
+}
 
 # Report: third-party programs listening for connections. Inbound is now
 # default-deny, so if the README needs one of these reachable, add its

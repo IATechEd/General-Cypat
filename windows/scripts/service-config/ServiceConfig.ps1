@@ -208,7 +208,7 @@ function Invoke-ServiceFixes {
 	# so one failure doesn't block the rest.
 	param([string]$Service, [object[]]$Fixes)
 	$Fixes = @($Fixes | Where-Object { $_ })
-	if ($Fixes.Count -eq 0) { return }
+	if ($Fixes.Count -eq 0 -or (Test-DryRun) -or (Test-Unattended)) { return }
 	$labels = ($Fixes | ForEach-Object { $_.Label }) -join '; '
 	if (-not (Confirm-Action "Harden $Service ($($Fixes.Count) change(s)): $labels")) { return }
 	foreach ($fix in $Fixes) {
@@ -482,6 +482,15 @@ if ((Get-ItemProperty -Path $ts -Name fDenyTSConnections -ErrorAction SilentlyCo
 			$fixes += @{ Label = "$($labels[$k]) on"; Args = @{ Name = $k; Value = $want[$k] }; Action = { param($a) Set-RegistryValue -Path $rdpTcp -Name $a.Name -Type DWord -Value $a.Value -SnapshotDir $outDir } }
 		}
 	}
+	$lsa = 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa'
+	$restricted = (Get-ItemProperty -Path $lsa -ErrorAction SilentlyContinue).DisableRestrictedAdmin
+	if (Add-Check 'Remote Desktop' 'Restricted Admin mode' $restricted '0 (enabled)' ($null -eq $restricted -or $restricted -ne 0)) {
+		$fixes += @{ Label = 'Restricted Admin for RDP on (credentials are not sent to the server; administrators connect with /restrictedAdmin)'; Action = {
+			Set-RegistryValue -Path $lsa -Name DisableRestrictedAdmin -Type DWord -Value 0 -SnapshotDir $outDir | Out-Null
+			$actual = (Get-ItemProperty -Path $lsa -ErrorAction Stop).DisableRestrictedAdmin
+			if ($null -eq $actual -or $actual -ne 0) { throw 'Restricted Admin verification failed.' }
+		} }
+	}
 	Invoke-RdpGroupReview
 	Invoke-ServiceFixes 'Remote Desktop' $fixes
 }
@@ -529,9 +538,29 @@ if ((Test-ServiceInstalled 'DNS') -and (Get-Command Get-DnsServerZone -ErrorActi
 	if ($scav -and (Add-Check 'DNS' 'Stale record scavenging' $scav.ScavengingState 'True' (-not $scav.ScavengingState))) {
 		$fixes += @{ Label = 'scavenging on'; Action = { Set-DnsServerScavenging -ScavengingState $true -ApplyOnAllZones -ErrorAction Stop } }
 	}
-	$rec = try { Get-DnsServerRecursion -ErrorAction Stop } catch { $null }
-	if ($rec) { $null = Add-Check 'DNS' 'Recursion' $rec.Enable 'off unless this server resolves for clients' $rec.Enable 'Report' 'Turning recursion off breaks lookups for clients that use this server.' }
 	Invoke-ServiceFixes 'DNS Server' $fixes
+}
+
+# DNS recursion has a separate confirmation because it can break client lookups.
+if (Test-ServiceInstalled 'DNS') {
+	if (Get-Command Get-DnsServerRecursion -ErrorAction SilentlyContinue) {
+		try {
+			$rec = Get-DnsServerRecursion -ErrorAction Stop
+			if ($null -eq $rec.Enable) { throw 'Recursion state unavailable.' }
+			if (Add-Check 'DNS' 'Recursion' $rec.Enable 'False' ([bool]$rec.Enable)) {
+				Invoke-ServiceFixes 'DNS recursion' @(@{ Label = 'recursion off (clients relying on this server to resolve external names stop resolving)'; Action = {
+					$before = Get-DnsServerRecursion -ErrorAction Stop
+					if ($null -eq $before.Enable) { throw 'Recursion state unavailable.' }
+					if (-not $before.Enable) { return }
+					$backup = Join-Path $outDir ('dns-recursion-' + [guid]::NewGuid().ToString() + '.clixml')
+					$before | Export-Clixml -LiteralPath $backup -ErrorAction Stop
+					Set-DnsServerRecursion -Enable $false -ErrorAction Stop
+					$after = Get-DnsServerRecursion -ErrorAction Stop
+					if ($null -eq $after.Enable -or $after.Enable) { throw 'DNS recursion verification failed.' }
+				} })
+			}
+		} catch { Write-Log -Level Warn "DNS recursion unavailable: $($_.Exception.Message)" }
+	} else { Write-Log -Level Warn 'DNS recursion: Get-DnsServerRecursion unavailable; review manually.' }
 }
 
 #
