@@ -118,7 +118,7 @@ Assert-True (@($rows | Where-Object Current -match '^force_balanced_enabled .*ve
 	function Get-StateRoot { return $testRoot }
 	function Write-Log { param($Level, $Message) $messages.Add($Message) }
 	function Get-Service { param($Name) if ($Name) { return $testServices | Where-Object Name -eq $Name }; return $testServices }
-	function Get-CimInstance { param($ClassName) }
+	function global:Get-ServiceInventory { param($ClassName) }
 	function Get-Item { param($Path) }
 	function Get-ItemProperty { param($Path, $Name) }
 	function Test-Path { param($Path, $LiteralPath, $PathType) return $false }

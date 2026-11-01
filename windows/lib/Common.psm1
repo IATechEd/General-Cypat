@@ -420,3 +420,68 @@ function Test-IsAdministrator {
 }
 
 Export-ModuleMember -Function Repair-ServiceObjectDangerousRights, Write-Log, Set-LogFile, Set-Unattended, Set-DryRun, Test-DryRun, Test-Unattended, Confirm-Action, Enable-RequiredService, Stop-ServiceBounded, Get-SuspectSoftware, Test-IsAdministrator
+
+
+# Keep platform readers separate so inventory mapping can be exercised off Windows.
+function Read-ServiceRegistry {
+    param([string]$Name)
+    $root = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Services')
+    if (-not $root) { throw 'Service registry is unavailable.' }
+    try {
+        $names = if ($Name) { @($Name) } else { $root.GetSubKeyNames() }
+        foreach ($keyName in $names) {
+            $key = $root.OpenSubKey($keyName)
+            if (-not $key) { continue }
+            try {
+                [pscustomobject]@{
+                    Name = $keyName
+                    Type = $key.GetValue('Type')
+                    Start = $key.GetValue('Start')
+                    ObjectName = $key.GetValue('ObjectName')
+                    DisplayName = $key.GetValue('DisplayName')
+                    ImagePath = $key.GetValue('ImagePath', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                }
+            } finally { $key.Dispose() }
+        }
+    } finally { $root.Dispose() }
+}
+function Read-ServiceControllers {
+    param([string]$Name)
+    if ($Name) { Get-Service -Name $Name -ErrorAction Stop }
+    else { Get-Service -ErrorAction Stop }
+}
+function Get-ServiceInventory {
+    [CmdletBinding()] param([string]$Name)
+    $rows = @(Read-ServiceRegistry -Name $Name)
+    $controllers = $null
+    $templates = @{}
+    foreach ($row in $rows) {
+        if (($row.Type -band 0x30) -eq 0) { continue }
+        if ($row.Type -band 0x40) { $templates[$row.Name] = $row; continue }
+        $display = $row.DisplayName
+        if ("$display".StartsWith('@')) {
+            $display = (Read-ServiceControllers -Name $row.Name).DisplayName
+        }
+        [pscustomobject]@{
+            Name = $row.Name; DisplayName = $display; PathName = $row.ImagePath
+            StartName = $(if ($null -eq $row.ObjectName) { 'LocalSystem' } else { $row.ObjectName })
+            StartMode = $(@{2='Auto';3='Manual';4='Disabled'}[[int]$row.Start])
+            ServiceType = $(if ($row.Type -band 0x10) { 'Own Process' } else { 'Share Process' })
+        }
+    }
+    if ($Name -and $Name -notmatch '_[0-9a-f]{4,8}$') { return }
+    foreach ($controller in @(Read-ServiceControllers -Name $Name)) {
+        if ($controller.Name -notmatch '_[0-9a-f]{4,8}$') { continue }
+        $templateName = $controller.Name -replace '_[0-9a-f]{4,8}$', ''
+        $template = $templates[$templateName]
+        if (-not $template) { $template = Read-ServiceRegistry -Name $templateName }
+        if (-not $template -or -not ($template.Type -band 0x40) -or -not ($template.Type -band 0x30)) { continue }
+        [pscustomobject]@{
+            Name = $controller.Name; DisplayName = $controller.DisplayName
+            PathName = $template.ImagePath; StartName = ''
+            StartMode = $(@{2='Auto';3='Manual';4='Disabled'}[[int]$template.Start])
+            ServiceType = $(if ($template.Type -band 0x10) { 'Own Process' } else { 'Share Process' })
+        }
+    }
+}
+Export-ModuleMember -Function Get-ServiceInventory

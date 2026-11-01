@@ -116,7 +116,7 @@ foreach ($name in ($critical | Where-Object { $_ -and $_ -ne 'CSSClient' } | Sel
 	# to a different program/profile. Install a fresh, fully specified rule.
 	try {
 		$serviceName = $name -replace "'", "''"
-		$svc = Get-CimInstance -ClassName Win32_Service -Filter "Name='$serviceName'" -ErrorAction Stop
+		$svc = Get-ServiceInventory -Name $name -ErrorAction Stop
 		if (-not $svc -or -not $svc.PathName) { throw 'Service or executable path is missing.' }
 		$exe = Resolve-ServiceExecutable -CommandLine $svc.PathName
 		if ($exe -match '(?i)\\svchost\.exe$') { throw 'Shared service host requires a service-specific rule; configure it manually.' }
@@ -126,8 +126,14 @@ foreach ($name in ($critical | Where-Object { $_ -and $_ -ne 'CSSClient' } | Sel
 			# any active block could apply to this executable (including Any).
 			$blocks = @(Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop |
 				Where-Object { $_.Direction -eq 'Inbound' -and $_.Enabled -eq 'True' -and $_.Action -eq 'Block' })
-			foreach ($block in $blocks) {
-				$app = $block | Get-NetFirewallApplicationFilter -ErrorAction Stop
+			$applicationFilters = @{}
+            foreach ($filter in @(Get-NetFirewallApplicationFilter -PolicyStore ActiveStore -ErrorAction Stop)) {
+                if ($filter.InstanceID) { $applicationFilters[$filter.InstanceID] = $filter }
+                if ($filter.Name) { $applicationFilters[$filter.Name] = $filter }
+            }
+            foreach ($block in $blocks) {
+				$app = $applicationFilters[$block.Name]
+                if (-not $app -and $block.InstanceID) { $app = $applicationFilters[$block.InstanceID] }
 				if (-not $app.Program -or $app.Program -eq 'Any' -or
 					[Environment]::ExpandEnvironmentVariables($app.Program) -eq $exe) {
 					throw "An active inbound block rule may override required access: $($block.Name)"

@@ -1,3 +1,4 @@
+function global:Get-ServiceInventory { [CmdletBinding()] param() Get-CimInstance -ClassName ServiceMock @PSBoundParameters }
 # Mocked policy-flow regression tests; no Windows policy or accounts are changed.
 # Run with: pwsh -NoProfile -File tests/LocalPolicy.Tests.ps1
 $ErrorActionPreference = 'Stop'
@@ -11,10 +12,10 @@ function global:Get-LocalUser {
 	if ($Name -eq 'worker') { [pscustomobject]@{ Name = $Name; SID = [pscustomobject]@{ Value = 'S-1-5-21-1-1001' } } }
 }
 function global:Get-CimInstance {
-	[CmdletBinding()] param($ClassName, $Filter)
+	[CmdletBinding()] param($ClassName, $Filter, $OperationTimeoutSec)
 	switch ($ClassName) {
 		Win32_ComputerSystem { [pscustomobject]@{ PartOfDomain = $false; DomainRole = 0 } }
-		Win32_Service {
+		ServiceMock {
             if ($global:mode -eq 'relaxed') {
                 [pscustomobject]@{ Name = 'Example_ab12'; StartName = '' }
                 [pscustomobject]@{ Name = 'Virtual'; StartName = 'NT SERVICE\Example' }

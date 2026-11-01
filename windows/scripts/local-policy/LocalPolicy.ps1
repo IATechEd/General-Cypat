@@ -45,7 +45,7 @@ $canApplyMaxPasswordAge = $identitySafetyVerified
 foreach ($sid in @($serviceAccountSids | Select-Object -Unique)) {
 	if ($sid -in @('S-1-5-18', 'S-1-5-19', 'S-1-5-20', 'S-1-5-80')) { continue }
 	try {
-		$accounts = @(Get-CimInstance -ClassName Win32_UserAccount -Filter "SID='$sid'" -ErrorAction Stop)
+		$accounts = @(Get-CimInstance -OperationTimeoutSec 20 -ClassName Win32_UserAccount -Filter "SID='$sid'" -ErrorAction Stop)
 		if ($accounts.Count -ne 1 -or $accounts[0].LocalAccount -isnot [bool] -or $accounts[0].LocalAccount -ne $true -or
 			$accounts[0].PasswordExpires -isnot [bool] -or $accounts[0].PasswordExpires) {
 			throw "Expiry exemption is unverified for '$sid'."
@@ -117,7 +117,7 @@ if (-not $canApplyAccountPolicy) {
 # accounts just set is left untouched.
 #
 # Accounts that services actually run as keep "Log on as a service".
-$serviceAccounts = @(Get-CimInstance -ClassName Win32_Service -ErrorAction SilentlyContinue |
+$serviceAccounts = @(Get-ServiceInventory -ErrorAction SilentlyContinue |
 		ForEach-Object { $_.StartName } | Where-Object { $_ -and $_ -notmatch '^(LocalSystem|NT AUTHORITY\\|NT SERVICE\\)' } |
 		Sort-Object -Unique | ForEach-Object {
 			try { ([Security.Principal.NTAccount]($_ -replace '^\.\\', "$env:COMPUTERNAME\")).Translate([Security.Principal.SecurityIdentifier]).Value } catch { Write-Verbose "Unresolvable service account: $_" }

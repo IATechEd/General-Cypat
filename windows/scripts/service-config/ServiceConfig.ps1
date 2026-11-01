@@ -613,7 +613,7 @@ if ((Test-ServiceInstalled 'DHCPServer') -and (Get-Command Get-DhcpServerAuditLo
 #
 # MySQL / MariaDB
 #
-foreach ($db in @(Get-CimInstance -ClassName Win32_Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)^(mysql|mariadb)' -or $_.PathName -match '(?i)mysqld' })) {
+foreach ($db in @(Get-ServiceInventory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)^(mysql|mariadb)' -or $_.PathName -match '(?i)mysqld' })) {
 	$roleServices += $db.Name
 	$ini = if ($db.PathName -match '(?i)--defaults-file="?([^"]+?\.(ini|cnf))"?') { $Matches[1] } else {
 		@("$env:ProgramData\MySQL\MySQL Server *\my.ini", "$env:SystemDrive\xampp\mysql\bin\my.ini", "$env:ProgramFiles\MariaDB*\data\my.ini") |
@@ -669,7 +669,7 @@ foreach ($ini in $phpInis) {
 #
 # Apache httpd
 #
-$apacheConfs = @(@(Get-CimInstance -ClassName Win32_Service -ErrorAction SilentlyContinue | Where-Object { $_.PathName -match '(?i)httpd\.exe' } | ForEach-Object {
+$apacheConfs = @(@(Get-ServiceInventory -ErrorAction SilentlyContinue | Where-Object { $_.PathName -match '(?i)httpd\.exe' } | ForEach-Object {
 			$exe = if ($_.PathName -match '^"([^"]+)"') { $Matches[1] } else { ($_.PathName -split ' ')[0] }
 			Join-Path (Split-Path -Parent (Split-Path -Parent $exe)) 'conf\httpd.conf' }) +
 	@("$env:SystemDrive\Apache24\conf\httpd.conf", "$env:SystemDrive\xampp\apache\conf\httpd.conf") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -Unique)
@@ -700,7 +700,7 @@ foreach ($conf in $apacheConfs) {
 						& $a.Exe -t -f $a.Path 2>&1 | Out-Null
 						if ($LASTEXITCODE -ne 0) { Copy-Item -LiteralPath (Join-Path $backupDir (($a.Path -replace '[:\\/ ]+', '_').Trim('_'))) -Destination $a.Path -Force; throw 'httpd -t rejected the new config - original restored' }
 					}
-					Get-CimInstance Win32_Service | Where-Object { $_.PathName -match [regex]::Escape($a.Exe) } | ForEach-Object { Restart-ServiceIfRunning $_.Name } } })
+					Get-ServiceInventory | Where-Object { $_.PathName -match [regex]::Escape($a.Exe) } | ForEach-Object { Restart-ServiceIfRunning $_.Name } } })
 	}
 }
 

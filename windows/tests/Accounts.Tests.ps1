@@ -1,3 +1,4 @@
+function global:Get-ServiceInventory { [CmdletBinding()] param() Get-CimInstance -ClassName ServiceMock -ErrorAction Stop }
 # Mocked account-flow regression tests; no Windows accounts are modified.
 # Run with: pwsh -NoProfile -File tests/Accounts.Tests.ps1
 $ErrorActionPreference = 'Stop'
@@ -6,7 +7,8 @@ function global:Write-Log { param($Level, $Message) $global:messages += $Message
 function Backup-CategoryState { param($Category) }
 function Get-LocalGroup { [CmdletBinding()] param($SID) if ($SID -eq 'S-1-5-32-545') { if (-not $global:usersGroupMissing) { [pscustomobject]@{ Name = 'Utilisateurs' } }; return }; [pscustomobject]@{ Name = 'Administrators' } }
 function global:Get-LocalUser {
-	param($Name)
+	param($Name, $SID)
+	if ($SID) { $global:identityQueries++; return $global:users | Where-Object { $_.SID.Value -eq $SID } }
 	if ($Name) { return $global:users | Where-Object { $_.Name -eq $Name } }
 	return $global:users
 }
@@ -26,7 +28,7 @@ function Remove-LocalGroupMember {
 	$global:members = @($global:members | Where-Object { $_.SID.Value -ne $sid })
 }
 
-function global:Get-CimInstance { [CmdletBinding()] param($ClassName, $Filter) if ($ClassName -eq 'Win32_UserAccount') { $global:identityQueries++; foreach ($u in $global:users) { if ($Filter -eq "SID='$($u.SID.Value)'") { [pscustomobject]@{ SID = $u.SID.Value } } }; return }; if ($global:serviceFailure) { [pscustomobject]@{ StartName = 'LocalSystem' }; Write-Error 'Service enumeration failed' }; if ($global:blankService) { [pscustomobject]@{ StartName = '' } }; if ($global:servicePrincipal) { [pscustomobject]@{ StartName = $global:servicePrincipal } } }
+function global:Get-CimInstance { [CmdletBinding()] param($ClassName, $Filter, $OperationTimeoutSec) if ($ClassName -eq 'Win32_UserAccount') { $global:identityQueries++; foreach ($u in $global:users) { if ($Filter -eq "SID='$($u.SID.Value)'") { [pscustomobject]@{ SID = $u.SID.Value } } }; return }; if ($global:serviceFailure) { [pscustomobject]@{ StartName = 'LocalSystem' }; Write-Error 'Service enumeration failed' }; if ($global:blankService) { [pscustomobject]@{ StartName = '' } }; if ($global:servicePrincipal) { [pscustomobject]@{ StartName = $global:servicePrincipal } } }
 function global:Get-ScheduledTask { [CmdletBinding()] param() if ($global:taskFailure) { Write-Error 'Task enumeration failed' }; if ($global:blankTask) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = ''; GroupId = 'S-1-5-32-545' } } }; if ($global:taskPrincipal) { [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = $global:taskPrincipal; LogonType = $global:taskLogonType; GroupId = $global:taskGroupId } } } }
 function Set-RegistryValue { param($Path, $Name, $Type, $Value) }
 function global:Get-ItemProperty { param($Path) [pscustomobject]@{ DefaultUserName = 'autologon' } }

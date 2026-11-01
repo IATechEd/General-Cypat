@@ -9,7 +9,7 @@ function Get-ServiceTaskIdentityEvidence {
 	$interactiveTasks = 0
 	$interactivePrincipals = @()
 	try {
-		$services = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)
+		$services = @(Get-ServiceInventory -ErrorAction Stop)
 		$tasks = @(Get-ScheduledTask -ErrorAction Stop)
 		$missingServices = @()
 		$missingTasks = @()
@@ -57,6 +57,7 @@ function Get-ServiceTaskIdentityEvidence {
 	$serviceAccountSids = @()
 	$serviceAccountNames = @()
 	$userSidChecks = @{}
+    $localPrefix = $null
 	# Principals seen only on Interactive-logon tasks must still resolve to one user
 	# account (an orphan or group SID stays unverified) but do not bind that user.
 	$interactiveOnly = @($interactivePrincipals | Where-Object { $_ -notin $servicePrincipals } | Select-Object -Unique)
@@ -92,7 +93,18 @@ function Get-ServiceTaskIdentityEvidence {
 			if ($sid -notin @('S-1-5-18', 'S-1-5-19', 'S-1-5-20', 'S-1-5-80')) {
 				if (-not $userSidChecks.ContainsKey($sid)) {
 					try {
-						$resolvedUsers = @(Get-CimInstance -ClassName Win32_UserAccount -Filter "SID='$sid'" -ErrorAction Stop)
+						if ($null -eq $localPrefix) {
+                            # LocalAccounts is unavailable on domain controllers; domain
+                            # identities still require the bounded CIM user lookup.
+                            $localUsers = @()
+                            try { $localUsers = @(if (Get-Command Get-LocalUser -ErrorAction SilentlyContinue) { Get-LocalUser -ErrorAction Stop }) } catch { }
+                            $localPrefix = @($localUsers | ForEach-Object { "$($_.SID.Value)" -replace '-[0-9]+$', '' } | Select-Object -Unique)
+                        }
+                        if (($sid -replace '-[0-9]+$', '') -in $localPrefix) {
+                            $resolvedUsers = @(Get-LocalUser -SID $sid -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ SID = $_.SID.Value } })
+                        } else {
+                            $resolvedUsers = @(Get-CimInstance -OperationTimeoutSec 15 -ClassName Win32_UserAccount -Filter "SID='$sid'" -ErrorAction Stop)
+                        }
 						$userSidChecks[$sid] = $resolvedUsers.Count -eq 1 -and "$($resolvedUsers[0].SID)" -eq $sid
 					} catch { $userSidChecks[$sid] = $false }
 				}

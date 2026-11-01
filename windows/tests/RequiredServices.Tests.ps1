@@ -114,7 +114,7 @@ foreach ($mode in @('critical','readme','ordinary')) {
 
 function Enable-RequiredService { param($Name) }
 $global:serviceStates = @{ BFE = [pscustomobject]@{ StartType = 'Automatic'; Status = 'Running' }; mpssvc = [pscustomobject]@{ StartType = 'Automatic'; Status = 'Running' } }
-function Get-CimInstance { param($ClassName, $Filter) if (-not $global:missingService) { [pscustomobject]@{ PathName=$global:commandLine } } }
+function global:Get-ServiceInventory { param($ClassName, $Filter, $OperationTimeoutSec) if (-not $global:missingService) { [pscustomobject]@{ PathName=$global:commandLine } } }
 function Test-Path { param($LiteralPath, $Path, $PathType) return $LiteralPath -in $global:files }
 function New-NetFirewallRule {
     [CmdletBinding()] param($Name, $DisplayName, $Direction, $Program, $Action, $Enabled, $Profile, $PolicyStore)
@@ -129,7 +129,7 @@ function Get-NetFirewallRule {
     if ($DisplayName) { return @($global:activeRule) + @($global:previousRules) }
     if (-not $global:inactiveRule) { return $global:activeRule }
 }
-function Get-NetFirewallApplicationFilter { [CmdletBinding()] param([Parameter(ValueFromPipeline)]$InputObject) process { [pscustomobject]@{ Program=$InputObject.Program } } }
+function Get-NetFirewallApplicationFilter { [CmdletBinding()] param([Parameter(ValueFromPipeline)]$InputObject, $PolicyStore) process { if ($PolicyStore) { foreach ($rule in $global:blockRules) { [pscustomobject]@{ InstanceID=$rule.Name; Program=$rule.Program } } } else { [pscustomobject]@{ Program=$InputObject.Program } } } }
 function Get-NetFirewallProfile { [CmdletBinding()] param($PolicyStore) foreach ($profile in 'Domain','Private','Public') { [pscustomobject]@{ Name=$profile; Enabled=$global:profilesEnabled; AllowLocalFirewallRules=$global:localRules; AllowInboundRules='True' } } }
 $global:profilesEnabled = $null
 function Remove-NetFirewallRule { [CmdletBinding()] param([Parameter(ValueFromPipeline)]$InputObject) process { $global:removedRules += $InputObject.Name; $global:events += 'remove' } }

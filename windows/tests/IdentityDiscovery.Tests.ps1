@@ -1,8 +1,16 @@
+function global:Get-LocalUser {
+    [CmdletBinding()] param($SID)
+    if ($SID) {
+        if ($global:orphanSid) { return }
+        [pscustomobject]@{ SID = [pscustomobject]@{ Value = "$SID" } }
+    } else { [pscustomobject]@{ SID = [pscustomobject]@{ Value = 'S-1-5-21-1-1000' } } }
+}
+function global:Get-ServiceInventory { [CmdletBinding()] param() $global:services }
 # Mock identity discovery without modifying Windows accounts.
 # Run with: pwsh -NoProfile -File tests/IdentityDiscovery.Tests.ps1
 $ErrorActionPreference = 'Stop'
 function global:Get-CimInstance {
-    [CmdletBinding()] param($ClassName, $Filter)
+    [CmdletBinding()] param($ClassName, $Filter, $OperationTimeoutSec)
     # A user lookup resolves every SID to exactly one user account (unless the test says it is an orphan).
     if ($ClassName -eq 'Win32_UserAccount') { if ($global:orphanSid) { return @() }; return @([pscustomobject]@{ SID = ($Filter -replace "SID='|'", '') }) }
     return $global:services
