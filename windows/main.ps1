@@ -114,6 +114,13 @@ if ($readmeText) {
 }
 $Scenario.CriticalServices = @(@($Scenario.CriticalServices) + $fromReadme + 'CSSClient' | Where-Object { $_ } | Select-Object -Unique)
 if ($fromReadme) { Write-Log -Level Info "Critical services from README: $($fromReadme -join ', ')" }
+# A README that lists RDP as critical means RDP must keep working: guard SessionEnv, keep
+# the RDP firewall access and NLA/membership handling engaged, exactly as if the scenario
+# file said RdpRequired. Never turns the flag off.
+if (-not $Scenario.RdpRequired -and @($Scenario.CriticalServices) -contains 'TermService') {
+	$Scenario.RdpRequired = $true
+	Write-Log -Level Info 'RDP is a critical service (README/scenario): treating RdpRequired as true.'
+}
 Write-Log -Level Info ("Scenario: {0} critical service(s), RDP required = {1}" -f `
 	@($Scenario.CriticalServices).Count, $Scenario.RdpRequired)
 
