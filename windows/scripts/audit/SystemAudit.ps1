@@ -226,12 +226,15 @@ Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Sort-Object L
 
 # Running programs that aren't validly signed (backdoors, RATs, miners).
 $seenPaths = @{}
-foreach ($proc in (Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path })) {
-	if ($seenPaths.ContainsKey($proc.Path)) { continue }
-	$seenPaths[$proc.Path] = $true
-	if ($proc.Path -like "$PSHOME\*" -or $proc.Path -match $scoringPaths -or $proc.Path -match '(?i)magistrate|aeacus|phocus|sarpedon') { continue }
-	$sig = (Get-AuthenticodeSignature -LiteralPath $proc.Path -ErrorAction SilentlyContinue).Status
-	if ($sig -and $sig -ne 'Valid') { Add-Finding 'Processes' "Running unsigned program: $($proc.ProcessName) (PID $($proc.Id)) $($proc.Path) [$sig]." }
+foreach ($proc in @(Get-Process -ErrorAction SilentlyContinue)) {
+	# Path can be unreadable or vanish when a process exits mid-scan; read it once.
+	$procPath = $null
+	try { $procPath = $proc.Path } catch { $procPath = $null }
+	if (-not $procPath -or $seenPaths.ContainsKey($procPath)) { continue }
+	$seenPaths[$procPath] = $true
+	if ($procPath -like "$PSHOME\*" -or $procPath -match $scoringPaths -or $procPath -match '(?i)magistrate|aeacus|phocus|sarpedon') { continue }
+	$sig = (Get-AuthenticodeSignature -LiteralPath $procPath -ErrorAction SilentlyContinue).Status
+	if ($sig -and $sig -ne 'Valid') { Add-Finding 'Processes' "Running unsigned program: $($proc.ProcessName) (PID $($proc.Id)) $procPath [$sig]." }
 }
 
 #
@@ -249,10 +252,22 @@ Get-SuspectSoftware | ForEach-Object {
 #   Import-Csv suspicious-items.csv | Where Severity -eq High | Format-Table
 #
 $items = [System.Collections.Generic.List[object]]::new()
+function Get-Sha256Hex {
+	# Get-FileHash binds files through provider operations that Windows PowerShell
+	# 5.1 treats as ShouldProcess under -WhatIf (hash came back empty in previews).
+	# Hashing is read-only, so use .NET directly.
+	param([string]$Path)
+	$sha = [Security.Cryptography.SHA256]::Create()
+	try {
+		$stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+		try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') } finally { $stream.Dispose() }
+	} catch { return '' } finally { $sha.Dispose() }
+}
+
 function Add-Item {
 	param([ValidateSet('High', 'Medium', 'Low')][string]$Severity, [string]$Category, $File, [string]$Reason, [string]$Signed = '')
 	$hash = ''
-	if ($Severity -ne 'Low' -and $File.Length -lt 50MB) { $hash = (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash }
+	if ($Severity -ne 'Low' -and $File.Length -lt 50MB) { $hash = Get-Sha256Hex -Path $File.FullName }
 	$items.Add([pscustomobject]@{
 			Severity = $Severity; Category = $Category; Path = $File.FullName; Reason = $Reason; Signed = $Signed
 			SizeKB = [math]::Round($File.Length / 1KB, 1); Modified = $File.LastWriteTime.ToString('yyyy-MM-dd HH:mm'); SHA256 = $hash
