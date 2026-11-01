@@ -77,6 +77,12 @@ if ($roster.Parsed -and -not $roster.RosterNeedsReview) {
 			Write-Log -Level Warn "README lists '$name' but no such local account exists - create it (check the README for group/password details)."
 		}
 	}
+	# Accounts the README asks for in prose rather than in the roster.
+	foreach ($instructed in @(Get-ReadmeAccountInstruction -Text $readmeText)) {
+		if ($instructed -notin @($users | ForEach-Object { $_.Name }) -and $instructed -notin @($roster.Administrators) + @($roster.Users)) {
+			Write-Log -Level Warn "README asks for a new account '$instructed' (prose instruction) but no such local account exists - create it as a standard user with a secure password unless the README says otherwise."
+		}
+	}
 	# Hidden/look-alike names (trailing invisible characters, homoglyphs)
 	# pass a casual glance; flag anything with non-printable characters.
 	foreach ($name in $localNames) {

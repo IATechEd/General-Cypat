@@ -44,6 +44,13 @@ if ($prose.RosterNeedsReview -or ($prose.Users -join '|') -ne 'first user') { th
 $crit = ConvertFrom-ReadmeText -Text "Critical Services:`n`n`n`tRDP`n`n`tSMB`n`n`nAuthorized Administrators:`noperator (you)`n`nAuthorized Users:`nfirst user"
 if (($crit.CriticalServices -join '|') -ne 'RDP|SMB') { throw "Critical services across blank lines wrong: $($crit.CriticalServices -join '|')" }
 
+# Prose instructions to create an account yield the quoted name only.
+$instr = @(Get-ReadmeAccountInstruction -Text "Dictator has decided to add a new Player onto the team. Please create a properly secured Account for Player 'Achraf Hakimi'. Do not change the time zone.")
+if (($instr -join '|') -ne 'Achraf Hakimi') { throw "Account instruction parsing wrong: $($instr -join '|')" }
+if (@(Get-ReadmeAccountInstruction -Text "Do not remove 'Wireshark'. Critical software includes Firefox.").Count -ne 0) { throw 'Unrelated quoted words must not become accounts.' }
+$curly = @(Get-ReadmeAccountInstruction -Text ('Please create a user for ' + [char]0x201C + 'Marta Vieira' + [char]0x201D + ' on this PC.'))
+if (($curly -join '|') -ne 'Marta Vieira') { throw 'Curly-quoted names must parse.' }
+
 # Role names map to real service names.
 if ((Get-ReadmeServiceAlias -Entry 'RDP') -notcontains 'TermService') { throw 'RDP must map to TermService.' }
 if ((Get-ReadmeServiceAlias -Entry 'SMB') -notcontains 'LanmanServer') { throw 'SMB must map to LanmanServer.' }

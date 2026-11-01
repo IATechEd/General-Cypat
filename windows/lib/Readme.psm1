@@ -51,6 +51,24 @@ function Get-ReadmeServiceAlias {
 	}
 }
 
+function Get-ReadmeAccountInstruction {
+	# README prose sometimes asks for a new account without listing it in the
+	# roster ("Please create a properly secured Account for Player 'Achraf Hakimi'").
+	# Return the quoted account names from sentences that ask to create/add a
+	# user/player/account. Names are short, letter-based, and only suggestions:
+	# callers must show them to a human before acting.
+	param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
+	$names = [System.Collections.Generic.List[string]]::new()
+	foreach ($sentence in ($Text -split '(?<=[.!?])\s+|\r?\n')) {
+		if ($sentence -notmatch '(?i)\b(create|add|set\s+up|make)\b' -or $sentence -notmatch '(?i)\b(account|user|player|member)\b') { continue }
+		foreach ($m in [regex]::Matches($sentence, "['\u2018\u201C\""]([\p{L}][\p{L}'\u2019.-]*(?:\s+[\p{L}][\p{L}'\u2019.-]*){0,3})['\u2019\u201D\""]")) {
+			$name = $m.Groups[1].Value.Trim()
+			if ($name.Length -ge 3 -and $name.Length -le 40 -and $name -notin $names) { $names.Add($name) }
+		}
+	}
+	return @($names)
+}
+
 function ConvertFrom-ReadmeText {
 	param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
 	$lists = @{
@@ -272,4 +290,4 @@ function Get-ReadmeMention {
 	return [pscustomobject]@{ Word = $word; Sentence = $sentence; Stance = '' }
 }
 
-Export-ModuleMember -Function Get-ReadmeServiceAlias, ConvertFrom-Html, ConvertFrom-ReadmeText, Get-DocumentText, Find-ScenarioReadme, Get-ScenarioReadmeText, Test-ReadmeForbidsUpdates, Get-ReadmeMention
+Export-ModuleMember -Function Get-ReadmeAccountInstruction, Get-ReadmeServiceAlias, ConvertFrom-Html, ConvertFrom-ReadmeText, Get-DocumentText, Find-ScenarioReadme, Get-ScenarioReadmeText, Test-ReadmeForbidsUpdates, Get-ReadmeMention

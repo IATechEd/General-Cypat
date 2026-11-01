@@ -8,6 +8,7 @@ function Get-LocalGroupMember { [CmdletBinding()] param($Group) if ($Group -ne '
 function Test-DryRun { return $global:dryRun }
 function Test-Unattended { return $global:unattended }
 function Get-ScenarioReadmeText { param([switch]$NoOpen) $global:readmeNoOpen = $NoOpen.IsPresent; 'scenario' }
+function Get-ReadmeAccountInstruction { param($Text) @() }
 function ConvertFrom-ReadmeText { param($Text) [pscustomobject]@{ Parsed=$true; RosterNeedsReview=$false; Administrators=@('bob'); Users=@('alice'); You=$null } }
 function User($Name, $Sid) { [pscustomobject]@{ Name=$Name; SID=[pscustomobject]@{ Value=$Sid }; Enabled=$true; PasswordRequired=$true; PasswordExpires=$null } }
 function Member($Name, $Sid) { [pscustomobject]@{ Name=$Name; SID=[pscustomobject]@{ Value=$Sid }; ObjectClass='User' } }

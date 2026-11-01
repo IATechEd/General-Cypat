@@ -154,7 +154,10 @@ if ($roster -and $roster.Parsed -and -not $roster.RosterNeedsReview -and $adminG
 }
 if ($rosterConfirmed) {
 	$authAdmins = @($roster.Administrators)
-	$authorized = $authAdmins + @($roster.Users) + @($roster.AlternateNames)
+	# Accounts the README requests in prose ("create an account for Player 'X'") are
+	# authorized too; creating them stays behind the confirmation prompt below.
+	$instructedAccounts = @(Get-ReadmeAccountInstruction -Text $readmeText)
+	$authorized = $authAdmins + @($roster.Users) + @($roster.AlternateNames) + $instructedAccounts
 	$allLocalUsers = @(Get-LocalUser)
 	$local = @($allLocalUsers | Where-Object { -not (& $isSystemAccount $_) })
 	$members = @(Get-LocalGroupMember -Group $adminGroup.Name -ErrorAction Stop)
@@ -203,7 +206,7 @@ if ($rosterConfirmed) {
 	}
 	# AlternateNames only widen who counts as authorized; they are alternate
 	# spellings of roster names, so they must never be created as extra accounts.
-	$missing = @(@($authAdmins) + @($roster.Users) | Where-Object {
+	$missing = @(@($authAdmins) + @($roster.Users) + $instructedAccounts | Where-Object {
 			$rosterName = $_
 			$spellings = @($rosterName) + @(@($roster.AlternateNames) | Where-Object { $_ -and $_.TrimEnd('.') -eq $rosterName })
 			-not (@($spellings | Where-Object { Get-LocalUser -Name $_ -ErrorAction SilentlyContinue }).Count)
