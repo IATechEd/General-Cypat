@@ -1,7 +1,12 @@
 # Mock identity discovery without modifying Windows accounts.
 # Run with: pwsh -NoProfile -File tests/IdentityDiscovery.Tests.ps1
 $ErrorActionPreference = 'Stop'
-function global:Get-CimInstance { [CmdletBinding()] param($ClassName, $Filter) return $global:services }
+function global:Get-CimInstance {
+    [CmdletBinding()] param($ClassName, $Filter)
+    # A user lookup resolves every SID to exactly one user account (unless the test says it is an orphan).
+    if ($ClassName -eq 'Win32_UserAccount') { if ($global:orphanSid) { return @() }; return @([pscustomobject]@{ SID = ($Filter -replace "SID='|'", '') }) }
+    return $global:services
+}
 function global:Get-ScheduledTask { [CmdletBinding()] param() return $global:tasks }
 function global:Get-ItemProperty {
     [CmdletBinding()] param($LiteralPath, $Name)
@@ -51,4 +56,23 @@ foreach ($virtual in @('NT SERVICE\McmSvc', 'IIS APPPOOL\DefaultAppPool', 'Windo
     $global:services = @([pscustomobject]@{ Name = 'Virt'; StartName = $virtual })
     Assert-True (Invoke-Discovery) "Virtual service identity '$virtual' should be accepted."
 }
+# Interactive-logon tasks (Windows creates one per user for OneDrive/SoftLanding) run only while
+# that user is signed in and store no credentials: they must neither block nor bind the user.
+$global:services = @()
+$global:tasks = @((New-Task 'S-1-5-21-1-1001' '' 'Interactive'), (New-Task 'S-1-5-21-1-1002' '' '3'))
+$global:logs = @(); $evidence = Get-ServiceTaskIdentityEvidence
+Assert-True $evidence.Verified 'Interactive-logon tasks must not block identity safety.'
+Assert-True (@($evidence.ServiceAccountNames).Count -eq 0 -and @($evidence.ServiceAccountSids).Count -eq 0) 'Interactive-logon task users must not be treated as service accounts.'
+Assert-True (@($global:logs | Where-Object { $_.Level -eq 'Info' -and $_.Message -match '2 interactive-logon task\(s\) ignored' }).Count -eq 1) 'Interactive task count must be logged.'
+# Password-storing logon types still bind to the account (and fail closed when it cannot be resolved).
+foreach ($logon in 'Password', 'S4U', 'InteractiveOrPassword', 'ServiceAccount') {
+    $global:tasks = @((New-Task 'S-1-5-21-1-1003' '' $logon))
+    $evidence = Get-ServiceTaskIdentityEvidence
+    Assert-True ($evidence.Verified -and @($evidence.ServiceAccountSids) -contains 'S-1-5-21-1-1003') "Logon type $logon must still bind to the account."
+}
+# An Interactive-logon principal that is an orphan SID stays unverified (fail closed) and is never recorded.
+$global:orphanSid = $true; $global:tasks = @((New-Task 'S-1-5-21-1-1999' '' 'Interactive'))
+$evidence = Get-ServiceTaskIdentityEvidence
+Assert-True (-not $evidence.Verified) 'An orphan Interactive-task SID must fail closed.'
+$global:orphanSid = $false
 Write-Host 'Identity discovery checks passed.'

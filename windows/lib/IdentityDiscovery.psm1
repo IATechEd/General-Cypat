@@ -6,6 +6,8 @@ function Get-ServiceTaskIdentityEvidence {
 	$servicePrincipals = @()
 	$perUserServices = 0
 	$builtInGroupTasks = 0
+	$interactiveTasks = 0
+	$interactivePrincipals = @()
 	try {
 		$services = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)
 		$tasks = @(Get-ScheduledTask -ErrorAction Stop)
@@ -33,6 +35,13 @@ function Get-ServiceTaskIdentityEvidence {
 			# and blank principals, still block account changes.
 			if ($task.Principal -and [string]::IsNullOrWhiteSpace($task.Principal.UserId) -and "$($task.Principal.LogonType)" -in @('Group', '4') -and
 				"$($task.Principal.GroupId)" -in @('Administrators', 'Users', 'Authenticated Users', 'Everyone', 'INTERACTIVE', 'S-1-5-32-544', 'S-1-5-32-545', 'S-1-5-11', 'S-1-1-0', 'S-1-5-4')) { $builtInGroupTasks++; continue }
+			# An Interactive-logon task runs only while its user is signed in and stores
+			# no credentials, so it neither needs the account to stay enabled nor its
+			# password to stay valid (Windows creates one per user for OneDrive and
+			# SoftLanding). Password-storing logon types (Password, S4U,
+			# InteractiveOrPassword, ServiceAccount) still bind to the account.
+			if ($task.Principal -and -not [string]::IsNullOrWhiteSpace($task.Principal.UserId) -and [string]::IsNullOrWhiteSpace($task.Principal.GroupId) -and
+				"$($task.Principal.LogonType)" -in @('Interactive', '3')) { $interactiveTasks++; $interactivePrincipals += $task.Principal.UserId; continue }
 			if (-not $task.Principal -or [string]::IsNullOrWhiteSpace($task.Principal.UserId) -or "$($task.Principal.LogonType)" -in @('Group', '4') -or -not [string]::IsNullOrWhiteSpace($task.Principal.GroupId)) { $missingTasks += "$($task.TaskPath)$($task.TaskName)"; continue }
 			$servicePrincipals += $task.Principal.UserId
 		}
@@ -48,10 +57,14 @@ function Get-ServiceTaskIdentityEvidence {
 	$serviceAccountSids = @()
 	$serviceAccountNames = @()
 	$userSidChecks = @{}
-	foreach ($principal in $servicePrincipals) {
+	# Principals seen only on Interactive-logon tasks must still resolve to one user
+	# account (an orphan or group SID stays unverified) but do not bind that user.
+	$interactiveOnly = @($interactivePrincipals | Where-Object { $_ -notin $servicePrincipals } | Select-Object -Unique)
+	foreach ($principal in (@($servicePrincipals) + $interactiveOnly)) {
 		$identity = "$principal".Trim()
+		$bindsAccount = $principal -notin $interactiveOnly
 		# UPNs are user@domain, while NT account names are domain\user.
-		$serviceAccountNames += (($identity -split '@')[0] -split '\\')[-1]
+		if ($bindsAccount) { $serviceAccountNames += (($identity -split '@')[0] -split '\\')[-1] }
 		try {
 			$sid = switch -Regex ($identity) {
 				'^(LocalSystem|SYSTEM|NT AUTHORITY\\SYSTEM)$' { 'S-1-5-18'; break }
@@ -85,13 +98,13 @@ function Get-ServiceTaskIdentityEvidence {
 				}
 				if (-not $userSidChecks[$sid]) { throw "Identity '$identity' is not a uniquely verified user account." }
 			}
-			$serviceAccountSids += $sid
+			if ($bindsAccount) { $serviceAccountSids += $sid }
 		} catch {
 			$identitySafetyVerified = $false
 			Write-Log -Level Warn "Could not resolve service/task principal '$identity': $($_.Exception.Message)"
 		}
 	}
-	if ($perUserServices -or $builtInGroupTasks) { Write-Log -Level Info "Identity discovery: $perUserServices per-user service instance(s) and $builtInGroupTasks built-in-group task(s) do not bind to a fixed account." }
+	if ($perUserServices -or $builtInGroupTasks -or $interactiveTasks) { Write-Log -Level Info "Identity discovery: $perUserServices per-user service instance(s) and $builtInGroupTasks built-in-group task(s) do not bind to a fixed account ($interactiveTasks interactive-logon task(s) ignored)." }
 
 	[pscustomobject]@{
 		Verified = [bool]$identitySafetyVerified

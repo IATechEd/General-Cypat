@@ -61,8 +61,21 @@ foreach ($u in (Get-LocalUser | Where-Object { -not (& $isSystemAccount $_) })) 
 		Write-Log -Level Info "Account '$($u.Name)': password now required."
 	}
 	if ($null -eq $u.PasswordExpires -and $u.Name -notin $protected -and $PSCmdlet.ShouldProcess($u.Name, 'Clear "password never expires"')) {
-		Set-LocalUser -Name $u.Name -PasswordNeverExpires $false
-		Write-Log -Level Info "Account '$($u.Name)': password set to expire per policy."
+		# One account failing must not stop the rest. Set-LocalUser revalidates the
+		# stored password against the current policy and can throw
+		# InvalidPasswordException for a weak existing password, so fall back to
+		# clearing only the DONT_EXPIRE_PASSWORD flag (0x10000) through ADSI.
+		try {
+			Set-LocalUser -Name $u.Name -PasswordNeverExpires $false -ErrorAction Stop
+			Write-Log -Level Info "Account '$($u.Name)': password set to expire per policy."
+		} catch {
+			try {
+				$adsiUser = [ADSI]"WinNT://./$($u.Name),user"
+				$adsiUser.UserFlags = [int]$adsiUser.UserFlags.Value -band (-bnot 0x10000)
+				$adsiUser.SetInfo()
+				Write-Log -Level Info "Account '$($u.Name)': password set to expire per policy (flag cleared directly: $($_.Exception.GetType().Name))."
+			} catch { Write-Log -Level Warn "Account '$($u.Name)': could not clear 'password never expires': $($_.Exception.Message)" }
+		}
 	}
 	if (-not $u.UserMayChangePassword -and $PSCmdlet.ShouldProcess($u.Name, 'Allow user to change password')) {
 		net user $u.Name /passwordchg:yes | Out-Null
