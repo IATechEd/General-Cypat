@@ -80,6 +80,41 @@ function Backup-CategoryState {
 	return $dir
 }
 
+function New-ClearedRightsInf {
+	# A run can grant a user right that was empty at snapshot time. secedit omits
+	# empty rights from exports, so the snapshot never mentions it and
+	# `secedit /configure` would leave the grant behind. Add an explicit empty
+	# 'Right = ' line for every right present now but absent from the snapshot.
+	param([Parameter(Mandatory)][string]$SnapshotInf, [Parameter(Mandatory)][string]$WorkDir)
+	$current = Join-Path $WorkDir 'current-rights.inf'
+	secedit /export /cfg $current /areas USER_RIGHTS /quiet | Out-Null
+	if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $current)) {
+		Write-Log -Level Warn 'Could not export current user rights; rights added since the snapshot may remain.'
+		return $SnapshotInf
+	}
+	$rightNames = {
+		param($path)
+		$names = @(); $in = $false
+		foreach ($line in Get-Content -LiteralPath $path) {
+			if ($line -match '^\s*\[(.+)\]\s*$') { $in = $Matches[1] -eq 'Privilege Rights'; continue }
+			if ($in -and $line -match '^\s*(Se\w+)\s*=') { $names += $Matches[1] }
+		}
+		return $names
+	}
+	$inSnapshot = @(& $rightNames $SnapshotInf)
+	$extra = @(& $rightNames $current | Where-Object { $_ -notin $inSnapshot })
+	if ($extra.Count -eq 0) { return $SnapshotInf }
+	$lines = @(Get-Content -LiteralPath $SnapshotInf)
+	$header = [array]::IndexOf(@($lines | ForEach-Object { $_.Trim() }), '[Privilege Rights]')
+	$clear = @($extra | ForEach-Object { "$_ = " })
+	if ($header -ge 0) { $lines = @($lines[0..$header]) + $clear + @($(if ($header + 1 -lt $lines.Count) { $lines[($header + 1)..($lines.Count - 1)] })) }
+	else { $lines = $lines + '[Privilege Rights]' + $clear }
+	$out = Join-Path $WorkDir 'restore.inf'
+	Set-Content -LiteralPath $out -Value $lines -Encoding Unicode
+	Write-Log -Level Info "Clearing user rights added since the snapshot: $($extra -join ', ')"
+	return $out
+}
+
 function Restore-CategoryState {
 	param(
 		[Parameter(Mandatory)][ValidateSet('LocalPolicy', 'AuditPolicy', 'Firewall', 'Services', 'AdminTemplates', 'Defender', 'Accounts', 'Features')][string]$Category,
@@ -92,12 +127,15 @@ function Restore-CategoryState {
 		'LocalPolicy' {
 			$file = Join-Path $SnapshotDir 'secedit.inf'
 			if (-not (Test-Path -LiteralPath $file)) { throw "Missing LocalPolicy snapshot: $file" }
-			$db = Join-Path $env:TEMP ("hardening-restore-{0}.sdb" -f [guid]::NewGuid())
+			$work = Join-Path $env:TEMP ("hardening-restore-{0}" -f [guid]::NewGuid())
+			New-Item -ItemType Directory -Path $work -Force | Out-Null
+			$db = Join-Path $work 'restore.sdb'
 			try {
-				secedit /configure /db $db /cfg $file /areas SECURITYPOLICY USER_RIGHTS /quiet | Out-Null
+				$cfg = New-ClearedRightsInf -SnapshotInf $file -WorkDir $work
+				secedit /configure /db $db /cfg $cfg /areas SECURITYPOLICY USER_RIGHTS /quiet | Out-Null
 				if ($LASTEXITCODE -ne 0) { throw "LocalPolicy restore failed (secedit exit $LASTEXITCODE)." }
 				Restore-RegistryValues -SnapshotDir $SnapshotDir
-			} finally { Remove-Item -LiteralPath $db -Force -ErrorAction SilentlyContinue }
+			} finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
 		}
 		'AuditPolicy' {
 			$tmp = Join-Path $env:TEMP "auditpol-restore-$PID.csv"
