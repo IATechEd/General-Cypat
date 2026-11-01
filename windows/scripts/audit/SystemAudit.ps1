@@ -17,6 +17,21 @@ function Add-Finding {
 
 foreach ($review in (Get-PersistenceReview)) { Add-Finding $review.Area $review.Finding }
 
+# Additional read-only persistence checks. Each runs on its own so one collection
+# failure becomes a coverage finding instead of aborting the audit.
+$persistenceChecks = [ordered]@{
+	'service command lines'  = { Get-ServiceCommandReview }
+	'hidden local accounts'  = { Get-HiddenAccountReview }
+	'accessibility binaries' = { Get-AccessibilityReview }
+	'COM registrations'      = { Get-ComHijackReview }
+	'extension DLLs'         = { Get-ExtensionDllReview }
+}
+foreach ($checkName in $persistenceChecks.Keys) {
+	try {
+		foreach ($review in @(& $persistenceChecks[$checkName])) { if ($review) { Add-Finding $review.Area $review.Finding } }
+	} catch { Add-Finding 'Audit coverage' "Persistence check '$checkName' could not complete: $($_.Exception.Message)" }
+}
+
 function Test-MicrosoftSigned {
 	param([string]$Path)
 	if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $false }
