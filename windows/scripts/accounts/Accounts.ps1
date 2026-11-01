@@ -35,7 +35,9 @@ Set-RegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name 'Limi
 $builtInRid = '-(500|501|502|503|504)$'
 $isSystemAccount = {
 	param($u)
-	-not $identitySafetyVerified -or $u.SID.Value -match $builtInRid -or $u.SID.Value -in $serviceAccountSids -or $u.Name -in $serviceAccountNames -or
+	# Machine and trust accounts (names ending in '$', e.g. a domain controller's own DC$) are never
+	# user accounts: resetting or disabling one breaks its secure channel.
+	-not $identitySafetyVerified -or $u.Name -match '\$$' -or $u.SID.Value -match $builtInRid -or $u.SID.Value -in $serviceAccountSids -or $u.Name -in $serviceAccountNames -or
 	"$($u.Name) $($u.FullName) $($u.Description)" -match '(?i)magistrate|scoring|cyber ?patriot|\bccs\b|aeacus|phocus|sarpedon'
 }
 # The primary/auto-login account keeps a non-expiring password: READMEs warn

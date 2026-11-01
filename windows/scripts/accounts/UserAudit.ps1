@@ -11,7 +11,8 @@ Write-Log -Level Info 'User Audit: enumerating local accounts.'
 # Built-in local users and the Administrators group are identified by SID,
 # so renames, localization and same-named domain users do not alter the audit.
 $users = @(Get-LocalUser | Select-Object Name, Enabled, PasswordRequired, PasswordExpires, SID)
-$isBuiltIn = { param($user) "$($user.SID.Value)" -match '^S-1-5-21-(?:\d+-){3}(?:500|501|503|504)$' }
+# Built-in accounts plus machine/trust accounts (names ending in '$', e.g. a domain controller's DC$).
+$isBuiltIn = { param($user) "$($user.SID.Value)" -match '^S-1-5-21-(?:\d+-){3}(?:500|501|503|504)$' -or "$($user.Name)" -match '\$$' }
 $adminSids = @(); $adminMembershipVerified = $false
 try {
 	$adminGroup = Get-LocalGroup -SID 'S-1-5-32-544' -ErrorAction Stop

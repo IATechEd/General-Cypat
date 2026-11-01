@@ -103,13 +103,19 @@ $readmeText = Get-ScenarioReadmeText -NoOpen
 $fromReadme = @()
 if ($readmeText) {
 	foreach ($entry in (ConvertFrom-ReadmeText -Text $readmeText).CriticalServices) {
-		$svc = Get-Service -Name $entry -ErrorAction SilentlyContinue
-		if (-not $svc) { $svc = Get-Service -DisplayName $entry -ErrorAction SilentlyContinue }
-		# Role names ("RDP", "SMB") stand for one or more real services.
-		$aliased = @(Get-ReadmeServiceAlias -Entry $entry | ForEach-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue })
+		# Role names ("RDP", "SMB", "DHCP") stand for one or more real services, and the role
+		# wins over a literal service-name match: "DHCP" is the DHCP *Client* service ('Dhcp',
+		# names are case-insensitive), not the DHCP server role.
+		$aliasNames = @(Get-ReadmeServiceAlias -Entry $entry)
+		$aliased = @($aliasNames | ForEach-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue })
+		$svc = $null
+		if ($aliasNames.Count -eq 0) {
+			$svc = Get-Service -Name $entry -ErrorAction SilentlyContinue
+			if (-not $svc) { $svc = Get-Service -DisplayName $entry -ErrorAction SilentlyContinue }
+		}
 		if ($aliased.Count -gt 0) { $fromReadme += @($aliased | ForEach-Object { $_.Name }) }
 		if ($svc) { $fromReadme += @($svc | ForEach-Object { $_.Name }) }
-		elseif ($aliased.Count -eq 0) { Write-Log -Level Warn "README critical service '$entry' doesn't match any installed service name - protect it by hand in cnf\scenario.psd1." }
+		elseif ($aliased.Count -eq 0 -and $aliasNames.Count -eq 0) { Write-Log -Level Warn "README critical service '$entry' doesn't match any installed service name - protect it by hand in cnf\scenario.psd1." }
 	}
 }
 $Scenario.CriticalServices = @(@($Scenario.CriticalServices) + $fromReadme + 'CSSClient' | Where-Object { $_ } | Select-Object -Unique)

@@ -1,6 +1,18 @@
 [CmdletBinding(SupportsShouldProcess)]
 param()
 
+# The snapshot (netsh export) and every rule cmdlet need the Windows Firewall service
+# (mpssvc) and the Base Filtering Engine. Images plant mpssvc as Disabled, so start them
+# first; the required-access preparation below follows immediately. A preview cannot start
+# anything and cannot read rules while the service is down, so it reports that and stops.
+$notRunning = @('BFE', 'mpssvc' | Where-Object { (Get-Service -Name $_ -ErrorAction SilentlyContinue).Status -ne 'Running' })
+if ($notRunning.Count -gt 0 -and -not (Test-DryRun)) { Enable-RequiredService -Name $notRunning }
+$firewallServicesUp = @('BFE', 'mpssvc' | Where-Object { (Get-Service -Name $_ -ErrorAction SilentlyContinue).Status -ne 'Running' }).Count -eq 0
+if (-not $firewallServicesUp) {
+	if (Test-DryRun) { Write-Log -Level Info 'Firewall: the Windows Firewall service is not running, so rules cannot be read in a preview; a real run starts it first.'; return }
+	throw 'The Windows Firewall service (mpssvc/BFE) is not running and could not be started; firewall left unchanged. Review the service permissions/start configuration and retry.'
+}
+
 Write-Log -Level Info 'Firewall: capturing rollback snapshot.'
 $null = Backup-CategoryState -Category Firewall
 
@@ -36,6 +48,7 @@ function Resolve-ServiceExecutable {
 # critical Windows service, and adds a program rule for third-party ones.
 #
 $requiredAccessReady = $true
+$script:reportedBlockSets = @()
 $critical = @($Scenario.CriticalServices)
 if ($Scenario.RdpRequired) { $critical += 'TermService' }
 $builtInGroups = @{
@@ -45,6 +58,11 @@ $builtInGroups = @{
 	FTPSVC       = @{ DisplayGroup = 'FTP Server'; Label = 'IIS FTP' }
 	DNS          = @{ DisplayGroup = 'DNS Service'; Label = 'DNS Server' }
 	sshd         = @{ Name = 'OpenSSH-Server-In-TCP'; Label = 'OpenSSH' }
+	# Domain controller roles: the stock rule groups carry the LDAP/Kerberos/RPC/DHCP
+	# ports, so default-deny inbound must keep them enabled.
+	NTDS         = @{ DisplayGroup = 'Active Directory Domain Services'; Label = 'Active Directory Domain Services' }
+	KDC          = @{ DisplayGroup = 'Kerberos Key Distribution Center'; Label = 'Kerberos KDC' }
+	DHCPServer   = @{ DisplayGroup = 'DHCP Server'; Label = 'DHCP Server' }
 }
 foreach ($name in ($critical | Where-Object { $_ -and $_ -ne 'CSSClient' } | Select-Object -Unique)) {
 	if ($builtInGroups.ContainsKey($name)) {
@@ -70,7 +88,23 @@ foreach ($name in ($critical | Where-Object { $_ -and $_ -ne 'CSSClient' } | Sel
 			# filter intersection analysis, any explicit block needs review.
 			$blocks = @(Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop |
 				Where-Object { $_.Direction -eq 'Inbound' -and $_.Enabled -eq 'True' -and $_.Action -eq 'Block' })
-			if ($blocks.Count -gt 0) { throw "Critical service ${name}: explicit inbound block rules require review before firewall activation." }
+			if ($blocks.Count -gt 0) {
+				# A block that already applies on an enabled profile is not made worse by default-deny
+				# (typically a Group Policy rule blocking RDP): report it and leave it alone. A block on a
+				# profile that is currently OFF would take effect for the first time on activation, so that
+				# still needs a human first.
+				$enabledProfiles = @(Get-NetFirewallProfile -ErrorAction Stop | Where-Object { "$($_.Enabled)" -eq 'True' } | ForEach-Object { "$($_.Name)" })
+				$newlyEffective = @($blocks | Where-Object {
+						$blockProfiles = if (-not $_.Profile -or "$($_.Profile)" -match 'Any|All|^0$') { @('Domain', 'Private', 'Public') } else { @("$($_.Profile)" -split ',\s*') }
+						@($blockProfiles | Where-Object { $_ -notin $enabledProfiles }).Count -gt 0
+					})
+				if ($newlyEffective.Count -gt 0) { throw "Critical service ${name}: explicit inbound block rules require review before firewall activation." }
+				$blockKey = (@($blocks | ForEach-Object { $_.Name }) | Sort-Object) -join '|'
+				if ($script:reportedBlockSets -notcontains $blockKey) {
+				$script:reportedBlockSets += $blockKey
+				Write-Log -Level Warn "Critical service ${name}: $($blocks.Count) explicit inbound block rule(s) already apply on enabled profiles and are left unchanged ($((@($blocks | Select-Object -First 3 | ForEach-Object { $_.Name }) -join ', '))). If they block access the README needs (for example RDP), fix the policy that delivers them."
+				}
+			}
 			$profiles = @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop)
 			if ($profiles.Count -ne 3 -or @($profiles | Where-Object { $_.AllowLocalFirewallRules -eq 'False' -or $_.AllowInboundRules -eq 'False' }).Count -gt 0) {
 				throw "Critical service ${name}: effective profile policy could not assure inbound allow rules."

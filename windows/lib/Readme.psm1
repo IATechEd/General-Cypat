@@ -39,7 +39,10 @@ function Get-ReadmeServiceAlias {
 	param([Parameter(Mandatory)][string]$Entry)
 	$term = ($Entry -replace '[^\w\s.+-]', ' ').Trim()
 	switch -Regex ($term) {
-		'(?i)^(RDP|Remote\s+Desktop|Terminal\s+Services?)$' { return @('TermService') }
+		# "RDP", "RDP with IPsec", "Remote Desktop (NLA)" ...
+		'(?i)\b(RDP|Remote\s+Desktop|Terminal\s+Services?)\b' { return @('TermService') }
+		'(?i)^(AD(\s*DS)?|AD\s+Domain\s+Services|Active\s+Directory(\s+Domain\s+Services)?|Domain\s+Controller)$' { return @('NTDS', 'KDC') }
+		'(?i)^(DHCP|DHCP\s+Server)$' { return @('DHCPServer') }
 		'(?i)^(SMB|CIFS|File\s+(and\s+Printer\s+)?Shar(e|ing)|Samba|Network\s+Shares?)$' { return @('LanmanServer') }
 		'(?i)^(DNS|DNS\s+Server)$' { return @('DNS') }
 		'(?i)^(IIS|Web(\s+Server)?|World\s+Wide\s+Web(\s+Publishing)?|HTTP)$' { return @('W3SVC') }

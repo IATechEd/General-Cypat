@@ -62,10 +62,14 @@ foreach ($allow in 'Do NOT attempt to upgrade the operating system on this machi
 }
 # Role names map to real service names.
 if ((Get-ReadmeServiceAlias -Entry 'RDP') -notcontains 'TermService') { throw 'RDP must map to TermService.' }
+if ((Get-ReadmeServiceAlias -Entry 'RDP with IPsec') -notcontains 'TermService') { throw 'RDP with IPsec must map to TermService.' }
+if ((Get-ReadmeServiceAlias -Entry 'Remote Desktop (NLA)') -notcontains 'TermService') { throw 'Remote Desktop (NLA) must map to TermService.' }
+if (((Get-ReadmeServiceAlias -Entry 'AD DS') -join ',') -ne 'NTDS,KDC') { throw 'AD DS must map to NTDS and KDC.' }
+if ((Get-ReadmeServiceAlias -Entry 'DHCP') -notcontains 'DHCPServer') { throw 'DHCP must map to DHCPServer.' }
 if ((Get-ReadmeServiceAlias -Entry 'SMB') -notcontains 'LanmanServer') { throw 'SMB must map to LanmanServer.' }
 if (@(Get-ReadmeServiceAlias -Entry 'Notepad++').Count -ne 0) { throw 'Unknown terms must map to nothing.' }
 # Helper services without a listener would make Firewall.ps1 fail closed; never alias to them.
-foreach ($term in 'RDP', 'SMB', 'DNS', 'IIS', 'FTP', 'SSH', 'SQL Server', 'MySQL') {
+foreach ($term in 'RDP', 'RDP with IPsec', 'SMB', 'DNS', 'IIS', 'FTP', 'SSH', 'SQL Server', 'MySQL', 'AD DS', 'DHCP') {
 	foreach ($helper in 'UmRdpService', 'SessionEnv', 'LanmanWorkstation', 'WAS') {
 		if ((Get-ReadmeServiceAlias -Entry $term) -contains $helper) { throw "$term must not alias to helper service $helper." }
 	}

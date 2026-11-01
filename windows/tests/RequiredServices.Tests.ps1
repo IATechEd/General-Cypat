@@ -112,6 +112,7 @@ foreach ($mode in @('critical','readme','ordinary')) {
 }
 
 function Enable-RequiredService { param($Name) }
+$global:serviceStates = @{ BFE = [pscustomobject]@{ StartType = 'Automatic'; Status = 'Running' }; mpssvc = [pscustomobject]@{ StartType = 'Automatic'; Status = 'Running' } }
 function Get-CimInstance { param($ClassName, $Filter) if (-not $global:missingService) { [pscustomobject]@{ PathName=$global:commandLine } } }
 function Test-Path { param($LiteralPath, $Path, $PathType) return $LiteralPath -in $global:files }
 function New-NetFirewallRule {
@@ -128,7 +129,8 @@ function Get-NetFirewallRule {
     if (-not $global:inactiveRule) { return $global:activeRule }
 }
 function Get-NetFirewallApplicationFilter { [CmdletBinding()] param([Parameter(ValueFromPipeline)]$InputObject) process { [pscustomobject]@{ Program=$InputObject.Program } } }
-function Get-NetFirewallProfile { [CmdletBinding()] param($PolicyStore) foreach ($profile in 1..3) { [pscustomobject]@{ AllowLocalFirewallRules=$global:localRules; AllowInboundRules='True' } } }
+function Get-NetFirewallProfile { [CmdletBinding()] param($PolicyStore) foreach ($profile in 'Domain','Private','Public') { [pscustomobject]@{ Name=$profile; Enabled=$global:profilesEnabled; AllowLocalFirewallRules=$global:localRules; AllowInboundRules='True' } } }
+$global:profilesEnabled = $null
 function Remove-NetFirewallRule { [CmdletBinding()] param([Parameter(ValueFromPipeline)]$InputObject) process { $global:removedRules += $InputObject.Name; $global:events += 'remove' } }
 function Set-NetFirewallProfile { param($Profile, $Enabled, $DefaultInboundAction, $DefaultOutboundAction, $NotifyOnListen, $LogBlocked, $LogAllowed, $LogMaxSizeKilobytes, $LogFileName) $global:events += 'profile' }
 $firewall=Join-Path $PSScriptRoot '../scripts/firewall/Firewall.ps1'
@@ -201,4 +203,27 @@ foreach ($critical in 'LanmanServer', 'TermService') {
         else { Assert-True (($global:events -join ',') -eq 'activate,profile,profile,profile,profile') 'Activation must follow successful required-access checks.' }
     }
 }
+# A block rule that already applies on ENABLED profiles (e.g. a GPO rule blocking RDP) is reported, not fatal;
+# the same block on a profile that is currently OFF still stops the run.
+$Scenario=@{ CriticalServices=@('LanmanServer'); RdpRequired=$false }
+$global:inactiveRule=$false; $global:localRules='True'
+$global:blockRules=@([pscustomobject]@{ Name='gpo-rdp-block'; Direction='Inbound'; Enabled='True'; Action='Block'; Profile='Any' })
+$global:profilesEnabled='True'; $global:events=@(); $failedEnabled=$false
+try { & $firewall } catch { $failedEnabled=$true }
+Assert-True (-not $failedEnabled) 'A block that already applies on enabled profiles must not stop the firewall run.'
+Assert-True (($global:events -join ',') -eq 'activate,profile,profile,profile,profile') 'The run must continue to activation when blocks are already in effect.'
+$global:profilesEnabled=$null; $global:events=@(); $failedOff=$false
+try { & $firewall } catch { $failedOff=$true }
+Assert-True $failedOff 'A block on a profile that is currently off must still stop the run.'
+$global:blockRules=@(); $global:profilesEnabled=$null
+# Firewall service planted as Disabled/Stopped: a real run must fail clearly (not guess), a preview must report and change nothing.
+$global:serviceStates = @{ BFE = [pscustomobject]@{ StartType = 'Automatic'; Status = 'Running' }; mpssvc = [pscustomobject]@{ StartType = 'Disabled'; Status = 'Stopped' } }
+$global:dryRun = $false; $global:events = @(); $global:changes = @()
+$stoppedFailed = $false; try { & $firewall } catch { $stoppedFailed = $_.Exception.Message -match 'not running' }
+Assert-True $stoppedFailed 'A stopped firewall service that cannot be started must fail the real run with a clear message.'
+$global:dryRun = $true; $global:events = @()
+& $firewall -WhatIf
+Assert-True ($global:events.Count -eq 0 -and $global:changes.Count -eq 0) 'A preview with the firewall service down must change nothing.'
+$global:dryRun = $false
+$global:serviceStates = @{ BFE = [pscustomobject]@{ StartType = 'Automatic'; Status = 'Running' }; mpssvc = [pscustomobject]@{ StartType = 'Automatic'; Status = 'Running' } }
 Write-Host 'Built-in firewall activation checks passed.'
