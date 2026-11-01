@@ -66,3 +66,49 @@ Assert-Count 0 @(Get-ServiceCommandReview -Services @([pscustomobject]@{ Type=16
 # Other ProgramData locations are still reviewed.
 Assert-Count 1 @(Get-ServiceCommandReview -Services @([pscustomobject]@{ Type=16; PSChildName='Odd'; ImagePath='"C:\ProgramData\Odd\svc.exe"' })) 'Non-Microsoft ProgramData service is reported'
 Write-Host 'Extended persistence mock checks passed.'
+
+foreach ($preview in @($false,$true)) {
+ $WhatIfPreference = $preview
+ Assert-Count 0 @(Get-HostsFileReview -Lines @('# comment','','127.0.0.1 localhost','::1 localhost')) 'Stock hosts'
+ $rows = @(Get-HostsFileReview -Lines @('0.0.0.0 update.microsoft.com # private-secret-marker','10.0.0.2 intranet'))
+ Assert-Count 2 $rows 'Hosts mappings'
+ if ($rows[0].Finding -notmatch 'redirects a well-known security/update/search domain' -or ($rows.Finding -join '') -match 'private-secret-marker') { throw 'Hosts emphasis/sanitization failed' }
+ $old = [pscustomobject]@{ Subject='CN=Microsoft Root, O=Microsoft'; Issuer='CN=Microsoft Root, O=Microsoft'; FriendlyName=''; Thumbprint='old'; NotBefore=[datetime]'2000-01-01'; NotAfter=[datetime]'2035-01-01' }
+ $new = [pscustomobject]@{ Subject='CN=Microsoft Test Root, O=Example'; Issuer='CN=Microsoft Test Root, O=Example'; Thumbprint='new'; NotBefore=[datetime]'2025-01-01'; NotAfter=[datetime]'2035-01-01' }
+ Assert-Count 0 @(Get-RootCertificateReview -Certificates @($old) -InstallDate '2020-01-01') 'Old root'
+ Assert-Count 1 @(Get-RootCertificateReview -Certificates @($new) -InstallDate '2020-01-01') 'Recent branded root'
+ $long = [pscustomobject]@{ Subject='CN=Test, O=Example'; Issuer='CN=Test, O=Example'; NotBefore=[datetime]'2000-01-01'; NotAfter=(Get-Date).AddYears(26); Thumbprint='long' }
+ $odd = [pscustomobject]@{ Subject='CN=Test'; Issuer='CN=Other'; NotBefore=[datetime]'2000-01-01'; NotAfter=[datetime]'2035-01-01'; Thumbprint='odd' }
+ Assert-Count 2 @(Get-RootCertificateReview -Certificates @($long,$odd) -InstallDate '2020-01-01') 'Root structural heuristics'
+ Assert-Count 0 @(Get-RootCertificateReview -Certificates @() -InstallDate '2020-01-01') 'Empty roots'
+ Assert-Count 2 @(Get-PowerShellModuleReview -Modules @(
+  [pscustomobject]@{ Name='DSInternals'; ModuleBase='C:\Program Files\WindowsPowerShell\Modules\DSInternals' },
+  [pscustomobject]@{ Name='Example'; ModuleBase='C:\Users\Alice\AppData\Local\Modules' }
+ )) 'Module positives'
+ Assert-Count 0 @(Get-PowerShellModuleReview -Modules @(
+  [pscustomobject]@{ Name='Microsoft.PowerShell.Management'; ModuleBase='C:\Windows\System32\WindowsPowerShell\v1.0\Modules' },
+  [pscustomobject]@{ Name='Microsoft.Example'; ModuleBase='C:\Program Files\WindowsPowerShell\Modules' },
+  [pscustomobject]@{ Name='Posh-SSH'; ModuleBase='C:\Program Files\WindowsPowerShell\Modules' }
+ )) 'Module negatives'
+ Assert-Count 1 @(Get-RdpShadowRuleReview -Rules @([pscustomobject]@{ DisplayName='Remote Desktop - Shadow (TCP-In)'; Name='RemoteDesktop-Shadow-In-TCP'; Profile='Any' }) -ShadowPolicy 0) 'Shadow rule'
+ Assert-Count 0 @(Get-RdpShadowRuleReview -Rules @([pscustomobject]@{ DisplayName='Remote Desktop (TCP-In)'; Name='RDP' }) -ShadowPolicy 0) 'Ordinary RDP'
+ foreach ($policy in @(1,2)) { Assert-Count 1 @(Get-RdpShadowRuleReview -Rules @() -ShadowPolicy $policy) 'Shadow policy' }
+ Assert-Count 0 @(Get-RdpShadowRuleReview -Rules @() -ShadowPolicy $null) 'Null policy'
+ Assert-Count 0 @(Get-RdpShadowRuleReview -Rules @()) 'Absent registry policy'
+ $savedDrive = $env:SystemDrive
+ try {
+  $env:SystemDrive = 'C:'
+  Assert-Count 1 @(Get-ExtraVolumeReview -Volumes @(
+   [pscustomobject]@{ DriveType='Fixed'; DriveLetter='D'; FileSystemLabel='Data'; Size=1000; SizeRemaining=400 },
+   [pscustomobject]@{ DriveType=3; DriveLetter='C'; FileSystemLabel='Windows' },
+   [pscustomobject]@{ DriveType=3; DriveLetter='R'; FileSystemLabel='Recovery' },
+   [pscustomobject]@{ DriveType=3; DriveLetter=$null; FileSystemLabel='' },
+   [pscustomobject]@{ DriveType=2; DriveLetter='E'; FileSystemLabel='USB' }
+  )) 'Extra fixed volumes'
+  $rows = @(Get-ExtraVolumeReview -Volumes @([pscustomobject]@{ DriveType=3; DeviceID='D:'; VolumeName='Data'; Size=1000; FreeSpace=400 }))
+  Assert-Count 1 $rows 'LogicalDisk fallback evidence'
+  if ($rows[0].Finding -notmatch '600 bytes') { throw 'Used size missing' }
+ } finally { $env:SystemDrive = $savedDrive }
+}
+$WhatIfPreference = $false
+Write-Host 'Additional persistence checks passed with and without WhatIf.'

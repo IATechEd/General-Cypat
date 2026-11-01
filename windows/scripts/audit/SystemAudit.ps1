@@ -25,6 +25,11 @@ $persistenceChecks = [ordered]@{
 	'accessibility binaries' = { Get-AccessibilityReview }
 	'COM registrations'      = { Get-ComHijackReview }
 	'extension DLLs'         = { Get-ExtensionDllReview }
+	'hosts file'             = { Get-HostsFileReview }
+	'root certificates'      = { Get-RootCertificateReview }
+	'PowerShell modules'     = { Get-PowerShellModuleReview }
+	'RDP shadow access'      = { Get-RdpShadowRuleReview }
+	'extra fixed volumes'    = { Get-ExtraVolumeReview }
 }
 foreach ($checkName in $persistenceChecks.Keys) {
 	try {

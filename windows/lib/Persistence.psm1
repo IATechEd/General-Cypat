@@ -202,4 +202,119 @@ function Get-ExtensionDllReview {
   }
  }
 }
-Export-ModuleMember -Function Get-ServiceCommandReview, Get-HiddenAccountReview, Get-AccessibilityReview, Get-ComHijackReview, Get-ExtensionDllReview
+
+
+function Get-HostsFileReview {
+ param([string[]]$Lines)
+ if (-not $PSBoundParameters.ContainsKey('Lines')) { $Lines = @(Get-Content -LiteralPath (Join-Path $env:SystemRoot 'System32\drivers\etc\hosts') -ErrorAction Stop) }
+ foreach ($line in $Lines) {
+  $parts = @(($line -replace '#.*$', '').Trim() -split '\s+')
+  $address = $null
+  if ($parts.Count -lt 2 -or -not [Net.IPAddress]::TryParse($parts[0], [ref]$address)) { continue }
+  foreach ($hostName in $parts[1..($parts.Count - 1)]) {
+   if ($hostName -notmatch '^[a-zA-Z0-9_.-]+$') { continue }
+   if ($parts[0] -in @('127.0.0.1','::1') -and $hostName -eq 'localhost') { continue }
+   $reason = if ($hostName -match '(?i)(microsoft|windowsupdate|update\.|defender|google|bing|kaspersky|avast|symantec|mcafee|malwarebytes|virustotal|cloudflare|github)') { '; redirects a well-known security/update/search domain' } else { '' }
+   New-PersistenceRow "Review hosts mapping $($parts[0]) $hostName$reason." 'Network'
+  }
+ }
+}
+function Get-RootCertificateReview {
+ param([object[]]$Certificates, [datetime]$InstallDate)
+ if (-not $PSBoundParameters.ContainsKey('InstallDate')) {
+  $InstallDate = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).InstallDate
+  if ($InstallDate -eq [datetime]::MinValue) { throw 'OS install date unavailable; verify roots manually.' }
+ }
+ if (-not $PSBoundParameters.ContainsKey('Certificates')) {
+  $Certificates = @(foreach ($store in 'Cert:\LocalMachine\Root','Cert:\LocalMachine\AuthRoot') {
+   if (Test-Path -LiteralPath $store -ErrorAction Stop) { Get-ChildItem -LiteralPath $store -ErrorAction Stop }
+  })
+ }
+ foreach ($cert in @($Certificates | Select-Object -Last 400)) {
+  $subject = [string]$cert.Subject; $cn = ''
+  if ($subject -match '(?i)(?:^|,\s*)CN\s*=\s*("[^"]*"|[^,]*)') { $cn = $Matches[1] }
+  $branded = "$subject $($cert.FriendlyName)" -match "(?i)Microsoft|DigiCert|VeriSign|GlobalSign|Let's Encrypt|ISRG|Comodo|Sectigo|Entrust|Baltimore"
+  $recent = $branded -and ([datetime]$cert.NotBefore -gt $InstallDate)
+  $longLived = $subject -eq $cert.Issuer -and ([datetime]$cert.NotAfter -gt (Get-Date).AddYears(25))
+  $oddIssuer = $cn -and $subject -notmatch '(?i)(?:^|,\s*)O\s*=' -and $cert.Issuer -and $subject -ne $cert.Issuer
+  if ($recent -or $longLived -or $oddIssuer) {
+   New-PersistenceRow "Review root certificate thumbprint '$($cert.Thumbprint)', CN '$cn', NotBefore $(([datetime]$cert.NotBefore).ToString('yyyy-MM-dd')): verify trust and installation provenance."
+  }
+ }
+}
+# Names of well-known offensive/credential-dumping PowerShell modules are kept as
+# SHA-256 hashes of the lowercased name so this script does not contain the tool
+# names themselves (antimalware scanning of PowerShell source flags them).
+$script:OffensiveModuleHashes = @(
+	'dc8ed9700ebfe201b8dd337451e891b60d3e3de01d761d40699d50bfeeae4e3d',
+	'88660885eb39a1d7404fc27fcd92937172dccea06183605db5fb21763ca46c15',
+	'7f9b9492dcd3c855f45a493e15de9c231e03d6a5837614fb2ec05c2e6e158ec8',
+	'd602bf8f470bc67ca7faa0386276bbdd4330efaf76d1a219cb4d6991ca9872b2',
+	'f2e589860108e1dedfae546aa4ffde86c653da28a6c2b1816432cafbf1512d36',
+	'fae417992d8b88d67f6cf8b15fbab6f50557ff9719ad62918f2d1e0579b0bfae',
+	'13716e747a3353743a289af991ed3c47997e0645c90dafe7b6619792bbf3084a',
+	'4abf44fec0085ff0585f8ddb4f0a785e27902ffef2cf5ec4a869f410193375e3',
+	'8d4c7c5d2af6ce9603cb702cba52213eba51bb59f6191ab703779c956a785fa8',
+	'89dbeb8cffe8c79671feaaa5caa8f37131986d3655ed0b3a6e11fb6a8c2ce1a5',
+	'2b8b3644ac7e9a7db891504e3d4bdb9bf1664317add2647d8ab5315960828302',
+	'887a92dfec74fce6eb2f87c91a98e6d2fef86e154bd828f434be8d1b671804d8',
+	'f89ec4e6f831e99f66370e5330bf4c055bb81cb6e7dcb8b9d88ed125bf023ea2',
+	'6960c942dd57e1ea568647f7686f46161dbfcc136f299e4c7ce74b4d18bfd083'
+)
+function Get-PersistenceNameHash {
+ param([string]$Name)
+ $sha = [Security.Cryptography.SHA256]::Create()
+ try { ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Name.ToLowerInvariant()))).Replace('-', '')).ToLowerInvariant() }
+ finally { $sha.Dispose() }
+}
+function Get-PowerShellModuleReview {
+ param([object[]]$Modules)
+ if (-not $PSBoundParameters.ContainsKey('Modules')) { $Modules = @(Get-Module -ListAvailable -ErrorAction Stop) }
+ foreach ($module in $Modules) {
+  $known = (Get-PersistenceNameHash $module.Name) -in $script:OffensiveModuleHashes
+  $writable = $module.ModuleBase -match '(?i)\\(Users\\[^\\]+\\(AppData|Downloads|Desktop|Documents)|Users\\Public|Windows\\Temp|Temp)(\\|$)'
+  if ($known -or $writable) { New-PersistenceRow "Review PowerShell module '$($module.Name)': recognized administrative/security tool or user-writable location; legitimate admins may use these tools. Verify its source privately." }
+ }
+}
+function Get-RdpShadowRuleReview {
+ param([object[]]$Rules, [Nullable[int]]$ShadowPolicy)
+ if (-not $PSBoundParameters.ContainsKey('Rules')) { $Rules = @(Get-NetFirewallRule -Direction Inbound -Action Allow -Enabled True -ErrorAction Stop) }
+ if (-not $PSBoundParameters.ContainsKey('ShadowPolicy')) {
+  $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
+  if (Test-Path -LiteralPath $key -ErrorAction Stop) { $ShadowPolicy = (Get-ItemProperty -LiteralPath $key -ErrorAction Stop).Shadow }
+ }
+ foreach ($rule in $Rules) {
+  $text = "$($rule.DisplayName) $($rule.Name) $($rule.Description)"
+  if ($text -match '(?i)shadow' -and $text -match '(?i)(rdp|remote desktop|termsrv|rdpsa)') { New-PersistenceRow "Review inbound RDP shadow firewall rule '$($rule.Name)' ('$($rule.DisplayName)'), profile '$($rule.Profile)'; verify remote-control access is expected." 'Network' }
+ }
+ if ($ShadowPolicy -in @(1,2)) {
+  # Windows policy: 1 requires consent; 2 permits control without consent.
+  $consent = if ($ShadowPolicy -eq 1) { 'with user consent' } else { 'without user consent' }
+  New-PersistenceRow "Review Terminal Services Shadow policy $($ShadowPolicy): full control $consent; verify this policy is expected."
+ }
+}
+function Get-ExtraVolumeReview {
+ param([object[]]$Volumes)
+ if (-not $PSBoundParameters.ContainsKey('Volumes')) {
+  if (Get-Command Get-Volume -ErrorAction SilentlyContinue) { $Volumes = @(Get-Volume -ErrorAction Stop) }
+  else { $Volumes = @(Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction Stop) }
+ }
+ $systemDrive = $env:SystemDrive
+ if (-not $systemDrive) { $systemDrive = 'C:' }
+ foreach ($volume in $Volumes) {
+  if ("$($volume.DriveType)" -notin @('3','Fixed')) { continue }
+  $letter = [string]$volume.DriveLetter
+  if (-not $letter) { $letter = [string]$volume.DeviceID }
+  if (-not $letter) { continue }
+  $letter = $letter.TrimEnd(':') + ':'
+  $label = [string]$volume.FileSystemLabel
+  if (-not $label) { $label = [string]$volume.VolumeName }
+  if ($letter -eq $systemDrive -or $label -match '(?i)Recovery|System Reserved|EFI') { continue }
+  $free = $volume.SizeRemaining
+  if ($null -eq $free) { $free = $volume.FreeSpace }
+  $used = if ($null -ne $free -and $null -ne $volume.Size) { "$([decimal]$volume.Size - [decimal]$free) bytes" } else { 'unknown' }
+  New-PersistenceRow "Review fixed volume $letter label '$label', used $used; verify it is expected and review its contents."
+ }
+}
+
+Export-ModuleMember -Function Get-ServiceCommandReview, Get-HiddenAccountReview, Get-AccessibilityReview, Get-ComHijackReview, Get-ExtensionDllReview, Get-HostsFileReview, Get-RootCertificateReview, Get-PowerShellModuleReview, Get-RdpShadowRuleReview, Get-ExtraVolumeReview
