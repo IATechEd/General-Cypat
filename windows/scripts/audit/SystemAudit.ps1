@@ -307,7 +307,11 @@ $standardRoot = '^(Windows|Program Files|Program Files \(x86\)|ProgramData|Users
 $scanRoots = @(Get-ChildItem -Path "$env:SystemDrive\Users" -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notin 'All Users', 'Default User' } | ForEach-Object { $_.FullName }) +
 	@(Get-ChildItem -Path $env:ProgramData -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^(Microsoft|Packages|regid\.|USOShared|USOPrivate|ssh|Package Cache|VMware|cypat-agent)' } | ForEach-Object { $_.FullName }) +
 	@(Get-ChildItem -Path "$env:SystemDrive\" -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch $standardRoot } | ForEach-Object { $_.FullName }) +
-	@("$env:windir\Temp") + @(Get-ChildItem -Path "$env:SystemDrive\" -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+	@("$env:windir\Temp") + @(Get-ChildItem -Path "$env:SystemDrive\" -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) +
+	# Startup/logon scripts and unattended-install files are common places for a
+	# plaintext administrator password; list them for review (never altered).
+	@("$env:windir\System32\GroupPolicy\Machine\Scripts", "$env:windir\System32\GroupPolicy\User\Scripts", "$env:windir\SYSVOL\domain\scripts",
+		"$env:windir\Panther", "$env:windir\System32\Sysprep" | Where-Object { Test-Path -LiteralPath $_ -PathType Container })
 $allFiles = foreach ($r in $scanRoots) {
 	if (Test-Path -LiteralPath $r -PathType Leaf) { Get-Item -LiteralPath $r -Force -ErrorAction SilentlyContinue }
 	else { Get-ChildItem -LiteralPath $r -Recurse -File -Force -ErrorAction SilentlyContinue }
@@ -324,7 +328,9 @@ $files = @($allFiles | Where-Object {
 
 # Keep content scanning bounded. File names and hashes are recorded, but the
 # possible secret itself is never copied into the report or log.
-$credentialCandidates = @($files | Where-Object { $_.Extension.ToLower() -in $credentialTextExt -and $_.Length -gt 0 -and $_.Length -le 128KB })
+$scriptCredentialExt = '.ps1', '.bat', '.cmd', '.vbs'
+$scriptCredentialDir = '(?i)\\(GroupPolicy\\(Machine|User)\\Scripts|SYSVOL\\domain\\(scripts|Policies\\[^\\]+\\(Machine|User)\\Scripts)|Panther|Sysprep)\\'
+$credentialCandidates = @($files | Where-Object { ($_.Extension.ToLower() -in $credentialTextExt -or ($_.Extension.ToLower() -in $scriptCredentialExt -and $_.FullName -match $scriptCredentialDir)) -and $_.Length -gt 0 -and $_.Length -le 128KB })
 $credentialLimit = 20000
 if ($credentialCandidates.Count -gt $credentialLimit) { Write-Log -Level Warn "Credential-content scan limited to the first $credentialLimit of $($credentialCandidates.Count) candidate files; inspect remaining files manually." }
 foreach ($f in ($credentialCandidates | Select-Object -First $credentialLimit)) {
