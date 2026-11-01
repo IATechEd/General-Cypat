@@ -65,6 +65,9 @@ if ((Get-ReadmeServiceAlias -Entry 'RDP') -notcontains 'TermService') { throw 'R
 if ((Get-ReadmeServiceAlias -Entry 'RDP with IPsec') -notcontains 'TermService') { throw 'RDP with IPsec must map to TermService.' }
 if ((Get-ReadmeServiceAlias -Entry 'Remote Desktop (NLA)') -notcontains 'TermService') { throw 'Remote Desktop (NLA) must map to TermService.' }
 if (((Get-ReadmeServiceAlias -Entry 'AD DS') -join ',') -ne 'NTDS,KDC') { throw 'AD DS must map to NTDS and KDC.' }
+foreach ($web in 'Apache', 'Apache HTTP Server', 'Apache2.4', 'httpd') { if ((Get-ReadmeServiceAlias -Entry $web) -notcontains 'Apache2.4') { throw "$web must map to Apache2.4." } }
+if ((Get-ReadmeServiceAlias -Entry 'FileZilla Server') -notcontains 'FileZillaServer') { throw 'FileZilla Server must map to FileZillaServer.' }
+if (@(Get-ReadmeServiceAlias -Entry 'PHP').Count -ne 0) { throw 'PHP has no service of its own.' }
 if ((Get-ReadmeServiceAlias -Entry 'DHCP') -notcontains 'DHCPServer') { throw 'DHCP must map to DHCPServer.' }
 if ((Get-ReadmeServiceAlias -Entry 'SMB') -notcontains 'LanmanServer') { throw 'SMB must map to LanmanServer.' }
 if (@(Get-ReadmeServiceAlias -Entry 'Notepad++').Count -ne 0) { throw 'Unknown terms must map to nothing.' }

@@ -49,7 +49,10 @@ function Get-ReadmeServiceAlias {
 		'(?i)^(FTP|FTP\s+Server)$' { return @('FTPSVC') }
 		'(?i)^(SSH|OpenSSH)$' { return @('sshd') }
 		'(?i)^(SQL(\s+Server)?|MS\s*SQL|MSSQL)$' { return @('MSSQLSERVER') }
-		'(?i)^(MySQL|MariaDB)$' { return @('MySQL', 'MariaDB') }
+		'(?i)^(MySQL|MariaDB)$' { return @('MySQL', 'MariaDB', 'MySQL80', 'MySQL57', 'MySQL56') }
+		# Web server entries: "Apache", "Apache HTTP Server", "Apache2.4", "httpd"
+		'(?i)^(Apache(\s*HTTP(\s*Server)?)?|Apache\s*2(\.\d)?|httpd)$' { return @('Apache2.4', 'Apache2.2', 'Apache2', 'Apache', 'httpd') }
+		'(?i)^FileZilla(\s*Server)?$' { return @('FileZillaServer') }
 		default { return @() }
 	}
 }
