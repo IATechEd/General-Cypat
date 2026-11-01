@@ -128,6 +128,81 @@ function Set-ServiceKeySecurity {
     try { $key.SetAccessControl($Security) } finally { $key.Dispose() }
 }
 
+# Native commands are isolated so mock tests never invoke the service controller.
+function Get-ServiceObjectSddl {
+    param($Name)
+    $output = & sc.exe sdshow $Name
+    if ($LASTEXITCODE -ne 0) { throw "sc.exe sdshow failed for $Name (exit $LASTEXITCODE)." }
+    $sddl = @($output | Where-Object { $_ -match '^D:' })
+    if ($sddl.Count -ne 1) { throw 'Service object SDDL unavailable or ambiguous.' }
+    return [string]$sddl[0]
+}
+
+function Set-ServiceObjectSddl {
+    param($Name, $Sddl)
+    & sc.exe sdset $Name $Sddl | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "sc.exe sdset failed for $Name (exit $LASTEXITCODE)." }
+}
+
+function ConvertFrom-ServiceObjectSddl {
+    param($Sddl)
+    return [Security.AccessControl.RawSecurityDescriptor]::new($Sddl)
+}
+
+function Save-ServiceObjectAclSnapshot {
+    param($Name, $Sddl)
+    try {
+        $root = $null
+        if (Get-Command Get-StateRoot -ErrorAction SilentlyContinue) { $root = Get-StateRoot }
+        if (-not $root) { throw 'No state root.' }
+        $dir = Join-Path $root 'Services'
+        New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
+        [pscustomobject]@{ Name=$Name; Sddl=$Sddl; Time=(Get-Date -Format o) } |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dir ("service-object-acl-{0}-{1}.json" -f $Name,[guid]::NewGuid())) -ErrorAction Stop
+    } catch {
+        Write-Log -Level Warn "Service object ACL snapshot unavailable; rollback is memory-only: $($_.Exception.Message)"
+    }
+}
+
+# Null means the object ACL is not the cause. False means do not try another
+# repair (declined, unreadable, or failed); true means the service is running.
+function Repair-RequiredServiceObjectAcl {
+    [CmdletBinding(SupportsShouldProcess)]
+    param($Name)
+    $original = $null; $changed = $false
+    try {
+        $original = Get-ServiceObjectSddl $Name
+        $descriptor = ConvertFrom-ServiceObjectSddl $original
+        $targets = @($descriptor.DiscretionaryAcl | Where-Object {
+            $_.AceQualifier -eq [Security.AccessControl.AceQualifier]::AccessAllowed -and
+            $_.SecurityIdentifier.Value -eq 'S-1-5-32-544' -and
+            ($_.AccessMask -band 0x2) -eq 0
+        })
+        if ($targets.Count -eq 0) { return $null }
+        if (Test-DryRun) { Write-Host "What if: Repair required service $Name object ACL"; return $false }
+        if (-not $PSCmdlet.ShouldProcess($Name, 'Repair required service object ACL')) { return $false }
+        if (-not (Confirm-Action "Repair object permissions on required service $Name")) {
+            Write-Log -Level Warn "Required service $Name object ACL repair declined (including unattended mode)."
+            return $false
+        }
+        Save-ServiceObjectAclSnapshot $Name $original
+        foreach ($ace in $targets) { $ace.AccessMask = 0xF01FF }
+        $updated = $descriptor.GetSddlForm([Security.AccessControl.AccessControlSections]::All)
+        $changed = $true
+        Set-ServiceObjectSddl $Name $updated
+        Set-Service -Name $Name -StartupType Automatic -ErrorAction Stop
+        if (-not (Start-RequiredServiceBounded $Name)) { throw 'Service did not reach Running within 30 seconds.' }
+        return $true
+    } catch {
+        Write-Log -Level Warn "Required service $Name object ACL repair unavailable/failed: $($_.Exception.Message)"
+        if ($changed) {
+            try { Set-ServiceObjectSddl $Name $original }
+            catch { Write-Log -Level Warn "Could not restore $Name original service object SDDL: $_" }
+        }
+        return $false
+    }
+}
+
 function Repair-RequiredServiceAcl {
     param($Name)
     $original = $null; $take = $null; $restore = $null; $changed = $false
@@ -212,7 +287,10 @@ function Enable-RequiredService {
                     Write-Log -Level Info "Required service $n was Disabled - set to Automatic."
                 } catch {
                     if (-not (Test-ServiceAccessDenied $_)) { throw }
-                    if (-not (Repair-RequiredServiceAcl $n)) { continue }
+                    $objectResult = Repair-RequiredServiceObjectAcl $n
+                    if ($null -eq $objectResult) {
+                        if (-not (Repair-RequiredServiceAcl $n)) { continue }
+                    } elseif (-not $objectResult) { continue }
                     $aclRepaired = $true
                 }
             }
