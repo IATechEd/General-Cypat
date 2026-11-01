@@ -29,6 +29,32 @@ function ConvertFrom-Html {
 	return [System.Net.WebUtility]::HtmlDecode($text)
 }
 
+function Get-ReadmeServiceAlias {
+	# README critical-service entries are often role names ("RDP", "SMB"), not
+	# service names. Return the Windows service names such a term stands for.
+	# Protecting a service is always the safe direction, so aliases may be broad.
+	param([Parameter(Mandatory)][string]$Entry)
+	$term = ($Entry -replace '[^\w\s.+-]', ' ').Trim()
+	switch -Regex ($term) {
+		'(?i)^(RDP|Remote\s+Desktop|Terminal\s+Services?)$' { return @('TermService', 'UmRdpService', 'SessionEnv') }
+		'(?i)^(SMB|CIFS|File\s+(and\s+Printer\s+)?Shar(e|ing)|Samba|Network\s+Shares?)$' { return @('LanmanServer', 'LanmanWorkstation') }
+		'(?i)^(DNS|DNS\s+Server)$' { return @('DNS') }
+		'(?i)^(DHCP|DHCP\s+Server)$' { return @('DHCPServer') }
+		'(?i)^(AD|AD\s*DS|Active\s+Directory(\s+Domain\s+Services)?|Domain\s+Controller)$' { return @('NTDS', 'Netlogon', 'KDC', 'DNS') }
+		'(?i)^(IIS|Web(\s+Server)?|World\s+Wide\s+Web(\s+Publishing)?|HTTP)$' { return @('W3SVC', 'WAS') }
+		'(?i)^(FTP|FTP\s+Server)$' { return @('FTPSVC', 'ftpsvc') }
+		'(?i)^(SSH|OpenSSH)$' { return @('sshd') }
+		'(?i)^(WinRM|Windows\s+Remote\s+Management|PowerShell\s+Remoting)$' { return @('WinRM') }
+		'(?i)^(SQL(\s+Server)?|MS\s*SQL|MSSQL)$' { return @('MSSQLSERVER') }
+		'(?i)^(MySQL|MariaDB)$' { return @('MySQL', 'MariaDB') }
+		'(?i)^(Print(ing)?|Print\s+Spooler)$' { return @('Spooler') }
+		'(?i)^(Windows\s+Update)$' { return @('wuauserv') }
+		'(?i)^(Windows\s+Defender|Defender)$' { return @('WinDefend') }
+		'(?i)^(Event\s+Log)$' { return @('EventLog') }
+		default { return @() }
+	}
+}
+
 function ConvertFrom-ReadmeText {
 	param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
 	$lists = @{
@@ -36,6 +62,7 @@ function ConvertFrom-ReadmeText {
 		Users            = [System.Collections.Generic.List[string]]::new()
 		CriticalServices = [System.Collections.Generic.List[string]]::new()
 	}
+	$alternates = [System.Collections.Generic.List[string]]::new()
 	$current = $null
 	$you = $null
 	$seenAdmins = $false
@@ -44,8 +71,8 @@ function ConvertFrom-ReadmeText {
 	$possibleOmittedEntry = $false
 	foreach ($raw in ($Text -split "\r?\n")) {
 		$line = $raw.Trim()
-		if ($line -match '^Authorized\s+Administrators?\b') { $current = $lists.Administrators; $seenAdmins = $true; $afterBlank = $false; continue }
-		if ($line -match '^Authorized\s+Users?\b') { $current = $lists.Users; $seenUsers = $true; $afterBlank = $false; continue }
+		if ($line -match '^Authorized\s+(Administrators?|Admins?)(\s+(and|&)\s+(Standard\s+)?Users?)?\s*:?\s*$') { $current = $lists.Administrators; $seenAdmins = $true; $afterBlank = $false; continue }
+		if ($line -match '^Authorized\s+(Standard\s+)?Users?\s*:?\s*$') { $current = $lists.Users; $seenUsers = $true; $afterBlank = $false; continue }
 		if ($line -match '^Critical\s+Services?\b') { $current = $lists.CriticalServices; $afterBlank = $false; continue }
 		if ($null -eq $current -and $afterBlank -and $line) {
 			# A username after a blank could be part of the preceding list.
@@ -55,6 +82,9 @@ function ConvertFrom-ReadmeText {
 		}
 		if ($null -eq $current) { continue }
 		if ($line -eq '') {
+			# Critical services are often one <li> per paragraph, so blank lines
+			# do not end that list; it ends at the next heading or prose line.
+			if ([object]::ReferenceEquals($current, $lists.CriticalServices)) { continue }
 			# A blank line ends the list once it has entries (lists are
 			# sometimes separated from their heading by a blank line too).
 			if ($current.Count -gt 0) { $afterBlank = [object]::ReferenceEquals($current, $lists.Administrators) -or [object]::ReferenceEquals($current, $lists.Users); $current = $null }
@@ -62,13 +92,23 @@ function ConvertFrom-ReadmeText {
 		}
 		if ($line -match '^password\s*:') { continue }
 		# Anything prose-like (a heading, a sentence) ends the list.
-		if ($line -match ':' -or $line -match '[.!?]$' -or ($line -split '\s+').Count -gt 4) {
+		# "Neymar Jr." / "Dr. Who"-style entries end in an abbreviation period but
+		# are names, not sentences. Only a short line whose last token is a known
+		# suffix or a single initial qualifies.
+		$nameWithSuffix = $line -match "(?i)^[\p{L}][\p{L}'\u2019.-]*(\s+[\p{L}][\p{L}'\u2019.-]*){0,3}\s(Jr|Sr|Dr|St|[A-Z])\.$"
+		if ($line -match ':' -or ($line -match '[.!?]$' -and -not $nameWithSuffix) -or ($line -split '\s+').Count -gt 4) {
 			# An unexpected terminator can also be a roster entry (e.g. a
 			# name with a suffix). Never certify the preceding partial list.
 			if ([object]::ReferenceEquals($current, $lists.Administrators) -or [object]::ReferenceEquals($current, $lists.Users)) { $possibleOmittedEntry = $true }
 			$current = $null; continue
 		}
 		$name = ($line -replace '^[-*\u2022]\s*', '' -replace '\(\s*you\s*\)', '').Trim()
+		if ($nameWithSuffix -and -not [object]::ReferenceEquals($current, $lists.CriticalServices)) {
+			# Accounts are normally created without the abbreviation period. Keep
+			# the printed spelling as an alternate so neither form looks unauthorized.
+			$alternates.Add($name)
+			$name = $name.TrimEnd('.')
+		}
 		if ($line -match '\(\s*you\s*\)') { $you = $name }
 		if ($name) { $current.Add($name) }
 	}
@@ -78,6 +118,7 @@ function ConvertFrom-ReadmeText {
 		Users            = @($lists.Users | Select-Object -Unique | Where-Object { $_ -notin $admins })
 		CriticalServices = @($lists.CriticalServices | Select-Object -Unique)
 		You              = $you
+		AlternateNames   = @($alternates | Select-Object -Unique)
 		Parsed           = ($lists.Administrators.Count + $lists.Users.Count) -gt 0
 		RosterNeedsReview = (-not $seenAdmins -or -not $seenUsers -or $possibleOmittedEntry)
 	}
@@ -235,4 +276,4 @@ function Get-ReadmeMention {
 	return [pscustomobject]@{ Word = $word; Sentence = $sentence; Stance = '' }
 }
 
-Export-ModuleMember -Function ConvertFrom-Html, ConvertFrom-ReadmeText, Get-DocumentText, Find-ScenarioReadme, Get-ScenarioReadmeText, Test-ReadmeForbidsUpdates, Get-ReadmeMention
+Export-ModuleMember -Function Get-ReadmeServiceAlias, ConvertFrom-Html, ConvertFrom-ReadmeText, Get-DocumentText, Find-ScenarioReadme, Get-ScenarioReadmeText, Test-ReadmeForbidsUpdates, Get-ReadmeMention

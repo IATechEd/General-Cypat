@@ -56,7 +56,7 @@ if ($roster.Parsed -and -not $roster.RosterNeedsReview) {
 	Write-Host "`n=== Cross-check against README roster ===" -ForegroundColor Cyan
 	Write-Log -Level Info ("README lists {0} admin(s): {1}; {2} user(s): {3}" -f $roster.Administrators.Count,
 		($roster.Administrators -join ', '), $roster.Users.Count, ($roster.Users -join ', '))
-	$authorized = @($roster.Administrators) + @($roster.Users)
+	$authorized = @($roster.Administrators) + @($roster.Users) + @($roster.AlternateNames)
 	foreach ($u in ($users | Where-Object { $_.SID.Value -and -not (& $isBuiltIn $_) })) {
 		$isAdmin = if ($adminMembershipVerified -and $u.SID.Value) { "$($u.SID.Value)" -in $adminSids } else { $null }
 		if ($u.Name -notin $authorized) {
@@ -70,8 +70,10 @@ if ($roster.Parsed -and -not $roster.RosterNeedsReview) {
 			Write-Log -Level Warn "'$($u.Name)' is authorized but DISABLED - enable the account."
 		}
 	}
-	foreach ($name in $authorized) {
-		if ($name -notin @($users | ForEach-Object { $_.Name })) {
+	foreach ($name in (@($roster.Administrators) + @($roster.Users))) {
+		# A roster name is present if it or its printed alternate spelling ("Name Jr.") exists.
+		$spellings = @($name) + @(@($roster.AlternateNames) | Where-Object { $_ -and $_.TrimEnd('.') -eq $name })
+		if (-not @($spellings | Where-Object { $_ -in @($users | ForEach-Object { $_.Name }) }).Count) {
 			Write-Log -Level Warn "README lists '$name' but no such local account exists - create it (check the README for group/password details)."
 		}
 	}

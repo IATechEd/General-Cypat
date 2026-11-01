@@ -26,8 +26,28 @@ foreach ($sentence in @('Do not remove Wireshark.', 'Wireshark is not prohibited
 }
 Write-Host 'README parsing and context checks passed.'
 
-$ambiguous = ConvertFrom-ReadmeText -Text "Authorized Administrators:`noperator`n`nAuthorized Users:`nfirst user`nName Jr.`nlater user"
+# A sentence-like line inside the user list is ambiguous: it could be a name or prose.
+$ambiguous = ConvertFrom-ReadmeText -Text "Authorized Administrators:`noperator`n`nAuthorized Users:`nfirst user`nThis list is not complete.`nlater user"
 if (-not $ambiguous.RosterNeedsReview) { throw 'An ambiguous roster terminator must not certify a partial user list.' }
+
+# Names ending in an abbreviation period are names: kept, normalized, and the printed form is an alternate.
+$suffix = ConvertFrom-ReadmeText -Text "Authorized Administrators:`noperator (you)`n`nAuthorized Users:`nfirst user`nName Jr.`nlater user`n`nCompetition Guidelines`nDo not remove users."
+if ($suffix.RosterNeedsReview) { throw 'A suffix-period name must not force roster review.' }
+if (($suffix.Users -join '|') -ne 'first user|Name Jr|later user') { throw "Suffix name roster wrong: $($suffix.Users -join '|')" }
+if (($suffix.AlternateNames -join '|') -ne 'Name Jr.') { throw 'Printed suffix spelling must be kept as an alternate.' }
+
+# Prose that merely starts with 'Authorized administrator...' is not a roster heading.
+$prose = ConvertFrom-ReadmeText -Text "Authorized Administrators:`noperator`n`nAuthorized Users:`nfirst user`n`nAuthorized administrator passwords were correct last audit,`nbut are not guaranteed to be accurate."
+if ($prose.RosterNeedsReview -or ($prose.Users -join '|') -ne 'first user') { throw 'Prose starting with Authorized administrator must not hijack the roster.' }
+
+# Critical services listed one per paragraph (blank lines between) are all kept.
+$crit = ConvertFrom-ReadmeText -Text "Critical Services:`n`n`n`tRDP`n`n`tSMB`n`n`nAuthorized Administrators:`noperator (you)`n`nAuthorized Users:`nfirst user"
+if (($crit.CriticalServices -join '|') -ne 'RDP|SMB') { throw "Critical services across blank lines wrong: $($crit.CriticalServices -join '|')" }
+
+# Role names map to real service names.
+if ((Get-ReadmeServiceAlias -Entry 'RDP') -notcontains 'TermService') { throw 'RDP must map to TermService.' }
+if ((Get-ReadmeServiceAlias -Entry 'SMB') -notcontains 'LanmanServer') { throw 'SMB must map to LanmanServer.' }
+if (@(Get-ReadmeServiceAlias -Entry 'Notepad++').Count -ne 0) { throw 'Unknown terms must map to nothing.' }
 
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('readme-encoding-' + [guid]::NewGuid() + '.txt')
 $name = 'Mbapp' + [char]0xE9

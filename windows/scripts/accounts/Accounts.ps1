@@ -83,7 +83,7 @@ if ($identitySafetyVerified -and $builtInAdmin -and $builtInAdmin.Enabled -and $
 		Disable-LocalUser -Name $builtInAdmin.Name
 		Write-Log -Level Info 'Administrator account disabled.'
 	}
-} else {
+} elseif ($builtInAdmin -and $builtInAdmin.Enabled) {
 	Write-Log -Level Warn 'Skipped disabling Administrator: identity safety, primary-account protection or another enabled local administrator could not be verified.'
 }
 
@@ -141,7 +141,7 @@ if ($roster -and $roster.Parsed -and -not $roster.RosterNeedsReview -and $adminG
 }
 if ($rosterConfirmed) {
 	$authAdmins = @($roster.Administrators)
-	$authorized = $authAdmins + @($roster.Users)
+	$authorized = $authAdmins + @($roster.Users) + @($roster.AlternateNames)
 	$allLocalUsers = @(Get-LocalUser)
 	$local = @($allLocalUsers | Where-Object { -not (& $isSystemAccount $_) })
 	$members = @(Get-LocalGroupMember -Group $adminGroup.Name -ErrorAction Stop)
@@ -188,7 +188,13 @@ if ($rosterConfirmed) {
 	if ($disabled -and (Confirm-Action "Enable authorized account(s) that are disabled: $($disabled -join ', ')")) {
 		foreach ($n in $disabled) { if ($PSCmdlet.ShouldProcess($n, 'Enable')) { Enable-LocalUser -Name $n; Write-Log -Level Info "Enabled '$n'." } }
 	}
-	$missing = @($authorized | Where-Object { -not (Get-LocalUser -Name $_ -ErrorAction SilentlyContinue) })
+	# AlternateNames only widen who counts as authorized; they are alternate
+	# spellings of roster names, so they must never be created as extra accounts.
+	$missing = @(@($authAdmins) + @($roster.Users) | Where-Object {
+			$rosterName = $_
+			$spellings = @($rosterName) + @(@($roster.AlternateNames) | Where-Object { $_ -and $_.TrimEnd('.') -eq $rosterName })
+			-not (@($spellings | Where-Object { Get-LocalUser -Name $_ -ErrorAction SilentlyContinue }).Count)
+		})
 	if ($missing -and (Confirm-Action "Create account(s) listed in the README but missing: $($missing -join ', ')")) {
 		foreach ($n in $missing) {
 			if ($PSCmdlet.ShouldProcess($n, 'Create local account')) {
