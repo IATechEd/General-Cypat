@@ -1,29 +1,10 @@
 # Identity evidence tests; no services, tasks or accounts are modified.
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '../lib/ADAccountSafety.psm1') -Force
-function global:Get-CimInstance {
-    [CmdletBinding()] param($ClassName, $Filter)
-    if ($ClassName -eq 'Win32_UserAccount') { return @() }
-    if ($global:serviceFailure) { throw 'Service inventory unavailable.' }
-    $global:services
-}
-function global:Get-ScheduledTask {
-    [CmdletBinding()] param()
-    if ($global:taskFailure) { throw 'Task inventory unavailable.' }
-    $global:tasks
-}
 function Assert-True($Value, $Message) { if (-not $Value) { throw $Message } }
-$resolver = { param($Identity) if ($Identity -eq 'bad@example.invalid') { throw 'unresolved' }; if ($Identity -eq 'worker@example.test') { return 'S-1-5-21-1-2-3-1001' }; return $Identity }
-$global:services=@([pscustomobject]@{ StartName='worker@example.test' }); $global:tasks=@([pscustomobject]@{ Principal=[pscustomobject]@{ UserId='S-1-5-21-1-2-3-1002'; GroupId=$null; LogonType='Password' } })
-$e=Get-ADLocalIdentityEvidence -Resolve $resolver
-Assert-True ($e.Complete -and 'worker' -in $e.Names -and 'example.test' -notin $e.Names -and 'S-1-5-21-1-2-3-1001' -in $e.Sids -and 'S-1-5-21-1-2-3-1002' -in $e.Sids) 'UPN and SID identities must resolve and preserve the username.'
-foreach($case in 'service-error','task-error','blank-service','blank-task','group','conflicting-group','unresolved') {
-    $global:serviceFailure=$case -eq 'service-error'; $global:taskFailure=$case -eq 'task-error'
-    $global:services=@([pscustomobject]@{ StartName=$(if($case -eq 'blank-service'){''}elseif($case -eq 'unresolved'){'bad@example.invalid'}else{'worker@example.test'}) })
-    $global:tasks=@([pscustomobject]@{ Principal=[pscustomobject]@{ UserId=$(if($case -eq 'blank-task'){''}else{'S-1-5-21-1-2-3-1002'}); GroupId=$(if($case -eq 'conflicting-group'){'S-1-5-32-545'}else{$null}); LogonType=$(if($case -eq 'group'){'Group'}else{'Password'}) } })
-    $e=Get-ADLocalIdentityEvidence -Resolve $resolver
-    Assert-True (-not $e.Complete) "$case must prevent automated AD account flag changes."
-}
+function global:Get-ServiceTaskIdentityEvidence { [pscustomobject]@{ Verified=$true; ServiceAccountNames=@('worker'); ServiceAccountSids=@('S-1-5-21-1-2-3-1001') } }
+$adapted=Get-ADLocalIdentityEvidence
+Assert-True ($adapted.Complete -and 'worker' -in $adapted.Names) 'Shared evidence must be adapted.'
 $e=[pscustomobject]@{ Complete=$true; Names=@('worker'); Sids=@('S-1-5-21-1-2-3-1001') }
 $basic=@{ Evidence=$e; Name='ordinary'; Sid='S-1-5-21-1-2-3-1100'; ProtectedNames=@('operator'); HasSPN=$false; Description='' }
 Assert-True (Test-ADAccountChangeEligible @basic) 'An ordinary verified account should remain eligible for a confirmed fix.'
@@ -41,10 +22,6 @@ foreach ($case in 'incomplete','missing-sid','service-name','service-sid','prima
     }
     Assert-True (-not (Test-ADAccountChangeEligible @item)) "$case must remain review-only."
 }
-$global:serviceFailure=$false; $global:taskFailure=$false
-$global:services=@([pscustomobject]@{ StartName='S-1-5-32-545' }); $global:tasks=@()
-Assert-True (-not (Get-ADLocalIdentityEvidence).Complete) 'A group SID must not be treated as a verified user.'
-Remove-Item Function:\global:Get-CimInstance, Function:\global:Get-ScheduledTask
 Write-Host 'AD local identity evidence checks passed.'
 
 # Exercise the real account-flag loop with directory objects and confirmations mocked.

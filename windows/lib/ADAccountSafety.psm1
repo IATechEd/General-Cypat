@@ -1,48 +1,7 @@
-# Discover identities used by services and scheduled tasks on this machine.
-# This is not a domain-wide inventory: callers must confirm dependencies on
-# other machines before offering changes to domain account flags.
+# Adapt shared discovery; its diagnostics identify incomplete inventories.
 function Get-ADLocalIdentityEvidence {
-    param([scriptblock]$Resolve = {
-        param([string]$Identity)
-        $sid = switch -Regex ($Identity) {
-            '^(LocalSystem|SYSTEM|NT AUTHORITY\\SYSTEM)$' { 'S-1-5-18'; break }
-            '^(LocalService|LOCAL SERVICE|NT AUTHORITY\\LOCAL SERVICE)$' { 'S-1-5-19'; break }
-            '^(NetworkService|NETWORK SERVICE|NT AUTHORITY\\NETWORK SERVICE)$' { 'S-1-5-20'; break }
-            '^S-1-\d+(?:-\d+)+$' { $Identity; break }
-            default { ([Security.Principal.NTAccount]$Identity).Translate([Security.Principal.SecurityIdentifier]).Value }
-        }
-        if ($sid -notin @('S-1-5-18', 'S-1-5-19', 'S-1-5-20')) {
-            $users = @(Get-CimInstance -ClassName Win32_UserAccount -Filter "SID='$sid'" -ErrorAction Stop)
-            if ($users.Count -ne 1 -or "$($users[0].SID)" -ne $sid) { throw 'Identity is not a uniquely verified user.' }
-        }
-        return $sid
-    })
-    $complete = $true; $names = @(); $sids = @()
-    try {
-        $services = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)
-        $tasks = @(Get-ScheduledTask -ErrorAction Stop)
-        $principals = @()
-        foreach ($service in $services) {
-            if ([string]::IsNullOrWhiteSpace($service.StartName)) { $complete = $false; continue }
-            $principals += "$($service.StartName)".Trim()
-        }
-        foreach ($task in $tasks) {
-            if (-not $task.Principal -or [string]::IsNullOrWhiteSpace($task.Principal.UserId) -or
-                "$($task.Principal.LogonType)" -in @('Group', '4') -or -not [string]::IsNullOrWhiteSpace($task.Principal.GroupId)) {
-                $complete = $false; continue
-            }
-            $principals += "$($task.Principal.UserId)".Trim()
-        }
-        foreach ($identity in ($principals | Select-Object -Unique)) {
-            $names += (($identity -split '@')[0] -split '\\')[-1]
-            try {
-                $sid = & $Resolve $identity
-                if (-not $sid -or "$sid" -notmatch '^S-1-\d+(?:-\d+)+$') { throw 'Unresolved identity.' }
-                $sids += "$sid"
-            } catch { $complete = $false }
-        }
-    } catch { $complete = $false }
-    [pscustomobject]@{ Complete = $complete; Names = @($names | Select-Object -Unique); Sids = @($sids | Select-Object -Unique) }
+    $e = Get-ServiceTaskIdentityEvidence
+    [pscustomobject]@{ Complete = [bool]$e.Verified; Names = @($e.ServiceAccountNames); Sids = @($e.ServiceAccountSids) }
 }
 
 # Local discovery does not cover other domain computers. A caller must still
@@ -51,9 +10,55 @@ function Test-ADAccountChangeEligible {
     param($Evidence, [string]$Name, [string]$Sid, [string[]]$ProtectedNames, [bool]$HasSPN, [string]$Description)
     if (-not $Evidence.Complete -or -not $Name -or -not $Sid -or
         $Sid -notmatch '^S-1-\d+(?:-\d+)+$' -or $Sid -match '-(500|501|502|503|504)$' -or
-        $Name -in $ProtectedNames -or $Name -in $Evidence.Names -or $Sid -in $Evidence.Sids -or $HasSPN -or
+        $Name -eq 'krbtgt' -or $Name.EndsWith('$') -or $Name -in $ProtectedNames -or $Name -in $Evidence.Names -or $Sid -in $Evidence.Sids -or $HasSPN -or
         "$Name $Description" -match '(?i)magistrate|scoring|cyber ?patriot|\bccs\b|aeacus|phocus|sarpedon') { return $false }
     return $true
 }
 
 Export-ModuleMember -Function Get-ADLocalIdentityEvidence, Test-ADAccountChangeEligible
+
+# Users: DN, Name, DisplayName, Sid, Uac, HasSPN, Description, SidHistory.
+# Groups: Sid, DN, Members (direct user DNs only). Unknown/nested members are never removed.
+function Get-ADAccountActionPlan {
+    param($Users, $Groups, $Roster, $Evidence, [string[]]$ProtectedNames, [string[]]$ProtectedSids)
+    if (-not $Roster -or -not $Roster.Parsed -or $Roster.RosterNeedsReview -or -not $Evidence.Complete) { return }
+    $admins = @($Roster.Administrators)
+    $allowed = @($admins) + @($Roster.Users) + @($Roster.AlternateNames) + @($Roster.You)
+    $protected = @($ProtectedNames) + @($Roster.You)
+    # Only retained, authorized enabled administrators count as a safety anchor.
+    $anchors = @($Users | Where-Object {
+        $u = $_
+        -not ($u.Uac -band 2) -and ($u.Name -in $admins -or $u.DisplayName -in $admins) -and
+        @($Groups | Where-Object { $_.Sid -match '-512$|^S-1-5-32-544$' -and $u.DN -in $_.Members }).Count -gt 0
+    })
+    foreach ($u in $Users) {
+        if (-not $u.DN -or $u.Sid -in $ProtectedSids -or $u.Name -in $protected -or $u.DisplayName -in $protected) { continue }
+        $eligible = Test-ADAccountChangeEligible -Evidence $Evidence -Name $u.Name -Sid $u.Sid -ProtectedNames $protected -HasSPN $u.HasSPN -Description $u.Description
+        $other = @($anchors | Where-Object { $_.Sid -ne $u.Sid }).Count -gt 0
+        if ($eligible) {
+            if (@($u.SidHistory).Count) { [pscustomobject]@{ Kind='ClearSidHistory'; User=$u; Group=$null } }
+            if ($other -and $u.Name -notin $allowed -and $u.DisplayName -notin $allowed -and -not ($u.Uac -band 2)) {
+                [pscustomobject]@{ Kind='DisableUser'; User=$u; Group=$null }
+            }
+            if ($other -and $u.Name -notin $admins -and $u.DisplayName -notin $admins) {
+                foreach ($g in $Groups) {
+                    if ($g.Sid -match '-(512|518|519)$|^S-1-5-32-544$' -and $u.DN -in $g.Members) {
+                        [pscustomobject]@{ Kind='RemoveMember'; User=$u; Group=$g }
+                    }
+                }
+            }
+        }
+        # Membership via primaryGroupID (512/518/519) is hidden from the group's member list.
+        if ($eligible -and $other -and $u.Name -notin $admins -and $u.DisplayName -notin $admins -and
+            [int]$u.PrimaryGroupId -in @(512, 518, 519) -and -not ($u.Uac -band 2)) {
+            [pscustomobject]@{ Kind='ResetPrimaryGroup'; User=$u; Group=@($Groups | Where-Object { $_.Sid -match "-$([int]$u.PrimaryGroupId)$" } | Select-Object -First 1)[0] }
+        }
+        if ($u.Sid -match '-500$' -and $other -and -not ($u.Uac -band 2) -and
+            'Administrator' -notin $allowed -and $u.Name -notin $allowed -and $u.DisplayName -notin $allowed -and
+            -not $u.HasSPN -and $u.Sid -notin $Evidence.Sids -and $u.Name -notin $Evidence.Names -and
+            $u.Description -notmatch '(?i)magistrate|scoring|cyber ?patriot|aeacus|phocus|sarpedon') {
+            [pscustomobject]@{ Kind='DisableBuiltin'; User=$u; Group=$null }
+        }
+    }
+}
+Export-ModuleMember -Function Get-ADAccountActionPlan

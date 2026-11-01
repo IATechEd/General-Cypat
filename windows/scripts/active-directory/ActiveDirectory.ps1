@@ -41,6 +41,7 @@ function Invoke-ADFix {
 	# One prompt per fix; values travel in -Arguments (a closure can't see
 	# this script's helper functions).
 	param([string]$Question, [scriptblock]$Action, $Arguments)
+	if ((Test-Unattended) -or (Test-DryRun)) { return }
 	if (-not (Confirm-Action $Question)) { return }
 	if (-not $PSCmdlet.ShouldProcess('Active Directory', $Question) -or (Test-DryRun)) { return }
 	try { & $Action $Arguments; Write-Log -Level Info "[AD] $Question - done." }
@@ -94,7 +95,7 @@ try {
 #
 $identityEvidence = Get-ADLocalIdentityEvidence
 if (-not $identityEvidence.Complete) {
-	Write-Log -Level Warn 'Active Directory: service/task identity discovery incomplete; account flag changes are review-only.'
+	Write-Log -Level Warn 'Active Directory: service/task identity discovery incomplete; account flag changes are review-only; review the shared discovery diagnostics above.'
 }
 $isSystemAccount = {
 	param($r)
@@ -128,6 +129,21 @@ function Test-ADFlagCandidate {
 # Account flags (ask-first fixes). Each one is scored on several practice
 # images, but may affect authentication and service dependencies.
 #
+function Save-ADAccountSnapshot {
+    param($Entry, $Group)
+    $snapshot = [ordered]@{ DN="$($Entry.Properties['distinguishedName'].Value)";
+        sAMAccountName="$($Entry.Properties['sAMAccountName'].Value)";
+        userAccountControl=[int]$Entry.Properties['userAccountControl'].Value;
+        primaryGroupID=[int]$Entry.Properties['primaryGroupID'].Value;
+        memberOf=@($Entry.Properties['memberOf']);
+        sIDHistory=@($Entry.Properties['sIDHistory'] | ForEach-Object { [Convert]::ToBase64String([byte[]]$_) });
+        GroupDN=$Group; GroupMembers=@() }
+    if ($Group) { $snapshot.GroupMembers = @(([ADSI]"LDAP://$Group").Properties['member']) }
+    $dir = Join-Path (Get-StateRoot) 'ActiveDirectory'
+    New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
+    $snapshot | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $dir ("account-" + [guid]::NewGuid().ToString() + '.json')) -Encoding UTF8 -ErrorAction Stop
+}
+
 $flagChecks = @(
 	@{ Flag = 0x400000; Area = 'Kerberos pre-authentication'; Current = 'not required (AS-REP roastable)'; Want = 'required'
 		Question = 'Require Kerberos pre-authentication for' }
@@ -152,9 +168,13 @@ foreach ($check in $flagChecks) {
 	Invoke-ADFix "$($check.Question) $($names -join ', ')" -Arguments @{ DNs = @($hits | ForEach-Object { Get-Prop $_ 'distinguishedName' }); Flag = $check.Flag } -Action {
 		param($a)
 		foreach ($dn in $a.DNs) {
+			try {
 			$e = [ADSI]"LDAP://$dn"
+			Save-ADAccountSnapshot -Entry $e
 			$e.Properties['userAccountControl'].Value = [int]$e.Properties['userAccountControl'].Value -band (-bnot $a.Flag)
 			$e.CommitChanges()
+            Write-Log -Level Info "[AD] Updated account flags: $dn"
+            } catch { Write-Log -Level Warn "[AD] Account flag update failed for ${dn}: $($_.Exception.Message)" }
 		}
 	}
 }
@@ -206,6 +226,52 @@ foreach ($key in $groupDNs.Keys) {
 }
 $privilegedUsers = @($privilegedUsers | Select-Object -Unique)
 
+# Snapshot evidence before each individual mutation. Failure to save prevents the write.
+$actionUsers = @(foreach ($u in $users) {
+    [pscustomobject]@{ DN="$(Get-Prop $u 'distinguishedName')"; Name="$(Get-Prop $u 'sAMAccountName')";
+        DisplayName="$(Get-Prop $u 'displayName')"; Sid="$(Get-SidString $u)";
+        Uac=[int](Get-Prop $u 'userAccountControl'); PrimaryGroupId=[int](Get-Prop $u 'primaryGroupID'); HasSPN=($u.Properties['serviceprincipalname'].Count -gt 0);
+        Description="$(Get-Prop $u 'description')"; SidHistory=@($u.Properties['sidhistory']) }
+})
+$actionGroups = @(foreach ($sid in $groupDNs.Keys) {
+    if ($sid -match '-(512|518|519)$|^S-1-5-32-544$') {
+        $ge = [ADSI]"LDAP://$($groupDNs[$sid])"
+        [pscustomobject]@{ Sid=$sid; DN=$groupDNs[$sid]; Members=@($ge.Properties['member']) }
+    }
+})
+foreach ($plan in @(Get-ADAccountActionPlan -Users $actionUsers -Groups $actionGroups -Roster $roster -Evidence $identityEvidence -ProtectedNames $self)) {
+    Invoke-ADFix "Verify domain-wide dependencies, then $($plan.Kind) for $($plan.User.Name) $($plan.Group.DN)" -Arguments $plan -Action {
+        param($a)
+        $e = [ADSI]"LDAP://$($a.User.DN)"
+        Save-ADAccountSnapshot -Entry $e -Group $a.Group.DN
+        switch ($a.Kind) {
+            'ClearSidHistory' {
+                # sIDHistory cannot be cleared in one operation (access denied even for Domain Admins);
+                # deleting the stored values one by one is allowed.
+                foreach ($value in @($e.Properties['sIDHistory'])) { $e.PutEx(4, 'sIDHistory', @(, [byte[]]$value)); $e.SetInfo() }
+            }
+            'ResetPrimaryGroup' {
+                # Membership through primaryGroupID is not in the group's member list. Domain Users (RID 513)
+                # is the default primary group; the user must be an explicit member before it can be primary.
+                $domainUsers = [ADSI]"LDAP://<SID=$(($a.User.Sid -replace '-\d+$', '') + '-513')>"
+                if (-not $domainUsers.Properties['member'].Contains($a.User.DN)) { $domainUsers.Properties['member'].Add($a.User.DN); $domainUsers.CommitChanges() }
+                $e.Properties['primaryGroupID'].Value = 513; $e.CommitChanges()
+                # Windows turns the former primary group into an explicit membership when the primary
+                # group changes, so remove that too or the account stays privileged.
+                if ($a.Group.DN) {
+                    $former = [ADSI]"LDAP://$($a.Group.DN)"
+                    if ($former.Properties['member'].Contains($a.User.DN)) { $former.Properties['member'].Remove($a.User.DN); $former.CommitChanges() }
+                }
+            }
+            'RemoveMember' {
+                $g = [ADSI]"LDAP://$($a.Group.DN)"
+                if ($g.Properties['member'].Contains($a.User.DN)) { $g.Properties['member'].Remove($a.User.DN); $g.CommitChanges() }
+            }
+            default { $e.Properties['userAccountControl'].Value = [int]$e.Properties['userAccountControl'].Value -bor 2; $e.CommitChanges() }
+        }
+    }
+}
+
 # Admin delegation changes can affect services and require dependency review.
 $delegatableAdmins = @($normalUsers | Where-Object {
 		(Get-Prop $_ 'distinguishedName') -in $privilegedUsers -and -not (([int](Get-Prop $_ 'userAccountControl')) -band 0x100000)
@@ -220,9 +286,13 @@ if ($delegatableAdmins -and (Confirm-Action "Have you verified that these accoun
 		-Arguments @($delegatableAdmins | ForEach-Object { Get-Prop $_ 'distinguishedName' }) -Action {
 		param($dns)
 		foreach ($dn in $dns) {
+			try {
 			$e = [ADSI]"LDAP://$dn"
+			Save-ADAccountSnapshot -Entry $e
 			$e.Properties['userAccountControl'].Value = [int]$e.Properties['userAccountControl'].Value -bor 0x100000
 			$e.CommitChanges()
+            Write-Log -Level Info "[AD] Updated account flags: $dn"
+            } catch { Write-Log -Level Warn "[AD] Account flag update failed for ${dn}: $($_.Exception.Message)" }
 		}
 	}
 }
