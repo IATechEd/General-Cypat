@@ -48,6 +48,12 @@ if (($crit.CriticalServices -join '|') -ne 'RDP|SMB') { throw "Critical services
 if ((Get-ReadmeServiceAlias -Entry 'RDP') -notcontains 'TermService') { throw 'RDP must map to TermService.' }
 if ((Get-ReadmeServiceAlias -Entry 'SMB') -notcontains 'LanmanServer') { throw 'SMB must map to LanmanServer.' }
 if (@(Get-ReadmeServiceAlias -Entry 'Notepad++').Count -ne 0) { throw 'Unknown terms must map to nothing.' }
+# Helper services without a listener would make Firewall.ps1 fail closed; never alias to them.
+foreach ($term in 'RDP', 'SMB', 'DNS', 'IIS', 'FTP', 'SSH', 'SQL Server', 'MySQL') {
+	foreach ($helper in 'UmRdpService', 'SessionEnv', 'LanmanWorkstation', 'WAS') {
+		if ((Get-ReadmeServiceAlias -Entry $term) -contains $helper) { throw "$term must not alias to helper service $helper." }
+	}
+}
 
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('readme-encoding-' + [guid]::NewGuid() + '.txt')
 $name = 'Mbapp' + [char]0xE9

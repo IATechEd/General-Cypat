@@ -31,26 +31,22 @@ function ConvertFrom-Html {
 
 function Get-ReadmeServiceAlias {
 	# README critical-service entries are often role names ("RDP", "SMB"), not
-	# service names. Return the Windows service names such a term stands for.
-	# Protecting a service is always the safe direction, so aliases may be broad.
+	# service names. Return the Windows service that LISTENS for such a role.
+	# The result also feeds Firewall.ps1, which must prepare inbound access for
+	# every critical service, so helper services hosted in a shared svchost
+	# (UmRdpService, SessionEnv, LanmanWorkstation, ...) are deliberately not
+	# returned: they have no listener and would make the firewall fail closed.
 	param([Parameter(Mandatory)][string]$Entry)
 	$term = ($Entry -replace '[^\w\s.+-]', ' ').Trim()
 	switch -Regex ($term) {
-		'(?i)^(RDP|Remote\s+Desktop|Terminal\s+Services?)$' { return @('TermService', 'UmRdpService', 'SessionEnv') }
-		'(?i)^(SMB|CIFS|File\s+(and\s+Printer\s+)?Shar(e|ing)|Samba|Network\s+Shares?)$' { return @('LanmanServer', 'LanmanWorkstation') }
+		'(?i)^(RDP|Remote\s+Desktop|Terminal\s+Services?)$' { return @('TermService') }
+		'(?i)^(SMB|CIFS|File\s+(and\s+Printer\s+)?Shar(e|ing)|Samba|Network\s+Shares?)$' { return @('LanmanServer') }
 		'(?i)^(DNS|DNS\s+Server)$' { return @('DNS') }
-		'(?i)^(DHCP|DHCP\s+Server)$' { return @('DHCPServer') }
-		'(?i)^(AD|AD\s*DS|Active\s+Directory(\s+Domain\s+Services)?|Domain\s+Controller)$' { return @('NTDS', 'Netlogon', 'KDC', 'DNS') }
-		'(?i)^(IIS|Web(\s+Server)?|World\s+Wide\s+Web(\s+Publishing)?|HTTP)$' { return @('W3SVC', 'WAS') }
-		'(?i)^(FTP|FTP\s+Server)$' { return @('FTPSVC', 'ftpsvc') }
+		'(?i)^(IIS|Web(\s+Server)?|World\s+Wide\s+Web(\s+Publishing)?|HTTP)$' { return @('W3SVC') }
+		'(?i)^(FTP|FTP\s+Server)$' { return @('FTPSVC') }
 		'(?i)^(SSH|OpenSSH)$' { return @('sshd') }
-		'(?i)^(WinRM|Windows\s+Remote\s+Management|PowerShell\s+Remoting)$' { return @('WinRM') }
 		'(?i)^(SQL(\s+Server)?|MS\s*SQL|MSSQL)$' { return @('MSSQLSERVER') }
 		'(?i)^(MySQL|MariaDB)$' { return @('MySQL', 'MariaDB') }
-		'(?i)^(Print(ing)?|Print\s+Spooler)$' { return @('Spooler') }
-		'(?i)^(Windows\s+Update)$' { return @('wuauserv') }
-		'(?i)^(Windows\s+Defender|Defender)$' { return @('WinDefend') }
-		'(?i)^(Event\s+Log)$' { return @('EventLog') }
 		default { return @() }
 	}
 }
