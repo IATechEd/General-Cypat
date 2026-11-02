@@ -90,3 +90,16 @@ try {
 	}
 } finally { Remove-Item -LiteralPath $temp -ErrorAction SilentlyContinue }
 Write-Host 'Scenario text encoding checks passed.'
+
+# Paragraph-separated rosters with "user:password" rows and a parenthesised heading.
+$paraReadme = "Authorized Administrators (user:password):`n`nfrodo:Pa`$`$w0rd10 (YOU)`n`ngandalf:Pa`$`$w0rd10`n`nAuthorized Users:`n`ngandalf`n`nelrond`n`naragorn`n`nCritical Services:`n`nSMTP (MailEnable)`n`nHTTP (IIS)"
+$paraParsed = ConvertFrom-ReadmeText -Text $paraReadme
+Assert-Equal ($paraParsed.Administrators -join ',') 'frodo,gandalf' 'Admins with user:password rows'
+Assert-Equal ($paraParsed.Users -join ',') 'elrond,aragorn' 'Paragraph-separated users'
+Assert-Equal $paraParsed.You 'frodo' 'Primary account from user:password row'
+Assert-Equal $paraParsed.RosterNeedsReview $false 'Complete paragraph roster is trusted'
+Assert-Equal ((Get-ReadmeServiceAlias -Entry 'HTTP (IIS)') -join ',') 'W3SVC' 'HTTP (IIS) alias'
+Assert-Equal ((Get-ReadmeServiceAlias -Entry 'SMTP (MailEnable)') -join ',') 'MESMTPCS,MEMTAS' 'SMTP (MailEnable) alias'
+Assert-Equal (Get-ReadmePasswordLength -Text 'Please enforce this by setting the minimum password length to exactly 10.') 10 'README password length'
+Assert-Equal (Get-ReadmePasswordLength -Text 'no length given') $null 'No README password length'
+Write-Host 'Paragraph roster and password length checks passed.'

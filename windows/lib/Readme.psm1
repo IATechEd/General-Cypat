@@ -37,6 +37,12 @@ function Get-ReadmeServiceAlias {
 	# (UmRdpService, SessionEnv, LanmanWorkstation, ...) are deliberately not
 	# returned: they have no listener and would make the firewall fail closed.
 	param([Parameter(Mandatory)][string]$Entry)
+	# "HTTP (IIS)", "SMTP (MailEnable)": the product in parentheses names the
+	# service better than the protocol outside it.
+	if ($Entry -match '^\s*([^()]+?)\s*\(([^()]+)\)\s*$') {
+		$inner = @(Get-ReadmeServiceAlias -Entry $Matches[2])
+		if ($inner.Count -gt 0) { return $inner }
+	}
 	$term = ($Entry -replace '[^\w\s.+-]', ' ').Trim()
 	switch -Regex ($term) {
 		# "RDP", "RDP with IPsec", "Remote Desktop (NLA)" ...
@@ -53,6 +59,8 @@ function Get-ReadmeServiceAlias {
 		# Web server entries: "Apache", "Apache HTTP Server", "Apache2.4", "httpd"
 		'(?i)^(Apache(\s*HTTP(\s*Server)?)?|Apache\s*2(\.\d)?|httpd)$' { return @('Apache2.4', 'Apache2.2', 'Apache2', 'Apache', 'httpd') }
 		'(?i)^FileZilla(\s*Server)?$' { return @('FileZillaServer') }
+		# MailEnable: the SMTP connector listens; the MTA relays for it.
+		'(?i)^Mail\s*Enable(\s*(SMTP|Mail))?$' { return @('MESMTPCS', 'MEMTAS') }
 		default { return @() }
 	}
 }
@@ -89,10 +97,15 @@ function ConvertFrom-ReadmeText {
 	$seenUsers = $false
 	$afterBlank = $false
 	$possibleOmittedEntry = $false
-	foreach ($raw in ($Text -split "\r?\n")) {
+	$allLines = @($Text -split "\r?\n")
+	$credList = $false      # heading says entries are "user:password"
+	$headingBlank = $false  # blank line right after the heading: one entry per paragraph
+	$entryLike = '^[-*\u2022]?\s*[\w.-]{1,20}(\s*:\s*\S+)?(\s*\(\s*you\s*\))?\s*$'
+	for ($li = 0; $li -lt $allLines.Count; $li++) {
+		$raw = $allLines[$li]
 		$line = $raw.Trim()
-		if ($line -match '^Authorized\s+(Administrators?|Admins?)(\s+(and|&)\s+(Standard\s+)?Users?)?\s*:?\s*$') { $current = $lists.Administrators; $seenAdmins = $true; $afterBlank = $false; continue }
-		if ($line -match '^Authorized\s+(Standard\s+)?Users?\s*:?\s*$') { $current = $lists.Users; $seenUsers = $true; $afterBlank = $false; continue }
+		if ($line -match '^Authorized\s+(Administrators?|Admins?)(\s+(and|&)\s+(Standard\s+)?Users?)?\s*(\([^)]*\))?\s*:?\s*$') { $current = $lists.Administrators; $seenAdmins = $true; $afterBlank = $false; $credList = $line -match '\([^)]*pass'; $headingBlank = $false; continue }
+		if ($line -match '^Authorized\s+(Standard\s+)?Users?\s*(\([^)]*\))?\s*:?\s*$') { $current = $lists.Users; $seenUsers = $true; $afterBlank = $false; $credList = $line -match '\([^)]*pass'; $headingBlank = $false; continue }
 		if ($line -match '^Critical\s+Services?\b') { $current = $lists.CriticalServices; $afterBlank = $false; continue }
 		if ($null -eq $current -and $afterBlank -and $line) {
 			# A username after a blank could be part of the preceding list.
@@ -107,10 +120,20 @@ function ConvertFrom-ReadmeText {
 			if ([object]::ReferenceEquals($current, $lists.CriticalServices)) { continue }
 			# A blank line ends the list once it has entries (lists are
 			# sometimes separated from their heading by a blank line too).
+			if ($current.Count -eq 0 -and ([object]::ReferenceEquals($current, $lists.Administrators) -or [object]::ReferenceEquals($current, $lists.Users))) { $headingBlank = $true }
+			if ($current.Count -gt 0 -and $headingBlank -and ([object]::ReferenceEquals($current, $lists.Administrators) -or [object]::ReferenceEquals($current, $lists.Users))) {
+				# One entry per paragraph: stay in the list while the next
+				# non-blank line still looks like an entry.
+				$nextLine = $null
+				for ($k = $li + 1; $k -lt $allLines.Count; $k++) { if ($allLines[$k].Trim()) { $nextLine = $allLines[$k].Trim(); break } }
+				if ($nextLine -and $nextLine -match $entryLike -and ($credList -or $nextLine -notmatch ':')) { continue }
+			}
 			if ($current.Count -gt 0) { $afterBlank = [object]::ReferenceEquals($current, $lists.Administrators) -or [object]::ReferenceEquals($current, $lists.Users); $current = $null }
 			continue
 		}
 		if ($line -match '^password\s*:') { continue }
+		# "name:password (YOU)" rows: keep only the name.
+		if ($credList -and $line -match '^([-*\u2022]?\s*[\w.-]{1,20})\s*:\s*\S+?(\s*\(\s*you\s*\))?\s*$') { $line = $Matches[1] + $(if ($line -match '\(\s*you\s*\)') { ' (YOU)' } else { '' }) }
 		# Anything prose-like (a heading, a sentence) ends the list.
 		# "Neymar Jr." / "Dr. Who"-style entries end in an abbreviation period but
 		# are names, not sentences. Only a short line whose last token is a known
@@ -265,6 +288,18 @@ function Get-ScenarioReadmeText {
 	if ($text.Trim()) { return $text } else { return $null }
 }
 
+# "set the minimum password length to exactly 10" -> 10. Returns $null when the
+# README gives no length (callers keep their own baseline).
+function Get-ReadmePasswordLength {
+	param([string]$Text)
+	if (-not $Text) { return $null }
+	if ($Text -match '(?i)min(?:imum)?\.?\s+password\s+length[^.\d\r\n]{0,60}?(\d{1,2})\b') {
+		$n = [int]$Matches[1]
+		if ($n -ge 1 -and $n -le 24) { return $n }
+	}
+	return $null
+}
+
 # README instructions that change what's safe to automate.
 function Test-ReadmeForbidsUpdates {
 	param([string]$Text)
@@ -303,4 +338,4 @@ function Get-ReadmeMention {
 	return [pscustomobject]@{ Word = $word; Sentence = $sentence; Stance = '' }
 }
 
-Export-ModuleMember -Function Get-ReadmeAccountInstruction, Get-ReadmeServiceAlias, ConvertFrom-Html, ConvertFrom-ReadmeText, Get-DocumentText, Find-ScenarioReadme, Get-ScenarioReadmeText, Test-ReadmeForbidsUpdates, Get-ReadmeMention
+Export-ModuleMember -Function Get-ReadmeAccountInstruction, Get-ReadmeServiceAlias, ConvertFrom-Html, ConvertFrom-ReadmeText, Get-DocumentText, Find-ScenarioReadme, Get-ScenarioReadmeText, Test-ReadmeForbidsUpdates, Get-ReadmePasswordLength, Get-ReadmeMention
