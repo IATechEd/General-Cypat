@@ -239,6 +239,27 @@ everything else is in `ad-review.csv`.
 
 ---
 
+### README-dependent items (the scripts never decide these)
+
+Every image's README differs. The scripts only act where the README is not
+needed to decide (policy, firewall, defaults). Anything the README can flip is
+left to you, or is asked first and skipped in unattended mode:
+
+- [ ] Shares: the script offers to unshare non-default shares the README never
+      names (definition saved first, files kept). Create/permission the shares
+      the README asks for yourself:
+      `New-LocalGroup 'Exec SMB Users'; Add-LocalGroupMember 'Exec SMB Users' <user>`
+      `New-SmbShare -Name Exec -Path C:\Exec -FullAccess 'Exec SMB Users'`
+      then `icacls C:\Exec` so NTFS matches; remove Everyone.
+- [ ] Hidden shares (`Name$`): `Get-SmbShare | ? Name -like '*$'`; remove with
+      `Remove-SmbShare -Name Private$` unless the README needs it.
+- [ ] "Audit File Share": confirm in `auditpol /get /subcategory:"File Share"`.
+- [ ] Users to create, groups to fill, Remote Desktop Users, forced password
+      change at next logon: only what the README asks.
+- [ ] Software to remove or update, files to delete, forensics answers:
+      report-only in the scripts; use `suspicious-items.csv` and the report.
+- [ ] Required services and apps: whatever the README lists stays as is.
+
 ## 4. Avoiding penalties
 
 - Never stop/disable/uninstall a **critical service or required app**.

@@ -429,11 +429,27 @@ if ((Get-Service -Name LanmanServer -ErrorAction SilentlyContinue).Status -eq 'R
 			}
 		}
 	}
+	# Shares the README never names (hidden "Name$" shares included) can be
+	# unshared. Unsharing leaves the folder and its files alone; the definition and
+	# access list are saved first so the share can be recreated.
+	$shareReadme = Get-ScenarioReadmeText -NoOpen
+	foreach ($share in $extraShares) {
+		$bare = ($share.Name -replace '\$$', '')
+		if (-not $bare) { continue }
+		if ($shareReadme -and $shareReadme -match "(?i)(?<![A-Za-z0-9])$([regex]::Escape($bare))(?![A-Za-z0-9])") { continue }
+		if ($share.Special) { continue }
+		$fixes += @{ Label = "unshare '$($share.Name)' ($($share.Path); files kept, definition saved)"; Args = @{ Share = $share.Name }; Action = {
+				param($a)
+				$def = Get-SmbShare -Name $a.Share -ErrorAction Stop
+				$acl = @(Get-SmbShareAccess -Name $a.Share -ErrorAction SilentlyContinue | Select-Object AccountName, AccessControlType, AccessRight)
+				$dir = Join-Path $outDir 'shares'
+				New-Item -ItemType Directory -Path $dir -Force | Out-Null
+				$file = Join-Path $dir (($a.Share -replace '[^A-Za-z0-9_-]', '_') + '.json')
+				[pscustomobject]@{ Name = $def.Name; Path = $def.Path; Description = $def.Description; Access = $acl } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $file -Encoding UTF8
+				Remove-SmbShare -Name $a.Share -Force -ErrorAction Stop } }
+	}
 	Invoke-ServiceFixes 'SMB file sharing' $fixes
 	Invoke-ServiceFixes 'SMB minimum protocol' $dialectFixes
-
-	# Shares are reported above. Removing one can discard its settings and ACLs;
-	# review scenario requirements and capture its configuration before removal.
 }
 
 #
