@@ -67,7 +67,7 @@ declare -A id_bounds=(
 	[SYS_GID_MAX]=999
 )
 while IFS=' ' read -r -d $'\n' key value; do
-	id_bounds["${key}"]="${value}"
+	id_bounds["${key#'#'}"]="${value}"
 done < <(awk '/^#?[[:space:]]*(SYS_)?(U|G)ID_(MIN|MAX)/ {print $1, $2}' /etc/login.defs)
 mapfile -t passwd < /etc/passwd
 mapfile -t group < /etc/group
@@ -104,7 +104,7 @@ log i 'Running environment checks...'
 ((${#id_bounds[@]} == 8)) || errors+=("unable to completely detect this system's UID and GID boundings; check '/etc/login.defs'.")
 #
 # If any of the above, alert.
-if [[ ${#errors[@]} -ge 1 ]]; then
+if ((${#errors[@]})); then
 	for error in "${errors[@]}"; do
 		log e "${error}"
 	done
@@ -129,7 +129,20 @@ mapfile -t ldds < <(
 		xargs -r -d '\n' realpath -e |
 		sort -u
 )
-# reimplement integrity checks
+case "${pkg_backend}" in
+'apt-get')
+	dpkg -S "${ldds[@]}"
+	;;
+'dnf'|'yum')
+	rpm -qf --qf '%{NAME}\n' "${ldds[@]}"
+	;;
+'pacman')
+	pacman -Qoq "${ldds[@]}"
+	;;
+'pkg')
+	pkg which -q "${ldds[@]}"
+	;;
+esac >/dev/null
 pause 0
 
 

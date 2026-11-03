@@ -8,7 +8,6 @@
 # Environment Setup
 #
 pkg_owner() {
-	local pkg=''
 	case "${pkg_backend}" in
 	'apt-get')
 		pkg="$(dpkg -S "${1}" 2>/dev/null)"
@@ -26,24 +25,26 @@ pkg_owner() {
 		pkg="${pkg%-*}"
 		;;
 	esac
-	echo "${pkg}"
 }
 export -f pkg_owner
 badware=(
-	telnet telnetd rsh rwho rusers ftp tftp in.tftpd vsftpd proftpd pure-ftpd
-	finger in.fingerd talk in.talkd inetd xinetd rpcbind ypserv ypbind exportfs
-	showmount snmpd smbd pptpd sendmail cups-browsed bluetoothd nscd x11vnc
-	vncserver xrdp transmission-gtk deluge aisleriot gnome-mines freeciv
-	minetest sshpass
+	telnet in.telnetd rsh rwho rusers ftp tftp in.tftpd finger
+	talk in.talkd inetd xinetd rpcbind ypserv ypbind exportfs
+	snmpd pptpd sendmail cups-browsed bluetoothd nscd x11vnc
+	xrdp transmission-gtk xprobe2 vncserver showmount in.fingerd
 )
 crackers=(
 	nmap ncat nc socat cryptcat masscan zmap hping3 netdiscover arp-scan
-	john hashcat hydra medusa ncrack ophcrack fcrackzip pdfcrack
-	crunch cewl crack wireshark tshark tcpdump ettercap dsniff sslstrip
-	yersinia macchanger aircrack-ng kismet reaver wifite nikto sqlmap
-	wpscan dirb gobuster wfuzz burpsuite zaproxy msfconsole proxychains tor
+	john hashcat hydra medusa ncrack ophcrack fcrackzip pdfcrack doona
+	crunch cewl Crack wireshark tshark tcpdump ettercap dsniff sslstrip
+	yersinia macchanger aircrack-ng kismet reaver wifite nikto sqlmap sshpass
+	wpscan dirb gobuster wfuzz burpsuite zaproxy msfconsole proxychains4 tor
 )
-declare identified_pkgs=() unidentified_pkgs=()
+services=(
+	apache2 httpd nginx lighttpd catalina.sh jetty.sh node php-fpm
+	mysqld mariadbd postgres redis-server memcached mongod rabbitmq-server
+	squid vsftpd proftpd pure-ftpd named slapd smbd nmbd dovecot
+)
 
 
 
@@ -52,10 +53,10 @@ declare identified_pkgs=() unidentified_pkgs=()
 #
 # Identify Common Unauthorized Software
 #
-for bin in "${badware[@]}" "${crackers[@]}"; do
-	hash "${bin}" &>/dev/null || continue
-	path="$(readlink -f "$(command -v "${bin}")")"
-	pkg="$(pkg_owner "${path}")"
+log i 'Querying for common unauthorized software (this will take a while)...'
+mapfile -t paths < <(which "${badware[@]}" "${crackers[@]}" 2>/dev/null | xargs realpath)
+for path in "${paths[@]}"; do
+	pkg_owner "${path}"
 	if [[ -n ${pkg} ]]; then
 		# Package identified by package manager
 		identified_pkgs+=("${pkg}")
@@ -69,9 +70,10 @@ done
 #
 # Identify Binaries with No Associated Package
 #
+log i 'Querying for binaries with no associated package (this will take a while)...'
 mapfile -t -d ':' PATH_array <<<"${PATH}"
 while IFS='' read -r -d '' bin; do
-	pkg="$(pkg_owner "${bin}")"
+	pkg_owner "${path}"
 	if [[ -z ${pkg} ]]; then
 		# Binary not associated with any package
 		unidentified_pkgs+=("${bin}")
@@ -86,11 +88,28 @@ done < <(
 
 
 #
+# Identify Services
+#
+log i 'Querying for common services (this will take a while)...'
+mapfile -t paths < <(which "${services[@]}" 2>/dev/null | xargs realpath)
+for path in "${paths[@]}"; do
+	pkg_owner "${path}"
+	if [[ -n ${pkg} ]]; then
+		identified_services+=("${pkg}")
+	fi
+done
+
+
+
+
+
+#
 # Query User for Removal
 #
 mapfile -t -d '' selections_1 < <(PS2='Select identified potentially unwanted software to remove' cl-new -m -o "${identified_pkgs[@]}")
 mapfile -t -d '' selections_2 < <(PS2='Select binaries with no associated package to remove' cl-new -m -o "${unidentified_pkgs[@]}")
-((${#selections_1[@]} + ${#selections_2[@]})) && for selection in "${selections_1[@]}" "${selections_2[@]}"; do
+mapfile -t -d '' selections_3 < <(PS2='Select services to remove' cl-new -m -o "${identified_services[@]}")
+((${#selections_1[@]} + ${#selections_2[@]} + ${#selections_3[@]})) && for selection in "${selections_1[@]}" "${selections_2[@]}" "${selections_3[@]}"; do
 	case "${pkg_backend}" in
 	'apt-get')
 		"${pkg_backend}" remove --purge -y "${selection}"
