@@ -95,8 +95,7 @@ $settings = @(
 	@{ Path = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers'; Name = 'DisableAutoplay'; Type = 'DWord'; Value = 1 }
 )
 # A required spooler may serve remote clients. Preserve its RPC policy too.
-$readmeText = Get-ScenarioReadmeText -NoOpen
-if (@($Scenario.CriticalServices) -contains 'Spooler' -or $readmeText -match '(?i)print') {
+if (@($Scenario.CriticalServices) -contains 'Spooler') {
 	Write-Log -Level Info 'Printing may be required: leaving Spooler remote RPC policy unchanged.'
 } else {
 	$settings += @{ Path = "$pol\Windows NT\Printers"; Name = 'RegisterSpoolerRemoteRpcEndPoint'; Type = 'DWord'; Value = 2 }

@@ -1,11 +1,9 @@
 @{
 	# Scenario settings: fill in from the README BEFORE running main.ps1.
-	# Only five settings, all optional. When the README file is readable
-	# on the machine, critical services, "you" and "do not update" are also
-	# picked up from it automatically; this file is the backup for READMEs
-	# that only open in a browser/scoring app, and the place to add anything
-	# the README parser missed. Listing extra things here only ever makes
-	# the scripts MORE careful.
+	# Only five settings, all optional. The README is read for USERS only
+	# (administrators, authorized users, "you"); everything else the README
+	# says (critical services, RDP, updates) must be entered HERE by hand.
+	# Listing extra things here only ever makes the scripts MORE careful.
 	#
 	# Users/admins are NOT set here: the scripts read them from the README
 	# and only ever ask before changing accounts.

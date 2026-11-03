@@ -3,7 +3,6 @@ $ErrorActionPreference = 'Stop'
 $global:cypatMutations = [System.Collections.Generic.List[string]]::new()
 function Write-Log { param($Level, $Message) }
 function Get-ScenarioReadmeText { param([switch]$NoOpen) '' }
-function Test-ReadmeForbidsUpdates { param($Text) $false }
 function Test-DryRun { $true }
 function Confirm-Action { param($Question) $true }
 function Set-RegistryValue { param($Path, $Name, $Type, $Value) }

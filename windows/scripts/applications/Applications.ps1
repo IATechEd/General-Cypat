@@ -3,7 +3,6 @@ param()
 
 Write-Log -Level Info 'Applications: checking prohibited software and app security settings.'
 $appDir = Join-Path (Get-StateRoot) 'Applications'
-$readmeText = Get-ScenarioReadmeText -NoOpen
 
 #
 # Report only: potentially unwanted software. Nothing is uninstalled - only
@@ -19,28 +18,10 @@ $installed = @(Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentV
 		Where-Object { $_.DisplayName -and $_.SystemComponent -ne 1 -and -not $_.ParentKeyName -and $_.ReleaseType -notmatch 'Update|Hotfix' } |
 		Sort-Object DisplayName -Unique)
 
-function Test-MentionedInReadme {
-	param($Name)
-	if (-not $readmeText) { return $false }
-	# The product's own name word: skip vendors and filler ("Google Chrome" ->
-	# Chrome, "Jellyfin Media Player" -> Jellyfin). Only one word is used, so
-	# generic words like "Media" can't match README prose.
-	$vendors = '^(google|mozilla|oracle|adobe|apple|the|microsoft)$'
-	$word = @($Name -split '[\s\-\(\),]+' | Where-Object { $_.Length -ge 3 -and $_ -notmatch '^\d' -and $_ -notmatch $vendors }) | Select-Object -First 1
-	if (-not $word) { return $false }
-	return $readmeText -match "(?i)(?<![A-Za-z0-9])$([regex]::Escape($word))(?![A-Za-z0-9])"
-}
-
 $review = foreach ($app in $installed) {
 	$suspect = $app.DisplayName -in $suspectNames
-	$mentioned = Test-MentionedInReadme $app.DisplayName
-	$mention = Get-ReadmeMention -Text $readmeText -Name $app.DisplayName
-	$says = if ($mention) { " README says: ""$($mention.Sentence)""" } else { '' }
-	$reason = if ($mention) { "README context: verify the instructions.$says" }
-	elseif ($suspect -and -not $mentioned) { 'Hacking/remote-access/P2P tool, not in README - likely prohibited' }
-	elseif ($suspect -and $mention.Stance -eq 'required') { "Tool the README seems to require - keep unless it says otherwise.$says" }
-	elseif ($suspect) { "Tool the README mentions - required or prohibited?$says" }
-	elseif ($readmeText -and -not $mentioned -and $app.DisplayName -notmatch $systemSoftware -and $app.Publisher -notmatch '(?i)^Microsoft') { 'Not mentioned in README - authorized?' }
+	$reason = if ($suspect) { 'Hacking/remote-access/P2P tool - likely prohibited unless the README requires it' }
+	elseif ($app.DisplayName -notmatch $systemSoftware -and $app.Publisher -notmatch '(?i)^Microsoft') { 'Third-party software - authorized? (check the README)' }
 	else { $null }
 	if (-not $reason) { continue }
 	[pscustomobject]@{

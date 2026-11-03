@@ -98,10 +98,7 @@ foreach ($name in $protectedNames) {
 if (-not $canApplyAccountPolicy) {
 	Write-Log -Level Warn 'Skipped password/lockout baseline: unable to verify protection for all primary accounts or determine domain status.'
 } elseif ($PSCmdlet.ShouldProcess('Account policy', 'Apply password/lockout baseline')) {
-	# A README that states the length wins over the baseline of 14.
 	$minPwLen = 14
-	$readmeLen = if ($readmeText) { Get-ReadmePasswordLength -Text $readmeText } else { $null }
-	if ($readmeLen) { $minPwLen = $readmeLen; Write-Log -Level Info "README sets the minimum password length to $minPwLen." }
 	# Omitting /maxpwage preserves the existing age limit; never substitute a guess.
 	if ($canApplyMaxPasswordAge) {
 		net accounts /minpwlen:$minPwLen /maxpwage:90 /minpwage:5 /uniquepw:24 | Out-Null

@@ -27,7 +27,7 @@ function Get-ChildItem {
 function Test-Path { param($LiteralPath, $Path, $PathType) return $true }
 $services = Join-Path $PSScriptRoot '../scripts/services/Services.ps1'
 $global:dryRun=$false; $global:approve=$false; $global:readme=''
-foreach ($fromReadme in @($false, $true)) {
+foreach ($fromReadme in @($false)) {
     foreach ($type in @('Disabled', 'Manual', 'Automatic')) {
         foreach ($status in @('Stopped', 'Running')) {
             $Scenario=@{ NoUpdates=(-not $fromReadme); CriticalServices=@('wuauserv'); RdpRequired=$false }
@@ -47,7 +47,7 @@ $global:readme=''; $global:changes=@(); $global:writes=@()
 Assert-True ('set:wuauserv' -in $global:changes -and 'start:wuauserv' -in $global:changes) 'Updates should recover when permitted'
 Assert-True (@($global:writes | Where-Object Name -eq 'ImagePath').Count -eq 1) 'Permitted update path should still be quoted'
 $global:serviceStates=@{ wuauserv=$null; MSiSCSI=[pscustomobject]@{ StartType='Automatic'; Status='Running' } }
-foreach ($mode in @('critical','readme','decline','approve')) {
+foreach ($mode in @('critical','decline','approve')) {
     $Scenario.CriticalServices=@(); $global:readme=''; $global:approve=$true
     if ($mode -eq 'critical') { $Scenario.CriticalServices=@('MSiSCSI') }
     if ($mode -eq 'readme') { $global:readme='The iSCSI network storage must remain available.' }
@@ -55,7 +55,7 @@ foreach ($mode in @('critical','readme','decline','approve')) {
     $global:changes=@(); $global:questions=@()
     & $services
     Assert-True (('set:MSiSCSI' -in $global:changes) -eq ($mode -eq 'approve')) "iSCSI protection: $mode"
-    if ($mode -in @('critical','readme')) { Assert-True ($global:questions.Count -eq 0) 'Required iSCSI must not be offered for disabling' }
+    if ($mode -eq 'critical') { Assert-True (($global:questions -join ' ') -notmatch 'MSiSCSI') 'Required iSCSI must not be offered for disabling' }
     else { Assert-True (($global:questions -join ' ') -match 'MSiSCSI') 'Non-required iSCSI must be asked about' }
 }
 
@@ -68,7 +68,7 @@ foreach ($case in @(
     @{ Name='RasAuto'; Readme='VPN access is required.' },
     @{ Name='WMPNetworkSvc'; Readme='Media streaming is required.' }
 )) {
-    foreach ($mode in @('critical','readme','decline','approve')) {
+    foreach ($mode in @('critical','decline','approve')) {
         $Scenario=@{ NoUpdates=$false; CriticalServices=@(); RdpRequired=$false }
         $global:readme=''; $global:approve=$true
         if ($mode -eq 'critical') { $Scenario.CriticalServices=@($case.Name) }
@@ -78,7 +78,7 @@ foreach ($case in @(
         $global:changes=@(); $global:questions=@(); $global:writes=@()
         & $services
         Assert-True (("set:$($case.Name)" -in $global:changes) -eq ($mode -eq 'approve')) "$($case.Name) protection: $mode"
-        if ($mode -in @('critical','readme')) { Assert-True ($global:questions.Count -eq 0) "Required $($case.Name) must not be offered." }
+        if ($mode -eq 'critical') { Assert-True (($global:questions -join ' ') -notmatch $case.Name) "Required $($case.Name) must not be offered." }
         else { Assert-True (($global:questions -join ' ') -match $case.Name) "$($case.Name) must be confirmed before disabling." }
     }
 }
@@ -103,7 +103,7 @@ Assert-True ($global:changes.Count -eq 0) 'Services must not bypass firewall acc
 # boot and exploit-mitigation actions that require a Windows host.
 $adminText = Get-Content (Join-Path $PSScriptRoot '../scripts/admin-templates/AdminTemplates.ps1') -Raw
 $adminPolicies = [scriptblock]::Create($adminText.Substring(0, $adminText.IndexOf('# Keyboard-triggered')))
-foreach ($mode in @('critical','readme','ordinary')) {
+foreach ($mode in @('critical','ordinary')) {
     $Scenario=@{ CriticalServices=@() }; $global:readme=''
     if ($mode -eq 'critical') { $Scenario.CriticalServices=@('Spooler') }
     if ($mode -eq 'readme') { $global:readme='Keep printing available.' }

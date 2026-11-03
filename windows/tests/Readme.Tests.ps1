@@ -19,11 +19,6 @@ Assert-Equal $partial.RosterNeedsReview $true 'Blank-separated user must require
 $partial = ConvertFrom-ReadmeText -Text "Authorized Administrators:`nalice"
 Assert-Equal $partial.RosterNeedsReview $true 'Missing user heading must require manual review'
 
-foreach ($sentence in @('Do not remove Wireshark.', 'Wireshark is not prohibited.', 'Wireshark is prohibited.')) {
-	$mention = Get-ReadmeMention -Text $sentence -Name 'Wireshark 4.4.0'
-	Assert-Equal $mention.Sentence $sentence 'README context'
-	Assert-Equal $mention.Stance '' 'README context must not imply a decision'
-}
 Write-Host 'README parsing and context checks passed.'
 
 # A sentence-like line inside the user list is ambiguous: it could be a name or prose.
@@ -51,33 +46,6 @@ if (@(Get-ReadmeAccountInstruction -Text "Do not remove 'Wireshark'. Critical so
 $curly = @(Get-ReadmeAccountInstruction -Text ('Please create a user for ' + [char]0x201C + 'Marta Vieira' + [char]0x201D + ' on this PC.'))
 if (($curly -join '|') -ne 'Marta Vieira') { throw 'Curly-quoted names must parse.' }
 
-# Updates reader: forbids PATCHING, not an OS version upgrade; apps are not the machine.
-foreach ($forbid in 'Please do not update the server.', 'Do not install Windows updates on this computer.', 'Please DO NOT UPDATE this image.',
-	'You must not apply any security updates.', 'Do not update or upgrade the machine.', 'Never patch the system.', "Don't download updates for this VM.") {
-	if (-not (Test-ReadmeForbidsUpdates $forbid)) { throw "Must forbid updates: $forbid" }
-}
-foreach ($allow in 'Do NOT attempt to upgrade the operating system on this machine.', 'Do not upgrade Windows 11 to a newer version.',
-	'Install updates but do not upgrade the OS.', "Don't update Firefox.", 'Updates are allowed; keep the system patched.', 'It is team policy to use only Windows 11.') {
-	if (Test-ReadmeForbidsUpdates $allow) { throw "Must NOT forbid updates: $allow" }
-}
-# Role names map to real service names.
-if ((Get-ReadmeServiceAlias -Entry 'RDP') -notcontains 'TermService') { throw 'RDP must map to TermService.' }
-if ((Get-ReadmeServiceAlias -Entry 'RDP with IPsec') -notcontains 'TermService') { throw 'RDP with IPsec must map to TermService.' }
-if ((Get-ReadmeServiceAlias -Entry 'Remote Desktop (NLA)') -notcontains 'TermService') { throw 'Remote Desktop (NLA) must map to TermService.' }
-if (((Get-ReadmeServiceAlias -Entry 'AD DS') -join ',') -ne 'NTDS,KDC') { throw 'AD DS must map to NTDS and KDC.' }
-foreach ($web in 'Apache', 'Apache HTTP Server', 'Apache2.4', 'httpd') { if ((Get-ReadmeServiceAlias -Entry $web) -notcontains 'Apache2.4') { throw "$web must map to Apache2.4." } }
-if ((Get-ReadmeServiceAlias -Entry 'FileZilla Server') -notcontains 'FileZillaServer') { throw 'FileZilla Server must map to FileZillaServer.' }
-if (@(Get-ReadmeServiceAlias -Entry 'PHP').Count -ne 0) { throw 'PHP has no service of its own.' }
-if ((Get-ReadmeServiceAlias -Entry 'DHCP') -notcontains 'DHCPServer') { throw 'DHCP must map to DHCPServer.' }
-if ((Get-ReadmeServiceAlias -Entry 'SMB') -notcontains 'LanmanServer') { throw 'SMB must map to LanmanServer.' }
-if (@(Get-ReadmeServiceAlias -Entry 'Notepad++').Count -ne 0) { throw 'Unknown terms must map to nothing.' }
-# Helper services without a listener would make Firewall.ps1 fail closed; never alias to them.
-foreach ($term in 'RDP', 'RDP with IPsec', 'SMB', 'DNS', 'IIS', 'FTP', 'SSH', 'SQL Server', 'MySQL', 'AD DS', 'DHCP') {
-	foreach ($helper in 'UmRdpService', 'SessionEnv', 'LanmanWorkstation', 'WAS') {
-		if ((Get-ReadmeServiceAlias -Entry $term) -contains $helper) { throw "$term must not alias to helper service $helper." }
-	}
-}
-
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('readme-encoding-' + [guid]::NewGuid() + '.txt')
 $name = 'Mbapp' + [char]0xE9
 $content = "Authorized Administrators:`n$name (you)`n`nAuthorized Users:`nalice"
@@ -98,8 +66,4 @@ Assert-Equal ($paraParsed.Administrators -join ',') 'frodo,gandalf' 'Admins with
 Assert-Equal ($paraParsed.Users -join ',') 'elrond,aragorn' 'Paragraph-separated users'
 Assert-Equal $paraParsed.You 'frodo' 'Primary account from user:password row'
 Assert-Equal $paraParsed.RosterNeedsReview $false 'Complete paragraph roster is trusted'
-Assert-Equal ((Get-ReadmeServiceAlias -Entry 'HTTP (IIS)') -join ',') 'W3SVC' 'HTTP (IIS) alias'
-Assert-Equal ((Get-ReadmeServiceAlias -Entry 'SMTP (MailEnable)') -join ',') 'MESMTPCS,MEMTAS' 'SMTP (MailEnable) alias'
-Assert-Equal (Get-ReadmePasswordLength -Text 'Please enforce this by setting the minimum password length to exactly 10.') 10 'README password length'
-Assert-Equal (Get-ReadmePasswordLength -Text 'no length given') $null 'No README password length'
-Write-Host 'Paragraph roster and password length checks passed.'
+Write-Host 'Paragraph roster checks passed.'

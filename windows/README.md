@@ -43,8 +43,8 @@ right after reading the README and before the first run.
 **Guards against mistakes:** a missing scenario file, a syntax error, or a service name that matches
 nothing installed, stops the run and asks before continuing without that
 protection (`-Unattended` stops). Display names are converted to service
-names automatically. Critical services found in a readable README are
-added automatically, and the CyberPatriot scoring service (`CSSClient`) is
+names automatically. The README is read for users only, so list critical
+services here by hand; the CyberPatriot scoring service (`CSSClient`) is
 always protected.
 
 **What it does *not* do**
@@ -247,8 +247,8 @@ Built-in safeguards (learned from running on real images):
   expiry changes: `krbtgt`, the scoring engine's accounts (Magistrate,
   CCS/CyberPatriot, Aeacus, …) and any account a service or scheduled task
   runs as.
-- **"Do not update" READMEs are respected.** When the README says not to
-  update the machine (or `NoUpdates = $true` in `cnf\scenario.psd1`), all
+- **"Do not update" is set by hand.** When the README says not to
+  update the machine, set `NoUpdates = $true` in `cnf\scenario.psd1` and all
   update settings, app updates and update checks are skipped. Otherwise the
   script configures automatic downloads with notification before installation
   (AUOptions 3), rather than scheduling unattended installs. Domain/MDM and
@@ -301,9 +301,8 @@ Built-in safeguards (learned from running on real images):
   - Per-user "password not required", "never expires" and "cannot change password".
     The primary/auto-login account (and the README's "(you)" user) keeps its
     non-expiring password, since READMEs warn that changing it can lock you out.
-- **Critical services come from the README too**: a `Critical Services:` list
-  in the README is merged into `CriticalServices` automatically, and
-  `CSSClient` (the scoring client) is always protected.
+- **Critical services are set by hand** in `cnf\scenario.psd1`; `CSSClient`
+  (the scoring client) is always protected.
 - **Asks first, one "y" each** (what the review report lists, turned into fixes):
   - *User rights and ASR rules*: review role dependencies before enabling changes.
   - *Boot DEP*: offered only when the OS volume is positively verified fully
@@ -328,10 +327,9 @@ Built-in safeguards (learned from running on real images):
   - *Scenario services*: web/FTP server, SNMP, Telnet, Remote Registry,
     Routing and Remote Access, Print Spooler, connection sharing, network
     discovery, Bluetooth, remote auto-connection and media sharing are offered
-    for disabling together, and skipped if the README mentions them. Remote Desktop
+    for disabling together (skip any the README needs). Remote Desktop
     denial and the NTLM "deny all" restriction are also asked.
-  - *App updates*: `winget upgrade --all` (needs internet; in-place, so apps
-    stay at their default location).
+  - *App updates*: not done by the script; update apps by hand (see the checklist).
 - **Asks first (session-safety)**: RDP denial when your *current* session is itself on RDP,
   disabling SSH/WinRM when it looks like your only path in, renaming
   Administrator/Guest (needs you to supply new names anyway), disabling
@@ -340,7 +338,7 @@ Built-in safeguards (learned from running on real images):
   on/off state is driven by `RdpRequired` in the scenario file, not guessed.
 - **Reports, never acts**:
   - *Software*: nothing is ever uninstalled. Third-party programs the
-    README doesn't mention, hacking/remote-access/P2P tools, and copied-in
+    not known to be required, hacking/remote-access/P2P tools, and copied-in
     tool folders are listed in the log, the review report and
     `state\<run>\Applications\software-review.csv`, with each program's
     uninstall command.

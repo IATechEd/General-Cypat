@@ -29,42 +29,6 @@ function ConvertFrom-Html {
 	return [System.Net.WebUtility]::HtmlDecode($text)
 }
 
-function Get-ReadmeServiceAlias {
-	# README critical-service entries are often role names ("RDP", "SMB"), not
-	# service names. Return the Windows service that LISTENS for such a role.
-	# The result also feeds Firewall.ps1, which must prepare inbound access for
-	# every critical service, so helper services hosted in a shared svchost
-	# (UmRdpService, SessionEnv, LanmanWorkstation, ...) are deliberately not
-	# returned: they have no listener and would make the firewall fail closed.
-	param([Parameter(Mandatory)][string]$Entry)
-	# "HTTP (IIS)", "SMTP (MailEnable)": the product in parentheses names the
-	# service better than the protocol outside it.
-	if ($Entry -match '^\s*([^()]+?)\s*\(([^()]+)\)\s*$') {
-		$inner = @(Get-ReadmeServiceAlias -Entry $Matches[2])
-		if ($inner.Count -gt 0) { return $inner }
-	}
-	$term = ($Entry -replace '[^\w\s.+-]', ' ').Trim()
-	switch -Regex ($term) {
-		# "RDP", "RDP with IPsec", "Remote Desktop (NLA)" ...
-		'(?i)\b(RDP|Remote\s+Desktop|Terminal\s+Services?)\b' { return @('TermService') }
-		'(?i)^(AD(\s*DS)?|AD\s+Domain\s+Services|Active\s+Directory(\s+Domain\s+Services)?|Domain\s+Controller)$' { return @('NTDS', 'KDC') }
-		'(?i)^(DHCP|DHCP\s+Server)$' { return @('DHCPServer') }
-		'(?i)^(SMB|CIFS|File\s+(and\s+Printer\s+)?Shar(e|ing)|Samba|Network\s+Shares?)$' { return @('LanmanServer') }
-		'(?i)^(DNS|DNS\s+Server)$' { return @('DNS') }
-		'(?i)^(IIS|Web(\s+Server)?|World\s+Wide\s+Web(\s+Publishing)?|HTTP)$' { return @('W3SVC') }
-		'(?i)^(FTP|FTP\s+Server)$' { return @('FTPSVC') }
-		'(?i)^(SSH|OpenSSH)$' { return @('sshd') }
-		'(?i)^(SQL(\s+Server)?|MS\s*SQL|MSSQL)$' { return @('MSSQLSERVER') }
-		'(?i)^(MySQL|MariaDB)$' { return @('MySQL', 'MariaDB', 'MySQL80', 'MySQL57', 'MySQL56') }
-		# Web server entries: "Apache", "Apache HTTP Server", "Apache2.4", "httpd"
-		'(?i)^(Apache(\s*HTTP(\s*Server)?)?|Apache\s*2(\.\d)?|httpd)$' { return @('Apache2.4', 'Apache2.2', 'Apache2', 'Apache', 'httpd') }
-		'(?i)^FileZilla(\s*Server)?$' { return @('FileZillaServer') }
-		# MailEnable: the SMTP connector listens; the MTA relays for it.
-		'(?i)^Mail\s*Enable(\s*(SMTP|Mail))?$' { return @('MESMTPCS', 'MEMTAS') }
-		default { return @() }
-	}
-}
-
 function Get-ReadmeAccountInstruction {
 	# README prose sometimes asks for a new account without listing it in the
 	# roster ("Please create a properly secured Account for Player 'Achraf Hakimi'").
@@ -288,54 +252,4 @@ function Get-ScenarioReadmeText {
 	if ($text.Trim()) { return $text } else { return $null }
 }
 
-# "set the minimum password length to exactly 10" -> 10. Returns $null when the
-# README gives no length (callers keep their own baseline).
-function Get-ReadmePasswordLength {
-	param([string]$Text)
-	if (-not $Text) { return $null }
-	if ($Text -match '(?i)min(?:imum)?\.?\s+password\s+length[^.\d\r\n]{0,60}?(\d{1,2})\b') {
-		$n = [int]$Matches[1]
-		if ($n -ge 1 -and $n -le 24) { return $n }
-	}
-	return $null
-}
-
-# README instructions that change what's safe to automate.
-function Test-ReadmeForbidsUpdates {
-	param([string]$Text)
-	# About the machine itself ("do not update the server", "do not install Windows
-	# updates"), not an app ("don't update Firefox"). An OS *upgrade* ban ("do not
-	# upgrade the operating system", "do not upgrade Windows 11 to a newer version")
-	# stops a version change, not patching, so "upgrade" alone does not count.
-	if (-not $Text) { return $false }
-	$not = "(?:do\s+not|don't|dont|never|should\s+not|must\s+not|shouldn't|mustn't|please\s+do\s+not)"
-	$machine = "(?:\s+(?:the|this|any|that|our))?\s*(?:server|machine|computer|system|windows|os\b|operating system|image|vm\b|virtual machine|pc\b|laptop|workstation|host|box|[.!]|$)"
-	$verb = "(?:update|patch)(?:\s+or\s+(?:upgrade|patch|update))?"
-	if ($Text -match "(?im)\b$not\s+$verb$machine") { return $true }
-	# "do not install/apply/download (any) (Windows) updates/patches"
-	if ($Text -match "(?im)\b$not\s+(?:install|apply|download|run|perform)\s+(?:any\s+|all\s+|the\s+)?(?:windows\s+|security\s+|os\s+)?(?:updates?|patches|hotfixes?)\b") { return $true }
-	return [bool]($Text -match '(?i)no (windows |os )?updates (should|may|are to) be installed')
-}
-
-# What the README says about a program: the sentence that names it and
-# whether that sentence reads as prohibited or required. Uses the product's
-# own name word ("Google Chrome" -> Chrome) so vendors and filler can't match.
-# Returns $null when the README doesn't mention it.
-function Get-ReadmeMention {
-	param([string]$Text, [string]$Name)
-	if (-not $Text -or -not $Name) { return $null }
-	$vendors = '^(google|mozilla|oracle|adobe|apple|the|microsoft)$'
-	$word = @($Name -split '[\s\-\(\),]+' | Where-Object { $_.Length -ge 3 -and $_ -notmatch '^\d' -and $_ -notmatch $vendors }) | Select-Object -First 1
-	if (-not $word) { return $null }
-	$pattern = "(?i)(?<![A-Za-z0-9])$([regex]::Escape($word))(?![A-Za-z0-9])"
-	if ($Text -notmatch $pattern) { return $null }
-	# Sentence (or list line) containing the first mention.
-	$sentence = @([regex]::Split($Text, '(?<=[.!?])\s+|\r?\n') | Where-Object { $_ -match $pattern } | Select-Object -First 1)[0]
-	$sentence = ($sentence -replace '\s+', ' ').Trim()
-	if ($sentence.Length -gt 220) { $sentence = $sentence.Substring(0, 220) + '...' }
-	# A keyword match cannot reliably interpret negation or multiple mentions.
-	# Show the context for human review without classifying the instruction.
-	return [pscustomobject]@{ Word = $word; Sentence = $sentence; Stance = '' }
-}
-
-Export-ModuleMember -Function Get-ReadmeAccountInstruction, Get-ReadmeServiceAlias, ConvertFrom-Html, ConvertFrom-ReadmeText, Get-DocumentText, Find-ScenarioReadme, Get-ScenarioReadmeText, Test-ReadmeForbidsUpdates, Get-ReadmePasswordLength, Get-ReadmeMention
+Export-ModuleMember -Function Get-ReadmeAccountInstruction, ConvertFrom-Html, ConvertFrom-ReadmeText, Get-DocumentText, Find-ScenarioReadme, Get-ScenarioReadmeText

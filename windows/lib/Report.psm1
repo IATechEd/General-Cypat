@@ -97,7 +97,6 @@ function Get-ReviewData {
 		}
 		if ($custom) {
 			$notes += 'Custom group'
-			if ($readmeText -and $readmeText -match [regex]::Escape(($g.Name -split '\s+')[0])) { $notes += 'mentioned in README - check what it says about members' }
 		}
 		[pscustomobject]@{
 			Group   = $g.Name
@@ -182,18 +181,12 @@ function Get-ReviewData {
 			Where-Object { $_.DisplayName -and $_.SystemComponent -ne 1 -and -not $_.ParentKeyName -and $_.Publisher -notmatch '(?i)^Microsoft' -and
 				$_.DisplayName -notmatch '(?i)Visual C\+\+|\.NET|Redistributable|Runtime|WebView2|VMware|Update Health' } |
 			Sort-Object DisplayName -Unique | ForEach-Object {
-				$word = @($_.DisplayName -split '[\s\-\(\),]+' | Where-Object { $_.Length -ge 3 -and $_ -notmatch '^\d' -and $_ -notmatch '^(google|mozilla|oracle|adobe|apple|the)$' }) | Select-Object -First 1
-				$inReadme = [bool]($readmeText -and $word -and $readmeText -match "(?i)(?<![A-Za-z0-9])$([regex]::Escape($word))(?![A-Za-z0-9])")
 				$isSuspect = $_.DisplayName -in $suspect
-				$mention = Get-ReadmeMention -Text $readmeText -Name $_.DisplayName
-				$says = if ($mention) { " - README: ""$($mention.Sentence)""" } else { '' }
 				[pscustomobject]@{
 					Program = $_.DisplayName; Version = $_.DisplayVersion; Publisher = $_.Publisher
-					README = $(if (-not $readmeText) { '?' } elseif ($mention.Stance) { "mentioned ($($mention.Stance))" } elseif ($inReadme) { 'mentioned' } else { 'not mentioned' })
-					Note = $(if ($mention) { "README context; verify instructions$says" }
-						elseif ($isSuspect -and -not $inReadme) { 'hacking/remote/P2P tool - review authorization' }
-						elseif ($readmeText -and -not $inReadme) { 'not in README - authorized?' } else { '' })
-					Flag = $(if ($mention.Stance -eq 'prohibited' -or ($isSuspect -and -not $inReadme)) { 'bad' } elseif (($isSuspect -and $mention.Stance -ne 'required') -or ($readmeText -and -not $inReadme)) { 'warn' } else { '' })
+					README = ''
+					Note = $(if ($isSuspect) { 'hacking/remote/P2P tool - review authorization' } else { 'third-party - authorized? (check the README)' })
+					Flag = $(if ($isSuspect) { 'bad' } else { 'warn' })
 				}
 			})
 

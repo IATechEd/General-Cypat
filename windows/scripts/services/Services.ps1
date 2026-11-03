@@ -4,8 +4,7 @@ param()
 Write-Log -Level Info 'Services: capturing rollback snapshot.'
 $snapshot = Backup-CategoryState -Category Services
 
-$readmeText = Get-ScenarioReadmeText -NoOpen
-$noUpdates = $Scenario.NoUpdates -or (Test-ReadmeForbidsUpdates $readmeText)
+$noUpdates = [bool]$Scenario.NoUpdates
 $critical = @($Scenario.CriticalServices)
 if ($critical.Count -gt 0) {
 	Write-Log -Level Info "Protected by cnf\scenario.psd1, will not be touched: $($critical -join ', ')"
@@ -44,8 +43,7 @@ foreach ($name in $safeDisable) { Disable-ServiceSafely -Name $name }
 #
 # Tier 2: services a scenario may *need* (web/FTP server, SNMP, printing,
 # remote administration). Disabling a required one is a penalty, so they're
-# listed and asked about together - and left out entirely when the README
-# mentions them.
+# listed and asked about together (the README is not read; you decide).
 #
 $roleServices = [ordered]@{
 	IISADMIN       = 'IIS Admin (web server)'
@@ -65,17 +63,12 @@ $roleServices = [ordered]@{
 	RasAuto        = 'Remote access auto connection manager'
 	WMPNetworkSvc  = 'Windows Media network sharing'
 }
-$readmeWords = @{ IISADMIN = 'IIS|web ?server|website|http'; W3SVC = 'IIS|web ?server|website|http'; FTPSVC = 'FTP'; SNMP = 'SNMP'
-	simptcp = 'simple TCP'; TlntSvr = 'telnet'; RemoteRegistry = 'remote registry'; RemoteAccess = 'routing|VPN|remote access'; Spooler = 'print'; MSiSCSI = 'iSCSI|network.?storage|storage area network|\bSAN\b'
-	SharedAccess = 'internet connection sharing|\bICS\b|hotspot|internet sharing'; SSDPSRV = 'SSDP|UPnP|network discovery'; upnphost = 'UPnP|SSDP|network discovery'
-	BTAGService = 'bluetooth'; RasAuto = 'VPN|remote access|dial.?up'; WMPNetworkSvc = 'windows media|media sharing|media streaming' }
 $offer = @(foreach ($name in $roleServices.Keys) {
 		$svc = Get-Service -Name $name -ErrorAction SilentlyContinue
 		if (-not $svc -or ($svc.StartType -eq 'Disabled' -and $svc.Status -eq 'Stopped') -or $critical -contains $name) { continue }
-		if ($readmeText -and $readmeText -match "(?i)$($readmeWords[$name])") { Write-Log -Level Info "Left '$name' ($($roleServices[$name])) alone: the README mentions it."; continue }
 		$name
 	})
-if ($offer -and (Confirm-Action "Disable service(s) not mentioned in the README: $(($offer | ForEach-Object { "$_ ($($roleServices[$_]))" }) -join ', ')")) {
+if ($offer -and (Confirm-Action "Disable role service(s) (skip any the README requires): $(($offer | ForEach-Object { "$_ ($($roleServices[$_]))" }) -join ', ')")) {
 	foreach ($name in $offer) { Disable-ServiceSafely -Name $name -Label $roleServices[$name] }
 }
 
@@ -103,7 +96,7 @@ $mustRun = [ordered]@{
 foreach ($name in $critical) { if (-not $mustRun.Contains($name)) { $mustRun[$name] = 'Automatic' } }
 
 # Scoring checks Windows Update as "set to automatic", not just "not disabled"
-# - unless the README says not to update.
+# - unless the scenario file says not to update.
 $raiseToAutomatic = @(if (-not $noUpdates) { 'wuauserv' })
 
 foreach ($name in $mustRun.Keys) {
@@ -112,7 +105,7 @@ foreach ($name in $mustRun.Keys) {
 		continue
 	}
 	if ($name -eq 'wuauserv' -and $noUpdates) {
-		Write-Log -Level Info 'Left wuauserv unchanged: updates are forbidden by the scenario or README.'
+		Write-Log -Level Info 'Left wuauserv unchanged: updates are forbidden by the scenario file.'
 		continue
 	}
 	$svc = Get-Service -Name $name -ErrorAction SilentlyContinue
@@ -234,20 +227,15 @@ if ($Scenario.RdpRequired) {
 			}
 		} catch { Write-Log -Level Warn "Could not verify Remote Desktop Users membership: $($_.Exception.Message)" }
 	}
-} elseif ($isRdpSession -or ($readmeText -and $readmeText -match '(?i)remote desktop|\bRDP\b')) {
-	# On RDP right now, or the README talks about Remote Desktop (it may be
-	# required) - ask instead of switching it off.
-	if (Confirm-Action 'Deny Remote Desktop connections (you are on RDP, or the README mentions Remote Desktop - check it is not required)') {
+} else {
+	# The README is not read for this: always ask, since RDP may be required.
+	if (Confirm-Action "Deny Remote Desktop connections$(if ($isRdpSession) { ' (you are on RDP right now)' }) - check the README does not require it") {
 		Set-RegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Type DWord -Value 1 -SnapshotDir $snapshot
 		if (Test-DryRun) { Write-Log -Level Info 'Would deny RDP via registry.' }
 		else { Write-Log -Level Info 'RDP denied via registry.' }
 	} else {
-		Write-Log -Level Warn 'Skipped denying RDP: current session is RDP and user declined.'
+		Write-Log -Level Warn 'Skipped denying RDP: declined.'
 	}
-} else {
-	Set-RegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Type DWord -Value 1 -SnapshotDir $snapshot
-	if (Test-DryRun) { Write-Log -Level Info 'Would deny RDP via registry.' }
-	else { Write-Log -Level Info 'RDP denied via registry.' }
 }
 
 # Low-privileged principals holding change-config/write-permission rights on a service can take it

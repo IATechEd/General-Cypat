@@ -96,36 +96,15 @@ if (Test-Path $scenarioPath) {
 	Write-Log -Level Warn 'cnf\scenario.psd1 not found - no critical-service or RDP protection is configured.'
 	if (-not (Confirm-Action 'Continue WITHOUT scenario protection (n = stop and configure the scenario)')) { exit 2 }
 }
-# Critical services listed in the README are merged in automatically -
-# protecting a service is always the safe direction. CSSClient is the
-# CyberPatriot scoring client, which READMEs say never to stop or disable.
-$readmeText = Get-ScenarioReadmeText -NoOpen
-$fromReadme = @()
-if ($readmeText) {
-	foreach ($entry in (ConvertFrom-ReadmeText -Text $readmeText).CriticalServices) {
-		# Role names ("RDP", "SMB", "DHCP") stand for one or more real services, and the role
-		# wins over a literal service-name match: "DHCP" is the DHCP *Client* service ('Dhcp',
-		# names are case-insensitive), not the DHCP server role.
-		$aliasNames = @(Get-ReadmeServiceAlias -Entry $entry)
-		$aliased = @($aliasNames | ForEach-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue })
-		$svc = $null
-		if ($aliasNames.Count -eq 0) {
-			$svc = Get-Service -Name $entry -ErrorAction SilentlyContinue
-			if (-not $svc) { $svc = Get-Service -DisplayName $entry -ErrorAction SilentlyContinue }
-		}
-		if ($aliased.Count -gt 0) { $fromReadme += @($aliased | ForEach-Object { $_.Name }) }
-		if ($svc) { $fromReadme += @($svc | ForEach-Object { $_.Name }) }
-		elseif ($aliased.Count -eq 0 -and $aliasNames.Count -eq 0) { Write-Log -Level Warn "README critical service '$entry' doesn't match any installed service name - protect it by hand in cnf\scenario.psd1." }
-	}
-}
-$Scenario.CriticalServices = @(@($Scenario.CriticalServices) + $fromReadme + 'CSSClient' | Where-Object { $_ } | Select-Object -Unique)
-if ($fromReadme) { Write-Log -Level Info "Critical services from README: $($fromReadme -join ', ')" }
-# A README that lists RDP as critical means RDP must keep working: guard SessionEnv, keep
+# Only cnf\scenario.psd1 names critical services (the README is read for users
+# only). CSSClient is the CyberPatriot scoring client; READMEs say never to stop it.
+$Scenario.CriticalServices = @(@($Scenario.CriticalServices) + 'CSSClient' | Where-Object { $_ } | Select-Object -Unique)
+# RDP listed as critical in the scenario file means RDP must keep working: guard SessionEnv, keep
 # the RDP firewall access and NLA/membership handling engaged, exactly as if the scenario
 # file said RdpRequired. Never turns the flag off.
 if (-not $Scenario.RdpRequired -and @($Scenario.CriticalServices) -contains 'TermService') {
 	$Scenario.RdpRequired = $true
-	Write-Log -Level Info 'RDP is a critical service (README/scenario): treating RdpRequired as true.'
+	Write-Log -Level Info 'RDP is a critical service (scenario file): treating RdpRequired as true.'
 }
 Write-Log -Level Info ("Scenario: {0} critical service(s), RDP required = {1}" -f `
 	@($Scenario.CriticalServices).Count, $Scenario.RdpRequired)

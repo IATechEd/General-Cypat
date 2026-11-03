@@ -128,10 +128,10 @@ Telnet, RemoteRegistry, Spooler, RRAS) are **ask-first**.
       installation; schedule any restart only with explicit operator approval.
 
 ### Application Updates
-Scripts only report versions; winget upgrade is ask-first.
+Scripts never update third-party apps; do it by hand.
 - [ ] Update each **required** app (Firefox/Chrome, Notepad++, 7-Zip,
       LibreOffice, FileZilla, VLC, Wireshark *if required*…). Use the app's
-      own updater or the vendor installer if winget has no internet.
+      own updater or the vendor installer (or `winget upgrade <id>` by hand).
 - [ ] Turn on the app's own auto-update setting where it has one.
 
 ### Unwanted Software (Policy Violation)

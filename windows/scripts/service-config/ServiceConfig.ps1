@@ -116,7 +116,7 @@ function Invoke-FirefoxReview {
 				if ([string]::IsNullOrWhiteSpace($text)) { throw 'Empty policy file.' }
 				$current = (ConvertFrom-Json -InputObject $text -ErrorAction Stop).policies
 			}
-			$allowUpdates = -not ($Scenario.NoUpdates -or (Test-ReadmeForbidsUpdates (Get-ScenarioReadmeText -NoOpen)))
+			$allowUpdates = -not $Scenario.NoUpdates
 			if (-not $allowUpdates) { Write-Log -Level Info '[Firefox] Automatic update changes skipped: scenario forbids updates.' }
 			$plan = Get-FirefoxPolicyChange -Existing $text -AllowUpdates $allowUpdates
 			foreach ($setting in @(
@@ -429,16 +429,14 @@ if ((Get-Service -Name LanmanServer -ErrorAction SilentlyContinue).Status -eq 'R
 			}
 		}
 	}
-	# Shares the README never names (hidden "Name$" shares included) can be
+	# Non-default shares (hidden "Name$" shares included) can be
 	# unshared. Unsharing leaves the folder and its files alone; the definition and
 	# access list are saved first so the share can be recreated.
-	$shareReadme = Get-ScenarioReadmeText -NoOpen
 	foreach ($share in $extraShares) {
 		$bare = ($share.Name -replace '\$$', '')
 		if (-not $bare) { continue }
-		if ($shareReadme -and $shareReadme -match "(?i)(?<![A-Za-z0-9])$([regex]::Escape($bare))(?![A-Za-z0-9])") { continue }
 		if ($share.Special) { continue }
-		$fixes += @{ Label = "unshare '$($share.Name)' ($($share.Path); files kept, definition saved)"; Args = @{ Share = $share.Name }; Action = {
+		$fixes += @{ Label = "unshare '$($share.Name)' ($($share.Path); files kept, definition saved; skip it if the README needs it)"; Args = @{ Share = $share.Name }; Action = {
 				param($a)
 				$def = Get-SmbShare -Name $a.Share -ErrorAction Stop
 				$acl = @(Get-SmbShareAccess -Name $a.Share -ErrorAction SilentlyContinue | Select-Object AccountName, AccessControlType, AccessRight)
