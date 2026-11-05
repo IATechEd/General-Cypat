@@ -10,6 +10,7 @@
 # CD into the script's parent directory.
 umask 027
 shopt -s nullglob
+declare -rx LD_PRELOAD=''
 ABSOLUTE_SELF="$(realpath -- "${0}")"
 BASE_DIR="$(dirname -- "$(realpath -- "${0}")")"
 cd "${BASE_DIR}" || exit 1
@@ -67,7 +68,7 @@ declare -A id_bounds=(
 	[SYS_GID_MAX]=999
 )
 while IFS=' ' read -r -d $'\n' key value; do
-	id_bounds["${key}"]="${value}"
+	id_bounds["${key#'#'}"]="${value}"
 done < <(awk '/^#?[[:space:]]*(SYS_)?(U|G)ID_(MIN|MAX)/ {print $1, $2}' /etc/login.defs)
 mapfile -t passwd < /etc/passwd
 mapfile -t group < /etc/group
@@ -104,7 +105,7 @@ log i 'Running environment checks...'
 ((${#id_bounds[@]} == 8)) || errors+=("unable to completely detect this system's UID and GID boundings; check '/etc/login.defs'.")
 #
 # If any of the above, alert.
-if [[ ${#errors[@]} -ge 1 ]]; then
+if ((${#errors[@]})); then
 	for error in "${errors[@]}"; do
 		log e "${error}"
 	done
@@ -121,7 +122,7 @@ fi
 #
 # DLL Audit
 #
-log w 'If the following command output reveals any DLLs not owned by the system, exit this script immediately and remedy the issue.'
+log w 'Please carefully review the below list of DLLs:'
 mapfile -t ldds < <(
 	which ps ss ls netstat find passwd whoami 2>/dev/null |
 		unshare -n runuser -u nobody -- xargs -n 1 -r -d '\n' ldd |
@@ -129,7 +130,7 @@ mapfile -t ldds < <(
 		xargs -r -d '\n' realpath -e |
 		sort -u
 )
-# reimplement integrity checks
+ufpm query-owner "${ldds[@]}"
 pause 0
 
 
@@ -163,7 +164,6 @@ done
 #
 # Exit
 #
-repo_version="git not installed"
 hash git &>/dev/null && repo_version="$(git log | head -n 1)"
 cat <<-EOF
 	  ---{=========}###[@]###{===========}---
@@ -171,7 +171,7 @@ cat <<-EOF
 	           agape freedom of Linux
 	  ---{=========}###[@]###{===========}---
 
-	Repository version:    ${repo_version}
+	Repository version:    ${repo_version:-git not installed}
 	Operating system:      ${os_info[PRETTY_NAME]} ${os_info[VERSION_ID]}
 	Startup checks failed: ${#errors[@]}
 	Log directory:         ${log_dir@Q}
