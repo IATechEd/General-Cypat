@@ -37,3 +37,6 @@ SKILL.md
 .github/instructions/
 .github/prompts/
 *.chatlog
+
+# Developer-only regression tests: kept locally, not shipped
+tests/
