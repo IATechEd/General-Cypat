@@ -1,0 +1,354 @@
+# CyberPatriot Windows Guide: what to know, how to use the script, and what the script cannot do
+
+For Windows 11 and Windows Server 2022. This guide covers the *knowledge* around
+the script. The two checklists have the step-by-step tick boxes:
+`CyberPatriot Windows checklist.md` (scripts + manual) and
+`CyberPatriot Windows manual checklist.md` (no scripts).
+
+Rule zero: **the script is a fast first pass, not the whole competition.**
+It handles settings that are the same on every image. Users, software, files,
+malware, forensics and the README's service requirements need *you*.
+
+---
+
+## Part 1. What to know before touching any image
+
+### 1.1 The scoring model
+- Points come from a hidden list of vulnerabilities, grouped in categories
+  (Account Policy, Application Security Settings, Application Updates,
+  Defensive Countermeasures, Forensics Questions, Local Policy, Operating System
+  Updates, Malware, Prohibited Files, Unwanted Software, Service Auditing,
+  Uncategorized OS Settings, User Auditing). The category sheet for the round tells you how many
+  items each category has; use it to know when a category is "done".
+- You are also *penalized*: disabling a required service, removing required
+  software or users, breaking the README's stated functionality.
+- Past answer keys (see `feed/`, not committed) show the pattern: User Auditing is the
+  biggest category; Windows images typically also score firewall on, a
+  password/lockout setting, an audit setting, a service stopped, SMB1 off,
+  RDP NLA, one or two app updates, and a few prohibited files/software.
+
+### 1.2 Read the README first, in this order
+1. Who is **you** (the primary account; never lock yourself out).
+2. **Authorized administrators** and **authorized users** (anything else is unauthorized).
+3. **Requests**: users to create, groups to fill, "must change password",
+   shares to build, settings the owner asked for.
+4. **Required services/apps** ("critical services", "Apache must stay up").
+5. Anything **forbidden**: "do not update", "do not change X".
+6. Forensic questions: read them now, answer them *before* deleting anything.
+
+The script reads the README for **users only** (admins, users, "you"). Everything
+else the README says goes into `cnf\scenario.psd1` **by you, by hand** (see Part 2).
+
+### 1.3 Know the machine before you change it
+- Is it a **member server, a domain controller, or a workstation**? (`systeminfo`,
+  `Get-ADDomain`). DCs have extra checks and GPO-based policy.
+- What roles/services are installed? `Get-WindowsFeature` (server),
+  `Get-Service | ? Status -eq Running`, listening ports
+  `Get-NetTCPConnection -State Listen`.
+- Is there a scoring engine you must not break? (`CSSClient`, Aeacus, a
+  "Scoring Engine" service.) The script always protects `CSSClient`.
+- Are you on RDP right now? Do not deny RDP or reset your own password blindly.
+
+### 1.4 The knowledge each category needs
+You do not need all of Windows. For each category, know three things per
+setting: **where it lives** (GUI path, registry key, PowerShell), **what value is
+secure**, and **how it is worded in the score report**.
+
+| Category | Must know |
+|---|---|
+| User Auditing | `lusrmgr.msc`, `Get-LocalUser`, `Get-LocalGroupMember Administrators`, hidden `$` accounts, "must change password", Guest/Administrator accounts, RDP group |
+| Account Policy | min length/age, history, complexity, lockout threshold/duration/window, reversible encryption (`secpol.msc`, `net accounts`) |
+| Local Policy | audit subcategories (`auditpol`), user rights (`secedit /export`), security options (CAD, blank passwords, anonymous SAM, SMB signing, NTLM) |
+| Defensive Countermeasures | firewall profiles, Defender real-time/cloud/PUA, SmartScreen, UAC |
+| Service Auditing | which services are risky (Telnet, FTP, SNMP, RemoteRegistry, SSDP, Spooler on non-print), service accounts, `sc qc`, `sc sdshow` |
+| Uncategorized OS | RDP/NLA, Remote Assistance, autoplay, screen lock, file sharing, SMB1, shares, NTFS permissions |
+| Application Security | per-service hardening (Part 4): IIS, FTP, SQL, Apache, MailEnable, SSH |
+| Updates | Windows Update settings; per-app versions (Chrome, Firefox, 7-Zip, Notepad++, LibreOffice) |
+| Unwanted software / Malware / Prohibited files | Part 5 and Part 6 |
+| Forensics | Part 7 |
+
+### 1.5 Registry map worth memorizing
+Learn these locations; most scored settings are one of them:
+
+- `HKLM\SYSTEM\CurrentControlSet\Control\Lsa` (anonymous SAM, NoLMHash, LM level, restrict anonymous, SecurityProviders)
+- `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System` (UAC, CAD, legal notice)
+- `HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters` (SMB signing, shares)
+- `HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server` and `...\WinStations\RDP-Tcp` (RDP, NLA, security layer)
+- `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon` (Shell, Userinit, auto-logon password)
+- `HKLM\...\CurrentVersion\Run`, `RunOnce`, and `HKCU` copies; `Image File Execution Options`; `AppInit_DLLs`
+- `HKLM\SYSTEM\CurrentControlSet\Services\<name>` (ImagePath, Start, ObjectName: services and drivers)
+- `HKLM\SOFTWARE\Policies\Microsoft\Windows\...` (Group Policy settings; **policy overrides** hand-set values)
+- `HKLM\SOFTWARE\Policies\Microsoft\Windows Defender` (and exclusions)
+- `HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL` (TLS/SSL protocols)
+
+**Learn by diffing:** `reg export HKLM\... before.reg`, change the setting in the GUI,
+export again, compare. That shows exactly which key controls which scored item.
+`gpresult /h gp.html` shows which GPO overrides your change.
+
+---
+
+## Part 2. Using the script
+
+### 2.1 Before the first run (2 minutes)
+1. Open PowerShell **as Administrator**. Copy `windows\` to the machine.
+2. `Set-ExecutionPolicy Bypass -Scope Process -Force`
+3. **Fill in `cnf\scenario.psd1`** from the README:
+   - `CriticalServices`: the service *names* the README needs running
+     (`Get-Service | sort DisplayName | ft Name, DisplayName`). These are never stopped.
+   - `RdpRequired = $true` only if RDP must stay available; then list
+     `RdpAllowedUsers`.
+   - `NoUpdates = $true` only if the README says not to update.
+   - `DefaultPassword`: the new password for accounts that need a reset (leave blank to be prompted).
+   - The README is **not** read for services/RDP/updates. If you skip this file, those protections are off and you
+     must say "n" at each prompt that touches something the README needs.
+4. Make sure the README is visible on a Desktop (`.txt/.rtf/.docx/.html/.url/.lnk`)
+   or in `C:\CyberPatriot\` / `C:\aeacus\assets\` so the user roster can be read.
+
+### 2.2 Run it
+```powershell
+.\main.ps1 -WhatIf          # preview: changes nothing, still writes the log and reports
+.\main.ps1                  # menu: type numbers, names, or 'all'
+.\main.ps1 -Category LocalPolicy,Services     # run specific categories
+.\main.ps1 -Category all -Unattended          # headless: answers NO to every prompt
+```
+- Recommended order for a real round: `-WhatIf` once to read what it plans →
+  run `all` interactively and **read every prompt** → open the report.
+- Categories: Accounts, ActiveDirectory, AdminTemplates, Applications, Audit
+  (SystemAudit), AuditPolicy, Defender, Features, Firewall, LocalPolicy,
+  ServiceConfig, Services, UpdatesCleanup. `SystemAudit` is read-only and safe to run first.
+
+### 2.3 What it does by itself, what it asks, what it never does
+- **By itself (safe, same on every image):** password/lockout baseline, audit
+  policy, security options, firewall on with required access preserved, Defender
+  policy, UAC and exploit protection, SMB1 and similar legacy features, autoplay
+  and Remote Assistance policy.
+- **Asks first (y/n), read each one:** disabling accounts or removing admin
+  rights not in the roster; password resets; stopping role services (web, FTP,
+  SNMP, Telnet, Remote Registry...); denying RDP; service-permission and
+  service-config fixes (IIS, FTP, SMB, SSH, DNS, DHCP...); unsharing
+  non-default SMB shares; AD fixes; NTLM restrictions; checking for Windows updates.
+  Say **n** when the README needs the thing.
+- **Never, by design:** deleting or uninstalling anything, deleting users
+  (it disables), touching the primary account, the last administrator,
+  the scoring service, `krbtgt`, or machine accounts; updating third-party apps.
+- Prompts in `-Unattended` mode are all **No**, so unattended runs are for testing
+  not for scoring.
+- Every change is backed up under `state\<run>\` with rollback data. The run
+  log is `state\<run>\execution.log`.
+
+### 2.4 After the script
+1. Open `Hardening Review.html` on the Desktop. Work **red rows first**, then yellow.
+2. Read `state\<run>\SystemAudit\findings.txt` and sort
+   `suspicious-items.csv` by date: planted items cluster near the image build time.
+3. Check required services are still running and the scoring report.
+4. If the score *dropped*, undo your latest change first.
+5. Re-run `SystemAudit` after you fix things; compare to the first run.
+
+### 2.5 What SystemAudit looks for (all read-only)
+Users/admin membership, hidden accounts, shares, listening ports, services with
+odd paths or names, scheduled tasks (including hidden ones with no security
+descriptor), startup entries, WMI subscriptions, port proxies, hosts file,
+root certificates, drivers (unsigned or signed by non-Microsoft roots),
+masquerading binaries (system-looking names in the wrong place), COM and
+accessibility hijacks, extension DLLs, browser extensions, PowerShell modules,
+RDP shadowing, BITS jobs, proxy / PAC settings, Winsock and netsh helper DLLs,
+PowerShell history with notable commands, web shells in web roots, planted OS
+files, orphan program folders, music/archive/credential-like files.
+Findings are *leads*: confirm each one before acting.
+
+---
+
+## Part 3. After the script: the work that is yours
+
+The score is usually won in this order of effort after the first pass:
+1. **User Auditing:** make sure the roster matches the README exactly: unauthorized users
+   disabled/removed, non-admins demoted, requested users created, requested groups
+   filled, password set on every account, "must change password" only if asked,
+   hidden `$` accounts, Guest off, built-in Administrator renamed/disabled per README.
+2. **Unwanted software** (Part 5), **prohibited files** (Part 5), **malware** (Part 6).
+3. **Service/application settings** (Part 4).
+4. **App updates** by hand (Chrome, Firefox, 7-Zip, Notepad++, LibreOffice, FileZilla...)
+   using the app's own updater (the script never updates third-party apps).
+5. **Forensics** (Part 7).
+6. README requests the script cannot know: create shares/groups (`New-LocalGroup`,
+   `New-SmbShare -Name Exec -Path C:\Exec -FullAccess 'Exec SMB Users'`, then fix NTFS with `icacls`),
+   hidden-share removal (`Remove-SmbShare`), "Audit File Share" check
+   (`auditpol /get /subcategory:"File Share"`).
+
+---
+
+## Part 4. Service and role hardening (server images)
+
+The script gives **general** service hardening and reports the rest. Use these as
+the manual follow-up; each item must not break what the README requires.
+
+### Active Directory / domain controller
+- Policy is set by **GPO** on a DC (Default Domain Policy, Default Domain
+  Controllers Policy), not only local policy. `gpresult /h`, `gpmc.msc`.
+- Check privileged groups: Domain Admins, Enterprise Admins, Schema Admins,
+  Administrators, Account Operators, Backup Operators, Server Operators,
+  DnsAdmins, Group Policy Creator Owners.
+  `Get-ADGroupMember 'Domain Admins' -Recursive`.
+- Hunt risky accounts: password never expires, no Kerberos pre-auth
+  (`DoesNotRequirePreAuth`), user accounts with SPNs, reversible encryption,
+  `AdminCount=1` leftovers, unconstrained delegation, stale/disabled accounts.
+- Require LDAP signing, SMB signing, no anonymous NSPI; check DNS zone transfers
+  and dynamic updates; review GPO edit rights.
+- **Never reset `krbtgt`** or touch machine accounts unless an item says so.
+- Tools: ADUC, `gpmc.msc`, `dsa.msc`, PowerShell `ActiveDirectory`, **PingCastle** or
+  Purple Knight for a ranked list of AD weaknesses (portable, run from media; check the
+  round rules for tools and removable media, and do not install tools on the scored image).
+
+### IIS (web)
+- Directory browsing off; remove default site/`iisstart.htm` if unused.
+- Authentication: anonymous only where required; app pools run as unique,
+  non-admin identities; no `Everyone`/`Users` write on web roots.
+- Request filtering (double escaping, hidden segments, extension deny list),
+  remove `X-Powered-By` / `Server` headers, custom errors on, logging on.
+- Disable WebDAV, unneeded modules, handlers, CGI/ISAPI extensions.
+- TLS: disable SSL 3/TLS 1.0/1.1 (SCHANNEL keys or IIS Crypto), valid cert.
+- Look for **web shells**: `.aspx/.asp/.php` in web roots modified near the
+  image date, with `eval`, `Process.Start`, `cmd.exe`, `System.Diagnostics`.
+- `appcmd` / `Get-WebConfiguration` / `inetmgr` for review.
+
+### IIS FTP / FileZilla
+Anonymous off, SSL required, user isolation, FTP root not writable by `Everyone`,
+no weak accounts. Stop/disable FTP *only if the README does not need it*.
+
+### SMB / file sharing
+SMB1 off, signing required, guest access off, `Get-SmbShare` + `Get-SmbShareAccess`:
+remove non-required shares (and hidden `Name$` ones), no `Everyone` Full/Change,
+NTFS permissions match the share's intended group.
+
+### RDP
+NLA on (`UserAuthentication=1`), high encryption, Remote Desktop Users contains
+only the users the README names, firewall rule scoped.
+
+### SQL Server / MySQL
+`sa` disabled/strong password, no blank/anonymous accounts, `xp_cmdshell` off,
+remote access restricted, `bind-address`/network protocols as required.
+
+### Apache / Nginx / PHP
+`ServerTokens Prod`, `TraceEnable Off`, no directory listing, no default pages,
+`expose_php Off`, `allow_url_include Off`, dangerous PHP functions disabled.
+If the service keeps going down, something is killing it (see Part 6).
+
+### OpenSSH / WinRM
+Root/administrator login off, protocol 2, no empty passwords, MaxAuthTries,
+WinRM only if required, HTTPS and allowed hosts only.
+
+### DNS / DHCP
+DNS recursion off for external, no zone transfers to any, dynamic updates secure;
+DHCP name protection, audit logging on, unneeded scopes removed.
+
+### MailEnable / other third-party servers
+Review service account, relay settings (no open relay), authentication required,
+default/test mailboxes, admin console exposure, logging.
+
+---
+
+## Part 5. Unwanted software and prohibited files (report-only in the script)
+
+**Software:** list from `appwiz.cpl`, Settings → Apps, `C:\Program Files*`,
+`%LOCALAPPDATA%\Programs`, Store apps, and tool folders copied in without an uninstaller.
+Typical prohibited: Wireshark (unless required), Nmap/Zenmap, Npcap, John/Hashcat/Ophcrack,
+Cain, Burp, Metasploit, netcat/Tini backdoors, TightVNC/TeamViewer/AnyDesk,
+CCleaner, BitTorrent/aMule, games (TicTacToe, Zangband), Cursor/AI helpers if not in README.
+Remove with the program's uninstaller; keep what the README requires.
+
+**Files:** `Get-ChildItem C:\Users -Recurse -Include *.mp3,*.mp4,*.wav,*.avi,*.flac,*.zip,*.7z,*.rar`;
+plain-text password files (`*password*`, `*credential*`, `*.kdbx`), tool archives, `.bat/.ps1/.vbs`
+in user folders. Show hidden files and extensions in Explorer. **Answer forensics first**,
+then delete. The script lists candidates in `suspicious-items.csv`; it never deletes.
+
+---
+
+## Part 6. Backdoors and malware: detect, contain, verify
+
+### 6.1 Where backdoors hide (check every one)
+| Place | How to look |
+|---|---|
+| Local accounts | hidden `$` users, new admins, `Get-LocalUser`, RID, last logon |
+| Services | `Get-ServiceInventory` / SystemAudit; ImagePath in user folders, service names imitating Microsoft |
+| Drivers | `drivers` with unsigned/odd signer (`sigcheck`), `.sys` outside `System32\drivers` |
+| Scheduled tasks | `Get-ScheduledTask`, tasks in `\Microsoft\...` folders with scripts/user paths, tasks without a security descriptor |
+| Run keys / Startup | HKLM+HKCU `Run*`, Startup folders, Winlogon `Shell`/`Userinit` |
+| IFEO / accessibility | `sethc.exe`, `utilman.exe`, Image File Execution Options `Debugger` |
+| WMI | `root\subscription` filters/consumers/bindings |
+| DLL hijacks | `AppInit_DLLs`, COM registrations, extension DLLs, netsh helpers, Winsock LSPs, SecurityProviders |
+| Network | `hosts`, proxy/PAC, port proxies (`netsh interface portproxy show all`), firewall allow rules, unknown listeners |
+| Defender | exclusions (`Get-MpPreference`), tamper settings, disabled real-time |
+| Persistence of access | RDP shadowing, authorized_keys / OpenSSH keys, rogue root certificates, BITS jobs |
+| Web | web shells in IIS/Apache/FTP roots |
+| Browsers | extensions, policies |
+| Disguised binaries | `svchost.exe`, `MicrosoftEdgeUpdate.exe` etc. outside their real folder or unsigned |
+
+### 6.2 Procedure for a suspected item
+1. **Record evidence first**: path, hash (`Get-FileHash`), owner, created/modified, signer
+   (`Get-AuthenticodeSignature`/`sigcheck`), who references it (task/service/Run key).
+   A forensic question may ask for it.
+2. **Decide**: unsigned, in a user/temp/ProgramData path, named like a system file,
+   recent date, odd command line (`-enc`, `iex`, downloads) → likely hostile.
+   A Microsoft-signed file in its normal place is almost never the problem.
+3. **Contain**: stop the process (Process Explorer/System Informer shows parent and
+   network), disable the **persistence** that restarts it (task, service, Run key,
+   WMI binding) *then* delete the file. Deleting the file first leaves the trigger.
+4. **Look for what it changed**: other accounts, firewall rules, Defender exclusions,
+   disabled services (e.g. a "Microsoft Edge Update" binary that kept disabling Apache),
+   hosts file, new certs, changed ACLs.
+5. **Verify**: rerun `SystemAudit` and diff; `sfc /scannow` and
+   `DISM /Online /Cleanup-Image /RestoreHealth` if system files were touched;
+   Defender full/offline scan; Autoruns clean; required services up; `netstat -ano` clean.
+6. **Timeline**: sort files by modified date; Event Viewer Security 4688 (process),
+   4698 (task), 4720/4732 (account/group), System 7045 (service install);
+   Application `MsiInstaller` for installs.
+
+### 6.3 Tools to keep on portable media (check round rules)
+Sysinternals (Autoruns, Process Explorer, TCPView, Sigcheck, AccessChk, Strings),
+Everything (file search), CyberChef (decoding), HashMyFiles/`Get-FileHash`,
+NirSoft RegistryChangesView, Microsoft Security Compliance Toolkit (baselines,
+LGPO, Policy Analyzer), HardeningKitty (baseline audit), PingCastle (AD).
+**Do not install tools on the scored image** if they could count as prohibited
+software; run from media or remove afterward.
+
+### 6.4 Things that look like malware but are not
+Microsoft-signed files in `System32`/`Program Files`, Defender/Edge updater folders,
+WindowsApps packages, the scoring client, VMware tools. Check the signer before acting.
+
+---
+
+## Part 7. Forensics questions
+- Read them first; they often point at a user, file, or log.
+- Event Viewer filters (4720 created, 4726 deleted, 4732 added to group, 4624/4625 logon).
+- Hidden data: file descriptions, alternate data streams (`Get-Item f -Stream *`),
+  hidden folders, deep paths (`robocopy dir NUL /L /S`).
+- PowerShell history (`ConsoleHost_history.txt`); SystemAudit now reports notable lines.
+- Hashes (`Get-FileHash -Algorithm MD5/SHA1/SHA256`), encodings (base64/hex/ROT13 in CyberChef).
+- SIDs (`wmic useraccount get name,sid` / `Get-LocalUser`), Recycle Bin, browser history.
+- Save every answer in the exact format asked; do not delete evidence before answering.
+
+---
+
+## Part 8. What is *outside* the script and codebase
+Be explicit about these so nothing is assumed done:
+- Uninstalling software, deleting files/malware, deleting users (script reports/disables only).
+- Third-party app updates.
+- README-specific work: creating users/groups/shares, group membership, "must
+  change password", required settings in third-party services.
+- Role-specific hardening not implemented as a safe generic fix (IIS site config
+  beyond the checks, SQL/MySQL server settings, MailEnable, custom apps).
+- Deep AD review (delegation, ACLs, GPO content), which the script only partly audits.
+- Forensics answers.
+- Anything requiring a reboot, or vendor installers.
+- Tools (PingCastle, Autoruns, etc.), which are manual.
+
+---
+
+## Part 9. Learning plan before the competition
+1. For each practice image: run the manual checklist **first** for 30 minutes, note the
+   score, then run the script and compare. The gap is your study list.
+2. Keep a one-page note per category: setting → where → secure value → scored wording.
+3. Rotate Windows 11, member Server 2022, a domain controller, and an IIS/FTP image.
+4. Drill the registry map in 1.5 using the diff technique.
+5. Time-box: fixed minutes per category, then move on; review what you missed after.
+6. Always read the script's prompt text, so you can explain every change it makes.

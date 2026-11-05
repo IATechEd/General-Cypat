@@ -464,4 +464,66 @@ function Get-BrowserExtensionReview {
   New-PersistenceRow "$priority review $($e.Browser) extension '$($e.Name)' id '$($e.Id)', user '$($e.User)', profile '$($e.Profile)', active=$($e.Active), userDisabled=$($e.UserDisabled); verify authorization."
  }
 }
-Export-ModuleMember -Function Get-HiddenTaskReview, Get-DriverReview, Get-MasqueradeReview, Get-BrowserExtensionReview
+function Get-BitsJobReview {
+ param([object[]]$Jobs)
+ if (-not $PSBoundParameters.ContainsKey('Jobs')) {
+  if (-not (Get-Command Get-BitsTransfer -ErrorAction SilentlyContinue)) { return }
+  $Jobs = @(Get-BitsTransfer -AllUsers -ErrorAction Stop)
+ }
+ foreach ($job in $Jobs) {
+  $files = @($job.FileList | ForEach-Object { "$($_.RemoteName) -> $($_.LocalName)" }) -join '; '
+  New-PersistenceRow "Review BITS transfer job '$($job.DisplayName)' owner '$($job.OwnerAccount)' state '$($job.JobState)': $files. BITS jobs can download or re-run payloads; confirm purpose." 'Persistence'
+ }
+}
+function Get-ProxySettingReview {
+ param([object[]]$Settings)
+ if (-not $PSBoundParameters.ContainsKey('Settings')) {
+  $Settings = @(foreach ($root in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\Internet Settings') + @(Get-ChildItem Registry::HKEY_USERS -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match '^S-1-5-21-[\d-]+$' } | ForEach-Object { "Registry::$($_.Name)\Software\Microsoft\Windows\CurrentVersion\Internet Settings" })) {
+   $key = Get-ItemProperty -LiteralPath $root -ErrorAction SilentlyContinue
+   if ($key) { [pscustomobject]@{ Hive = $root; ProxyEnable = $key.ProxyEnable; ProxyServer = $key.ProxyServer; AutoConfigURL = $key.AutoConfigURL } }
+  })
+ }
+ foreach ($s in $Settings) {
+  if ($s.AutoConfigURL) { New-PersistenceRow "Review proxy auto-config (PAC) URL '$($s.AutoConfigURL)' in $($s.Hive); a PAC file can redirect browser traffic." 'Network' }
+  if ($s.ProxyServer -and $s.ProxyEnable -eq 1) { New-PersistenceRow "Review enabled proxy server '$($s.ProxyServer)' in $($s.Hive); verify it is expected." 'Network' }
+ }
+}
+function Get-NetworkProviderDllReview {
+ # Winsock layered providers (netsh winsock show catalog) and netsh helper DLLs
+ # both load third-party code into network-using processes.
+ param([string[]]$CatalogLines, [object[]]$NetshHelpers, [string]$SystemRoot = $env:SystemRoot)
+ if (-not $SystemRoot) { $SystemRoot = 'C:\Windows' }
+ if (-not $PSBoundParameters.ContainsKey('CatalogLines')) { $CatalogLines = @(& "$SystemRoot\System32\netsh.exe" winsock show catalog 2>$null) }
+ if (-not $PSBoundParameters.ContainsKey('NetshHelpers')) {
+  $key = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\NetSh' -ErrorAction SilentlyContinue
+  $NetshHelpers = @(if ($key) { $key.PSObject.Properties | Where-Object { $_.Name -notmatch '^PS' } | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Dll = "$($_.Value)" } } })
+ }
+ $sys = [regex]::Escape($SystemRoot)
+ foreach ($line in $CatalogLines) {
+  if ($line -match '(?i)^\s*(Provider Path|Provider Image Path)\s*:\s*(.+?)\s*$') {
+   $path = Expand-PersistencePath $Matches[2] $SystemRoot
+   if ($path -notmatch "(?i)^$sys\\(System32|SysWOW64)\\") { New-PersistenceRow "Review Winsock provider outside System32: '$path'; layered providers can intercept network traffic." 'Network' }
+  }
+ }
+ foreach ($helper in $NetshHelpers) {
+  $dll = Expand-PersistencePath "$($helper.Dll)" $SystemRoot
+  if ($dll -match '(?i)^[A-Za-z]:\\' -and $dll -notmatch "(?i)^$sys\\System32\\") { New-PersistenceRow "Review netsh helper '$($helper.Name)' DLL '$dll' outside System32." 'Persistence' }
+ }
+}
+function Get-PowerShellHistoryReview {
+ param([object[]]$Histories)
+ if (-not $PSBoundParameters.ContainsKey('Histories')) {
+  $Histories = @(foreach ($user in Get-ChildItem "$env:SystemDrive\Users" -Directory -ErrorAction Stop) {
+   $file = Join-Path $user.FullName 'AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt'
+   if (Test-Path -LiteralPath $file) { [pscustomobject]@{ User = $user.Name; Path = $file; Lines = @(Get-Content -LiteralPath $file -ErrorAction SilentlyContinue) } }
+  })
+ }
+ $pattern = '(?i)(-enc(odedcommand)?\b|\bIEX\b|Invoke-Expression|DownloadString|DownloadFile|Invoke-WebRequest|\bcurl\b.+http|net\s+user\s+\S+\s+\S+\s+/add|net\s+localgroup\s+administrators|netsh\s+advfirewall|sc(\.exe)?\s+(config|create)|reg\s+add|Set-MpPreference.+Exclusion|schtasks\s+/create|Add-MpPreference|New-Service|Disable-WindowsOptionalFeature|bitsadmin)'
+ foreach ($h in $Histories) {
+  $hits = @($h.Lines | Where-Object { $_ -match $pattern })
+  if ($hits.Count -eq 0) { continue }
+  $sample = (@($hits | Select-Object -First 5 | ForEach-Object { $t = "$_".Trim(); if ($t.Length -gt 120) { $t.Substring(0, 120) + '...' } else { $t } }) -join ' | ')
+  New-PersistenceRow "Review PowerShell history for '$($h.User)' ($($hits.Count) notable line(s) in $($h.Path)): $sample. Forensic questions often hide here; do not clear it before answering." 'Forensics'
+ }
+}
+Export-ModuleMember -Function Get-HiddenTaskReview, Get-DriverReview, Get-MasqueradeReview, Get-BrowserExtensionReview, Get-BitsJobReview, Get-ProxySettingReview, Get-NetworkProviderDllReview, Get-PowerShellHistoryReview

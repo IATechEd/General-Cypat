@@ -34,6 +34,10 @@ $persistenceChecks = [ordered]@{
 	'driver signing'         = { Get-DriverReview }
 	'masquerading binaries'  = { Get-MasqueradeReview }
 	'browser extensions'     = { Get-BrowserExtensionReview }
+	'BITS jobs'              = { Get-BitsJobReview }
+	'proxy settings'         = { Get-ProxySettingReview }
+	'Winsock and netsh DLLs' = { Get-NetworkProviderDllReview }
+	'PowerShell history'     = { Get-PowerShellHistoryReview }
 }
 foreach ($checkName in $persistenceChecks.Keys) {
 	try {

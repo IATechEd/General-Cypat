@@ -5,6 +5,8 @@ a `main.ps1` menu that runs category scripts, each with its own safety net.
 
 ## Usage
 
+New here? Read [CyberPatriot Windows guide.md](<CyberPatriot Windows guide.md>) first: what to know per image, how to run the script, and what stays manual.
+
 1. **Fill in `cnf\scenario.psd1`** from the README (critical services, RDP,
    no-updates). See [Scenario file](#scenario-file-cnfscenariopsd1) below.
 2. Open PowerShell **as Administrator** on the target machine.
