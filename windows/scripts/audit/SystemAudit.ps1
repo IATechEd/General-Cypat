@@ -38,6 +38,7 @@ $persistenceChecks = [ordered]@{
 	'proxy settings'         = { Get-ProxySettingReview }
 	'Winsock and netsh DLLs' = { Get-NetworkProviderDllReview }
 	'PowerShell history'     = { Get-PowerShellHistoryReview }
+	'system folder binaries' = { Get-SystemFolderExecutableReview }
 }
 foreach ($checkName in $persistenceChecks.Keys) {
 	try {

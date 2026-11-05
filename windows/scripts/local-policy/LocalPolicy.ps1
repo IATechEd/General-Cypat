@@ -288,7 +288,7 @@ if ($null -eq $isDomainJoined -or $isDomainJoined) {
 	Write-Log -Level Warn 'Machine is domain-joined: skipped NTLM deny-all restrictions (would risk breaking domain auth).'
 } elseif ($ntlmDependent -or $Scenario.RdpRequired) {
 	Write-Log -Level Warn 'Scenario needs file sharing or RDP (cnf\scenario.psd1): skipped NTLM deny-all restrictions (would block remote logons).'
-} elseif (-not (Confirm-Action 'Block ALL incoming and outgoing NTLM authentication (breaks SMB/RDP logons to and from other machines with local accounts)')) {
+} elseif (-not (Confirm-Action 'Block ALL incoming and outgoing NTLM authentication (breaks SMB/RDP logons with local accounts; not scored in any answer key seen - answer n if the README needs file sharing or RDP, and if unsure)')) {
 	Write-Log -Level Info 'Skipped NTLM deny-all restrictions (declined).'
 } else {
 	$ntlmSettings = @(

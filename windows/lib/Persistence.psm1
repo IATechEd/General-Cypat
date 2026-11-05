@@ -6,6 +6,8 @@ function Get-PersistenceReview {
 		try {
 			$entries = @(Get-CimInstance -Namespace 'root/subscription' -ClassName $class -ErrorAction Stop)
 			foreach ($entry in $entries) {
+				# Windows ships one permanent binding (SCM Event Log Filter/Consumer); not a finding.
+				if ($class -eq '__FilterToConsumerBinding' -and "$($entry.Filter)" -match 'SCM Event Log Filter' -and "$($entry.Consumer)" -match 'SCM Event Log Consumer') { continue }
 				# Do not copy script bodies or command arguments into the report.
 				$text = if ($class -eq '__FilterToConsumerBinding') {
 					"Permanent WMI binding: filter $($entry.Filter); consumer $($entry.Consumer). Review in root/subscription."
@@ -246,7 +248,10 @@ function Get-RootCertificateReview {
    if (Test-Path -LiteralPath $store -ErrorAction Stop) { Get-ChildItem -LiteralPath $store -ErrorAction Stop | ForEach-Object { $_ | Add-Member -NotePropertyName Store -NotePropertyValue $store -PassThru } }
   })
  }
+ # Genuine Microsoft certificates that are not O=-formatted and would otherwise look odd.
+ $knownGood = @('109F1CAED645BB78B3EA2B94C0697C740733031C')
  foreach ($cert in @($Certificates | Select-Object -Last 400)) {
+  if ($cert.Thumbprint -in $knownGood) { continue }
   $subject = [string]$cert.Subject; $cn = ''
   if ($subject -match '(?i)(?:^|,\s*)CN\s*=\s*("[^"]*"|[^,]*)') { $cn = $Matches[1] }
   $branded = "$subject $($cert.FriendlyName)" -match "(?i)Microsoft|DigiCert|VeriSign|GlobalSign|Let's Encrypt|ISRG|Comodo|Sectigo|Entrust|Baltimore"
@@ -461,7 +466,8 @@ function Get-BrowserExtensionReview {
   if ($e.Location -match '^app-(builtin|system-)' -or $e.Id -in @('default-theme@mozilla.org','firefox-compact-light@mozilla.org','firefox-compact-dark@mozilla.org','firefox-alpenglow@mozilla.org')) { continue }
   $allowed = $e.Id -in @('uBlock0@raymondhill.net','{446900e4-71c2-419f-a6a7-df9c091e268b}','cjpalhdlnbpafiamejdnhcphjbkeiagm','nngceckbapebfimnlniiiahkandclblb')
   $priority='LOW'; if (-not $allowed -and @($e.Permissions | Where-Object { $_ -in @('<all_urls>','webRequest','tabs','cookies','nativeMessaging') }).Count) { $priority='MEDIUM' }
-  New-PersistenceRow "$priority review $($e.Browser) extension '$($e.Name)' id '$($e.Id)', user '$($e.User)', profile '$($e.Profile)', active=$($e.Active), userDisabled=$($e.UserDisabled); verify authorization."
+  $state = if ($null -ne $e.Active -or $null -ne $e.UserDisabled) { ", active=$($e.Active), userDisabled=$($e.UserDisabled)" } else { '' }
+  New-PersistenceRow "$priority review $($e.Browser) extension '$($e.Name)' id '$($e.Id)', user '$($e.User)', profile '$($e.Profile)'$state; verify authorization."
  }
 }
 function Get-BitsJobReview {
@@ -526,4 +532,30 @@ function Get-PowerShellHistoryReview {
   New-PersistenceRow "Review PowerShell history for '$($h.User)' ($($hits.Count) notable line(s) in $($h.Path)): $sample. Forensic questions often hide here; do not clear it before answering." 'Forensics'
  }
 }
-Export-ModuleMember -Function Get-HiddenTaskReview, Get-DriverReview, Get-MasqueradeReview, Get-BrowserExtensionReview, Get-BitsJobReview, Get-ProxySettingReview, Get-NetworkProviderDllReview, Get-PowerShellHistoryReview
+function Get-SystemFolderExecutableReview {
+ # A planted tool dropped in System32 (a renamed netcat, for example) keeps an old
+ # timestamp, so date-based checks miss it. Executables there should carry a
+ # Microsoft company name and signature; list the ones that do not.
+ param([object[]]$Files, [string]$SystemRoot = $env:SystemRoot)
+ if (-not $SystemRoot) { $SystemRoot = 'C:\Windows' }
+ if (-not $PSBoundParameters.ContainsKey('Files')) {
+  $Files = @(foreach ($dir in @($SystemRoot, "$SystemRoot\System32", "$SystemRoot\SysWOW64")) {
+   foreach ($f in Get-ChildItem -LiteralPath $dir -Filter *.exe -File -ErrorAction SilentlyContinue) {
+    $company = ''
+    try { $company = [string][Diagnostics.FileVersionInfo]::GetVersionInfo($f.FullName).CompanyName } catch { $company = '' }
+    $status = ''; $signer = ''
+    if ($company -notmatch '(?i)Microsoft') {
+     $sig = Get-AuthenticodeSignature -LiteralPath $f.FullName -ErrorAction SilentlyContinue
+     $status = "$($sig.Status)"; $signer = "$($sig.SignerCertificate.Subject)"
+    }
+    [pscustomobject]@{ Path = $f.FullName; Company = $company; Status = $status; Signer = $signer }
+   }
+  })
+ }
+ foreach ($f in $Files) {
+  if ($f.Company -match '(?i)Microsoft') { continue }
+  if ($f.Status -eq 'Valid' -and (Test-PersistenceMicrosoftSigner $f.Signer)) { continue }
+  New-PersistenceRow "HIGH review non-Microsoft executable '$($f.Path)' (company '$($f.Company)', signature '$($f.Status)') in a Windows system folder; a planted backdoor (e.g. a renamed netcat) can hide here. Stop its process first, then remove the file." 'Malware'
+ }
+}
+Export-ModuleMember -Function Get-HiddenTaskReview, Get-DriverReview, Get-MasqueradeReview, Get-BrowserExtensionReview, Get-BitsJobReview, Get-ProxySettingReview, Get-NetworkProviderDllReview, Get-PowerShellHistoryReview, Get-SystemFolderExecutableReview

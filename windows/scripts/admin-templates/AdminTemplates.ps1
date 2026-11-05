@@ -159,7 +159,7 @@ if ($WhatIfPreference -or (Test-DryRun)) {
 	$nx = ((bcdedit /enum '{current}' 2>$null) -match '^nx\s' | Select-Object -First 1) -replace '^nx\s+', ''
 	if (-not $bootChangeSafe) {
 		Write-Log -Level Warn 'OS volume encryption status is encrypted, suspended or unverified: left boot DEP (nx) unchanged; review manually.'
-	} elseif ($nx -ne 'AlwaysOn' -and (Confirm-Action 'Set boot DEP to AlwaysOn after checking required application compatibility') -and
+	} elseif ($nx -ne 'AlwaysOn' -and (Confirm-Action 'Set boot DEP to AlwaysOn (forces DEP on every program, no per-app opt-out; can break older required apps; needs a reboot; not scored in any answer key seen - answer n unless you have checked compatibility)') -and
 		$PSCmdlet.ShouldProcess('Boot configuration', "Set nx AlwaysOn (was '$nx')")) {
 		bcdedit /set '{current}' nx AlwaysOn | Out-Null
 		if ($LASTEXITCODE -eq 0) { Write-Log -Level Info "DEP set to AlwaysOn (was '$nx'; undo: bcdedit /set {current} nx $nx). Applies after reboot." }

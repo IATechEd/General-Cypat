@@ -352,3 +352,75 @@ Be explicit about these so nothing is assumed done:
 4. Drill the registry map in 1.5 using the diff technique.
 5. Time-box: fixed minutes per category, then move on; review what you missed after.
 6. Always read the script's prompt text, so you can explain every change it makes.
+
+---
+
+## Part 10. How to remove things (registry, persistence, files, malware)
+
+Do these by hand after you have recorded the evidence (Part 6.2). **Back up first**,
+use `reg export` before any registry delete, and remove the *trigger* before the file.
+
+### 10.1 Registry basics
+```powershell
+reg export "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" C:\run-backup.reg   # backup
+Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"              # list values
+Remove-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name BadValue
+reg add "HKLM\...\Key" /v Name /t REG_DWORD /d 1 /f                                    # set a value
+reg import C:\run-backup.reg                                                            # undo
+```
+- Per-user settings live in `HKCU` for *your* user and `HKU\<SID>` for others
+  (`reg load HKU\tmp C:\Users\<user>\NTUSER.DAT` to edit an offline user, then `reg unload HKU\tmp`).
+- GUI: `regedit` (Ctrl+F to search, File → Export to back up).
+- If a setting "comes back", a GPO or script is rewriting it: `gpresult /h gp.html`,
+  check Task Scheduler, Run keys and services.
+
+### 10.2 Removing each persistence type
+| Found | Remove with |
+|---|---|
+| Process running | `Stop-Process -Id <pid> -Force` or Task Manager → End task (find the file: right-click → Open file location) |
+| Scheduled task | `Get-ScheduledTask -TaskName X \| Unregister-ScheduledTask -Confirm:$false` |
+| Service | `sc stop X`, `sc config X start= disabled` (disable first), then if it is clearly malware `sc delete X` |
+| Run / RunOnce value | `Remove-ItemProperty` (above); Startup folder: delete the shortcut/file (`shell:startup`, `shell:common startup`) |
+| WMI subscription | `Get-CimInstance -Namespace root/subscription -ClassName __EventFilter \| Remove-CimInstance` (same for `CommandLineEventConsumer`, `__FilterToConsumerBinding`) |
+| IFEO debugger | delete the `Debugger` value under `...\Image File Execution Options\<exe>` |
+| Accessibility swap (sethc/utilman) | `sfc /scannow` or copy a clean file back; confirm it is Microsoft-signed |
+| Winlogon Shell/Userinit | restore `explorer.exe` and `C:\Windows\system32\userinit.exe,` |
+| AppInit_DLLs | clear the value and set `LoadAppInit_DLLs` to 0 |
+| Hosts file | edit `C:\Windows\System32\drivers\etc\hosts` as admin, remove bad lines |
+| Proxy / PAC | Settings → Network → Proxy off, or delete `ProxyServer`/`AutoConfigURL` values |
+| Port proxy | `netsh interface portproxy reset` |
+| Defender exclusion | `Remove-MpPreference -ExclusionPath "C:\bad"` (and `-ExclusionProcess`, `-ExclusionExtension`) |
+| Rogue certificate | `certlm.msc` → find it → Delete (note the thumbprint first) |
+| Bad driver | `sc stop X`, `sc config X start= disabled`; remove the `.sys` after reboot only if allowed |
+| BITS job | `Get-BitsTransfer -AllUsers \| Remove-BitsTransfer` |
+| Firewall rule | `Remove-NetFirewallRule -DisplayName "..."` |
+| Unauthorized user | `Disable-LocalUser X` first (safe); `Remove-LocalUser X` only if the item says remove |
+| Share | `Remove-SmbShare -Name X -Force` (files stay) |
+| Browser extension | remove in the browser (chrome://extensions, edge://extensions, about:addons) |
+
+### 10.3 Deleting a file that will not delete
+1. Stop what uses it: `Get-Process | ? Path -like '*name*' \| Stop-Process -Force`; check services/tasks that start it.
+2. Take ownership and permission: `takeown /f "C:\Windows\System32\bad.exe"` then
+   `icacls "C:\Windows\System32\bad.exe" /grant Administrators:F`.
+3. Delete: `Remove-Item -LiteralPath "C:\Windows\System32\bad.exe" -Force`.
+4. Still locked: stop the service holding it, or schedule removal for next boot only if
+   a restart is allowed. Do not delete files *inside* `WinSxS` or other system stores.
+5. Check there is no second copy: `Get-ChildItem C:\ -Recurse -Filter bad.exe -Force -EA 0`.
+6. Check the file does not come back (a task/service/Run key recreates or relaunches it).
+
+### 10.4 "I deleted it but got no points" checklist
+CyberPatriot scoring does not see what you did; it only checks the **end state** on a
+timer (the report updates every minute or two). For "Removed X" items it generally
+checks that the named file/program/user is gone, and some items also need the process or
+its trigger gone. Common reasons for no points:
+1. The report has not refreshed yet; wait two minutes and reload it.
+2. You removed a different copy; another file with the same name is still on disk.
+3. The process was still running or was restarted by a task, service or Run key, which
+   also recreated the file. Remove the trigger, then the file.
+4. You deleted a *user's profile/files* but not the *account* (or vice versa), or
+   disabled where the item says remove (or removed where it says disable).
+5. The item is path-specific (for example `C:\Windows\System32\mfc.exe` for the netcat
+   backdoor); verify with `Test-Path`, `Get-Process`, and `Get-NetTCPConnection -State Listen`.
+6. A later change undid it (a restore, a re-run of the script, a GPO refresh).
+If it still does not score, compare with the penalty list and the category count, and move on:
+time spent on one item usually costs more than it earns.
