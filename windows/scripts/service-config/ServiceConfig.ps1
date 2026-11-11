@@ -492,10 +492,11 @@ if ((Test-ServiceInstalled 'sshd') -and (Test-Path $sshdConfig)) {
 }
 
 #
-# Remote Desktop (only when it's on)
+# Remote Desktop (when it's on, or required by the scenario)
 #
 $ts = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server'
-if ((Get-ItemProperty -Path $ts -Name fDenyTSConnections -ErrorAction SilentlyContinue).fDenyTSConnections -eq 0) {
+# Also review when RDP is required but not enabled yet (the Services category turns it on).
+if ($Scenario.RdpRequired -or (Get-ItemProperty -Path $ts -Name fDenyTSConnections -ErrorAction SilentlyContinue).fDenyTSConnections -eq 0) {
 	$rdpTcp = "$ts\WinStations\RDP-Tcp"
 	$p = Get-ItemProperty -Path $rdpTcp -ErrorAction SilentlyContinue
 	$want = [ordered]@{ UserAuthentication = 1; SecurityLayer = 2; MinEncryptionLevel = 3 }

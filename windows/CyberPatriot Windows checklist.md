@@ -179,6 +179,11 @@ screen lock).
       web root, share or program folder). The report lists the worst ones.
 
 ### Application Security Settings (critical services)
+
+Per-service table of what the script fixes, only reports, and leaves to you, plus a per-image
+after-the-script runbook: see **Part 4.0 / 4.0.1** of `CyberPatriot Windows guide.md`.
+When you start `main.ps1` it also asks which detected roles the README requires, protects them and
+their dependencies, and prints a to-do list per role at the end.
 Scripts: `service-config` checks IIS, FTP, SMB, OpenSSH, RDP, DNS, DHCP,
 MySQL, PHP and Apache, and offers fixes; the rest is in `service-review.csv`.
 - [ ] Review each red/yellow row: it may conflict with the README (e.g.

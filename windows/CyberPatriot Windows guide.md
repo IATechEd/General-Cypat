@@ -194,6 +194,52 @@ The score is usually won in this order of effort after the first pass:
 The script gives **general** service hardening and reports the rest. Use these as
 the manual follow-up; each item must not break what the README requires.
 
+### 4.0 What the script covers per service, and what is still yours
+
+"Fix" means the script offers it behind a y/n prompt (it never fixes silently). "Report" means it only
+writes the finding to `service-review.csv` and the HTML report. "Yours" is everything left after the run.
+
+| Service / role | Script fixes (ask-first) | Script reports only | Yours afterward |
+|---|---|---|---|
+| **IIS web** | Directory browsing off (per site), detailed errors local-only, remove `X-Powered-By` and `Server` headers, HTTP logging on | Anonymous auth, WebDAV module | Verify directory browsing in a browser; app pool identities; HTTPS binding and TLS versions; request filtering; default/extra sites; web shells (audit lists them); site folder permissions |
+| **IIS FTP** | Anonymous logon off | SSL policy | Home directory permissions, user isolation, authorization rules |
+| **SMB file share** | SMBv1 off, signing required, encrypt data, reject unencrypted, minimum dialect 3.1.1 (own prompt), Everyone/Guest write to Read, **each** non-default share unshared (own prompt) | The share list | **NTFS ACL on the shared folder** (`icacls`), create shares/groups the README asks for, hidden-share and `File Share` audit checks, test access from another account |
+| **RDP** | NLA, TLS layer, high encryption, Restricted Admin; add `RdpAllowedUsers` to Remote Desktop Users; deny RDP (asks) | Remote Desktop Users members | Remove unauthorized group members, test a real connection, check session timeouts and the RDP firewall scope |
+| **DNS** | Dynamic updates, zone transfers, recursion (own prompt), plugin DLL, version query, scavenging | Zone list | Review zones and records for rogue entries, forwarders |
+| **DHCP** | Name protection, audit logging, conflict detection | Authorization, scopes | Check scopes and options for rogue settings |
+| **Active Directory** (DC only) | One prompt per item: Kerberos pre-auth, reversible encryption, delegation on admin accounts, machine account quota, anonymous LDAP, Pre-Windows 2000 group | Group membership, replication (DCSync) rights, object permissions, LDAP signing, Recycle Bin, `krbtgt` | Privileged groups, SPN accounts, GPO edit rights, LDAP signing, PingCastle or Purple Knight |
+| **OpenSSH** | `sshd_config` hardening (validated with `sshd -t`, rolled back if rejected) | PasswordAuthentication, Port, AllowUsers | Authorized keys, who may log in |
+| **MySQL, Apache, PHP** | Config fixes behind a prompt | Remaining settings | Default pages/accounts, remote access, extra vhosts |
+| **FileZilla, Chrome, Firefox** | Firefox policy (ask-first) | Server and browser settings | Everything else, by hand |
+| **SQL Server, WinRM, MailEnable, Print Spooler** | WinRM and Spooler are only offered for disabling (ask-first, skipped if required); no configuration fixes | Service state only | Entirely manual (see the sections below); the picker still protects the service and its dependencies |
+| **Any role** | Restart-on-failure recovery for critical services | Service permissions (ACL) findings | Confirm the service is running and reachable at the end |
+
+Not covered anywhere in the script: NTFS permissions on shared or web folders, TLS/SCHANNEL protocol
+versions, IIS app pool identities, installing or configuring a role, and anything the README asks you to create.
+
+### 4.0.1 Per-image after-the-script runbook
+Do these after `Hardening Review.html` is clear of red rows. They are the work the script never does.
+
+**Windows 11 workstation (RDP required)**
+1. Users: roster matches the README, passwords set, no unauthorized admins (Part 3).
+2. Remote Desktop Users contains only the README's accounts; test an RDP login if you can.
+3. Unwanted software and media/hacking-tool files (Part 5); update the named apps by hand.
+4. Malware pass: `findings.txt`, then Autoruns, then Part 6.
+5. Forensics questions (Part 7), then the scoring report.
+
+**Windows Server 2022 with IIS and SMB (this round's style)**
+1. Users and roster as above.
+2. IIS: browse the site and confirm no directory listing; check bindings, app pool identity, default site, web shells.
+3. SMB: `Get-SmbShare`, then `icacls <path>` on the shared folder: only the groups the README allows may write; everyone else Read. Keep the README's share, and answer `n` when the script offers to unshare it.
+4. Named software (Chrome, Notepad++, WinSCP, 7-Zip) updated by hand; hacking tools and media removed.
+5. Confirm IIS and file sharing still work from another account, then the scoring report.
+
+**Domain controller**
+1. Run the script with AD fixes **one prompt at a time**; read each AD prompt.
+2. Privileged groups, risky accounts (pre-auth, SPNs, delegation), GPO review, DNS zone settings.
+3. PingCastle or Purple Knight from portable media if the rules allow it.
+4. Never touch `krbtgt` or machine accounts; verify logons and replication still work.
+
 ### Active Directory / domain controller
 - Policy is set by **GPO** on a DC (Default Domain Policy, Default Domain
   Controllers Policy), not only local policy. `gpresult /h`, `gpmc.msc`.
