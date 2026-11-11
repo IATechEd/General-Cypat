@@ -95,6 +95,11 @@ export again, compare. That shows exactly which key controls which scored item.
 3. **Fill in `cnf\scenario.psd1`** from the README:
    - `CriticalServices`: the service *names* the README needs running
      (`Get-Service | sort DisplayName | ft Name, DisplayName`). These are never stopped.
+     Can't remember a name? Search by a README word, e.g.
+     `Get-Service | ? { $_.DisplayName -match 'web|ftp|share|remote' } | ft Name, DisplayName, Status`.
+     The same lookup table (README wording -> service name) is in the comments of `cnf\scenario.psd1`:
+     IIS = `W3SVC`,`WAS`; SMB file share = `LanmanServer`; RDP = `TermService`; FTP = `FTPSVC`; DNS = `DNS`;
+     DHCP = `DHCPServer`; AD = `NTDS`.
    - `RdpRequired = $true` only if RDP must stay available; then list
      `RdpAllowedUsers`.
    - `NoUpdates = $true` only if the README says not to update.

@@ -16,6 +16,16 @@
 	# Services the README calls critical/required. Use the service NAME
 	# (display names are converted). Find names with:
 	#     Get-Service | Sort-Object DisplayName | Format-Table Name, DisplayName
+	# Don't remember the name? Search by any word from the README or the
+	# service's display name (prints Name, DisplayName, Status):
+	#     Get-Service | Where-Object { $_.DisplayName -match 'web|world wide' -or $_.Name -match 'w3' } | Format-Table Name, DisplayName, Status
+	# or, quicker, see what is actually installed and running:
+	#     Get-Service | Where-Object Status -eq Running | Sort-Object DisplayName | Format-Table Name, DisplayName
+	# README wording -> service name:
+	#     'IIS (Web Server)' -> W3SVC, WAS     'SMB File Share' -> LanmanServer
+	#     'Remote Desktop (RDP)' -> TermService (also set RdpRequired)
+	#     'FTP' -> FTPSVC (IIS) or filezilla-server    'DNS' -> DNS    'DHCP' -> DHCPServer
+	#     'Active Directory' -> NTDS, plus DNS and Netlogon
 	# Common ones:
 	#     IIS web: 'W3SVC', 'WAS'    IIS FTP: 'FTPSVC'    File sharing: 'LanmanServer'
 	#     DNS: 'DNS'    AD DS: 'NTDS'    DHCP: 'DHCPServer'    OpenSSH: 'sshd'
@@ -27,8 +37,8 @@
 	# $true only if the README says Remote Desktop must stay available.
 	# $true  -> RDP stays on, its firewall rules are enabled, the users below
 	#           are added to Remote Desktop Users.
-	# $false -> RDP is turned off (you're asked first if you are on RDP right
-	#           now or the README mentions Remote Desktop).
+	# $false -> RDP is not kept on by the script; you're asked before RDP is
+	#           denied, and warned if you are on RDP right now.
 	RdpRequired       = $false
 
 	# With RdpRequired = $true: existing users who need RDP. Unqualified
