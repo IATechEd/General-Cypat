@@ -6,6 +6,9 @@ $snapshot = Backup-CategoryState -Category Services
 
 $noUpdates = [bool]$Scenario.NoUpdates
 $critical = @($Scenario.CriticalServices)
+# Dependencies/companions of roles marked required are never disabled either, but
+# only CriticalServices get forced startup types and firewall treatment.
+$protected = @(@($Scenario.CriticalServices) + @($Scenario.ProtectedServices) | Where-Object { $_ } | Select-Object -Unique)
 if ($critical.Count -gt 0) {
 	Write-Log -Level Info "Protected by cnf\scenario.psd1, will not be touched: $($critical -join ', ')"
 }
@@ -13,8 +16,8 @@ if ($critical.Count -gt 0) {
 function Disable-ServiceSafely {
 	[CmdletBinding(SupportsShouldProcess)]
 	param([Parameter(Mandatory)][string]$Name, [string]$Label = $Name)
-	if ($critical -contains $Name) {
-		Write-Log -Level Warn "Skipped disabling '$Name' ($Label): listed in cnf\scenario.psd1 CriticalServices."
+	if ($protected -contains $Name) {
+		Write-Log -Level Warn "Skipped disabling '$Name' ($Label): protected as a required service or dependency."
 		return
 	}
 	$svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
@@ -65,7 +68,7 @@ $roleServices = [ordered]@{
 }
 $offer = @(foreach ($name in $roleServices.Keys) {
 		$svc = Get-Service -Name $name -ErrorAction SilentlyContinue
-		if (-not $svc -or ($svc.StartType -eq 'Disabled' -and $svc.Status -eq 'Stopped') -or $critical -contains $name) { continue }
+		if (-not $svc -or ($svc.StartType -eq 'Disabled' -and $svc.Status -eq 'Stopped') -or $protected -contains $name) { continue }
 		$name
 	})
 if ($offer -and (Confirm-Action "Disable role service(s) (skip any the README requires): $(($offer | ForEach-Object { "$_ ($($roleServices[$_]))" }) -join ', ')")) {
@@ -150,8 +153,8 @@ foreach ($name in $sessionRisk.Keys) {
 		Write-Log -Level Info "Skipped disabling '$name': the scenario requires RDP."
 		continue
 	}
-	if ($critical -contains $name) {
-		Write-Log -Level Warn "Skipped disabling '$name' ($($sessionRisk[$name])): listed in cnf\scenario.psd1 CriticalServices."
+	if ($protected -contains $name) {
+		Write-Log -Level Warn "Skipped disabling '$name' ($($sessionRisk[$name])): protected as a required service or dependency."
 		continue
 	}
 	$svc = Get-Service -Name $name -ErrorAction SilentlyContinue

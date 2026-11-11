@@ -58,7 +58,7 @@ function Get-LocalRdpName {
 # category scripts invoked with "&" below via normal scope inheritance.
 #
 $scenarioPath = Join-Path $PSScriptRoot 'cnf\scenario.psd1'
-$Scenario = @{ CriticalServices = @(); RdpRequired = $false; RdpAllowedUsers = @(); DefaultPassword = ''; NoUpdates = $false }
+$Scenario = @{ CriticalServices = @(); ProtectedServices = @(); RdpRequired = $false; RdpAllowedUsers = @(); DefaultPassword = ''; NoUpdates = $false }
 if (Test-Path $scenarioPath) {
 	try {
 		$loaded = Import-PowerShellDataFile -Path $scenarioPath
@@ -124,6 +124,31 @@ if ($errors.Count -ge 1) {
 }
 
 #
+# Service roles: detect what is installed and ask which ones the README says are
+# required, so nobody has to remember service names or dependencies. Selected
+# roles are protected for this run only (cnf\scenario.psd1 is not rewritten).
+# Skipped when unattended: only the scenario file's protections apply then.
+#
+$selectedRoles = @()
+if ($Unattended) {
+	Write-Log -Level Info 'Unattended: service-role picker skipped; only cnf\scenario.psd1 protections apply.'
+} else {
+	try {
+		$detectedRoles = @(Get-DetectedServiceRole)
+		$selectedRoles = @(Select-ServiceRole -Roles $detectedRoles)
+		if ($selectedRoles.Count -gt 0) {
+			$Scenario = Add-ServiceRoleProtection -Scenario $Scenario -Roles $selectedRoles
+			Write-Log -Level Info ("Required roles: {0}. Protected: {1} service(s) plus {2} dependency/companion service(s); RDP required = {3}" -f `
+				(($selectedRoles | ForEach-Object { $_.Name }) -join ', '), @($Scenario.CriticalServices).Count, @($Scenario.ProtectedServices).Count, $Scenario.RdpRequired)
+		} else {
+			Write-Log -Level Info 'No roles marked required; only cnf\scenario.psd1 protections apply.'
+		}
+	} catch {
+		Write-Log -Level Warn "Service-role picker failed ($($_.Exception.Message)); using cnf\scenario.psd1 only."
+	}
+}
+
+#
 # Category discovery & selection
 #
 $categoryScripts = Get-ChildItem -Path (Join-Path $PSScriptRoot 'scripts') -Filter '*.ps1' -Recurse | Sort-Object Name
@@ -181,6 +206,17 @@ foreach ($script in $selected) {
 #
 Write-Host "`n=== Summary ===" -ForegroundColor Magenta
 $results | Format-Table -AutoSize
+#
+# After-the-script checklist for each role the user marked required.
+#
+if ($selectedRoles.Count -gt 0) {
+	Write-Host "`n=== Still to do by hand (per required role) ===" -ForegroundColor Magenta
+	foreach ($role in $selectedRoles) {
+		Write-Host "`n$($role.Name):" -ForegroundColor Cyan
+		foreach ($item in $role.Checklist) { Write-Host "  [ ] $item" }
+	}
+	Write-Host ''
+}
 #
 # Review report: users/groups vs README, forensic questions, clues, app
 # settings and audit findings in one page. Read-only, so it runs in every

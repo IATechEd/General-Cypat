@@ -429,24 +429,29 @@ if ((Get-Service -Name LanmanServer -ErrorAction SilentlyContinue).Status -eq 'R
 			}
 		}
 	}
-	# Non-default shares (hidden "Name$" shares included) can be
-	# unshared. Unsharing leaves the folder and its files alone; the definition and
+	Invoke-ServiceFixes 'SMB file sharing' $fixes
+	# Non-default shares (hidden "Name$" shares included) can be unshared. Each
+	# share gets its OWN prompt, so approving the hardening batch above (or
+	# one unwanted share) can never unshare the share the README requires.
+	# Unsharing leaves the folder and its files alone; the definition and
 	# access list are saved first so the share can be recreated.
 	foreach ($share in $extraShares) {
-		$bare = ($share.Name -replace '\$$', '')
-		if (-not $bare) { continue }
+		if (-not ($share.Name -replace '\$$', '')) { continue }
 		if ($share.Special) { continue }
-		$fixes += @{ Label = "unshare '$($share.Name)' ($($share.Path); files kept, definition saved; skip it if the README needs it)"; Args = @{ Share = $share.Name }; Action = {
-				param($a)
-				$def = Get-SmbShare -Name $a.Share -ErrorAction Stop
-				$acl = @(Get-SmbShareAccess -Name $a.Share -ErrorAction SilentlyContinue | Select-Object AccountName, AccessControlType, AccessRight)
-				$dir = Join-Path $outDir 'shares'
-				New-Item -ItemType Directory -Path $dir -Force | Out-Null
-				$file = Join-Path $dir (($a.Share -replace '[^A-Za-z0-9_-]', '_') + '.json')
-				[pscustomobject]@{ Name = $def.Name; Path = $def.Path; Description = $def.Description; Access = $acl } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $file -Encoding UTF8
-				Remove-SmbShare -Name $a.Share -Force -ErrorAction Stop } }
+		if ((Test-DryRun) -or (Test-Unattended)) { continue }
+		if (-not (Confirm-Action "Unshare '$($share.Name)' ($($share.Path); files kept, definition saved) - answer n if the README says this share must stay")) { continue }
+		if (-not $PSCmdlet.ShouldProcess($share.Name, 'Remove SMB share')) { continue }
+		try {
+			$def = Get-SmbShare -Name $share.Name -ErrorAction Stop
+			$acl = @(Get-SmbShareAccess -Name $share.Name -ErrorAction SilentlyContinue | Select-Object AccountName, AccessControlType, AccessRight)
+			$dir = Join-Path $outDir 'shares'
+			New-Item -ItemType Directory -Path $dir -Force | Out-Null
+			$file = Join-Path $dir (($share.Name -replace '[^A-Za-z0-9_-]', '_') + '.json')
+			[pscustomobject]@{ Name = $def.Name; Path = $def.Path; Description = $def.Description; Access = $acl } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $file -Encoding UTF8
+			Remove-SmbShare -Name $share.Name -Force -ErrorAction Stop
+			Write-Log -Level Info "[SMB] unshared '$($share.Name)' (definition saved to $file)."
+		} catch { Write-Log -Level Warn "[SMB] unshare '$($share.Name)' failed: $($_.Exception.Message)" }
 	}
-	Invoke-ServiceFixes 'SMB file sharing' $fixes
 	Invoke-ServiceFixes 'SMB minimum protocol' $dialectFixes
 }
 

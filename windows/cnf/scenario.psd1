@@ -13,6 +13,10 @@
 	# service name that doesn't exist, so a typo can't silently drop
 	# protection.
 
+	# NOTE: when you run main.ps1 interactively it also asks which detected roles the
+	# README requires and protects them plus their dependencies for that run, so you
+	# usually don't need this list. It is the fallback for -Unattended runs and for
+	# anything the picker doesn't offer.
 	# Services the README calls critical/required. Use the service NAME
 	# (display names are converted). Find names with:
 	#     Get-Service | Sort-Object DisplayName | Format-Table Name, DisplayName

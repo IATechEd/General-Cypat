@@ -106,6 +106,13 @@ export again, compare. That shows exactly which key controls which scored item.
    - `DefaultPassword`: the new password for accounts that need a reset (leave blank to be prompted).
    - The README is **not** read for services/RDP/updates. If you skip this file, those protections are off and you
      must say "n" at each prompt that touches something the README needs.
+   **Service picker (no names to remember):** when you start `main.ps1` interactively it lists the roles it finds
+   on the machine (IIS, SMB file share, RDP, FTP, DNS, DHCP, AD, SQL, Apache, MySQL, SSH, WinRM, print...) and asks
+   which ones the README says are required. Type the numbers, `all` or `none`. The script then protects those
+   services **and everything they depend on** for that run (it never disables them), keeps their firewall access,
+   and sets RDP as required if you pick RDP. At the end it prints a "still to do by hand" checklist for each role
+   you picked. `scenario.psd1` is not rewritten, and `-Unattended` skips the picker, so list `CriticalServices`
+   there for headless runs.
 4. Make sure the README is visible on a Desktop (`.txt/.rtf/.docx/.html/.url/.lnk`)
    or in `C:\CyberPatriot\` / `C:\aeacus\assets\` so the user roster can be read.
 
