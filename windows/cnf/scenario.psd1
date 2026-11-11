@@ -22,16 +22,18 @@
 	# or, quicker, see what is actually installed and running:
 	#     Get-Service | Where-Object Status -eq Running | Sort-Object DisplayName | Format-Table Name, DisplayName
 	# README wording -> service name:
-	#     'IIS (Web Server)' -> W3SVC, WAS     'SMB File Share' -> LanmanServer
+	#     'IIS (Web Server)' -> W3SVC, WAS, AppHostSvc (add WMSVC if remote IIS
+	#         management is installed, FTPSVC for FTP)
+	#     'SMB File Share' -> LanmanServer
 	#     'Remote Desktop (RDP)' -> TermService (also set RdpRequired)
 	#     'FTP' -> FTPSVC (IIS) or filezilla-server    'DNS' -> DNS    'DHCP' -> DHCPServer
 	#     'Active Directory' -> NTDS, plus DNS and Netlogon
 	# Common ones:
-	#     IIS web: 'W3SVC', 'WAS'    IIS FTP: 'FTPSVC'    File sharing: 'LanmanServer'
+	#     IIS web: 'W3SVC', 'WAS', 'AppHostSvc'    IIS FTP: 'FTPSVC'    File sharing: 'LanmanServer'
 	#     DNS: 'DNS'    AD DS: 'NTDS'    DHCP: 'DHCPServer'    OpenSSH: 'sshd'
 	#     RDP: 'TermService'    SQL Server: 'MSSQLSERVER' or 'MSSQL$<INSTANCE>'
 	#     MySQL: 'MySQL80'    Apache: 'Apache2.4'    FileZilla Server: 'filezilla-server'
-	# Example: CriticalServices = @('W3SVC', 'WAS', 'LanmanServer')
+	# Example: CriticalServices = @('W3SVC', 'WAS', 'AppHostSvc', 'LanmanServer')
 	CriticalServices  = @()
 
 	# $true only if the README says Remote Desktop must stay available.
