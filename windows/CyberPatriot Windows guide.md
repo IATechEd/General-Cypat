@@ -111,6 +111,8 @@ export again, compare. That shows exactly which key controls which scored item.
    which ones the README says are required. Type the numbers, `all` or `none`. The script then protects those
    services **and everything they depend on** for that run (it never disables them), keeps their firewall access,
    and sets RDP as required if you pick RDP. At the end it prints a "still to do by hand" checklist for each role
+   you picked. After the list it also asks for any **other** required service: type part of a name or
+   display name, pick from the matches, repeat, blank to finish. That covers anything the catalog lacks.
    you picked. `scenario.psd1` is not rewritten, and `-Unattended` skips the picker, so list `CriticalServices`
    there for headless runs.
 4. Make sure the README is visible on a Desktop (`.txt/.rtf/.docx/.html/.url/.lnk`)

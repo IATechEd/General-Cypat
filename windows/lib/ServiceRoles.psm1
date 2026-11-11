@@ -138,6 +138,30 @@ function Select-ServiceRole {
 	}
 }
 
+# For anything the catalog does not know: search installed services by part of
+# the name or display name and mark them required. Returns role-like objects.
+function Select-OtherService {
+	param(
+		[object[]]$Services = @(Get-Service -ErrorAction SilentlyContinue),
+		[scriptblock]$ReadInput = { param($prompt) Read-Host $prompt }
+	)
+	$chosen = @()
+	while ($true) {
+		$term = ([string](& $ReadInput "Another required service not listed above? type part of its name or display name (blank = done)")).Trim()
+		if (-not $term) { break }
+		$hits = @($Services | Where-Object { $_.Name -like "*$term*" -or $_.DisplayName -like "*$term*" } | Select-Object -First 15)
+		if ($hits.Count -eq 0) { Write-Host "  No service matches '$term'."; continue }
+		for ($i = 0; $i -lt $hits.Count; $i++) { Write-Host ('  [{0}] {1}  ({2}, {3})' -f ($i + 1), $hits[$i].DisplayName, $hits[$i].Name, $hits[$i].Status) }
+		$n = ([string](& $ReadInput 'Number to mark required (blank = none of these)')).Trim()
+		if ($n -match '^\d+$' -and [int]$n -ge 1 -and [int]$n -le $hits.Count) {
+			$h = $hits[[int]$n - 1]
+			$chosen += [pscustomobject]@{ Id = 'other'; Name = "Other: $($h.DisplayName)"; Primary = @($h.Name); Companions = @(); Status = "$($h.Name)=$($h.Status)"; Rdp = $false
+				Checklist = @("Confirm '$($h.DisplayName)' still runs and is reachable; review its accounts, config and any firewall rule.") }
+		}
+	}
+	return @($chosen)
+}
+
 # Merge chosen roles into the scenario (in memory only; scenario.psd1 is never
 # rewritten). Primary services become CriticalServices (full treatment);
 # companions and the dependency closure become ProtectedServices (never
@@ -159,4 +183,4 @@ function Add-ServiceRoleProtection {
 	return $Scenario
 }
 
-Export-ModuleMember -Function Get-ServiceRoleCatalog, Get-DirectServiceDependency, Get-ServiceDependencyClosure, Get-DetectedServiceRole, Select-ServiceRole, Add-ServiceRoleProtection
+Export-ModuleMember -Function Get-ServiceRoleCatalog, Get-DirectServiceDependency, Get-ServiceDependencyClosure, Get-DetectedServiceRole, Select-ServiceRole, Select-OtherService, Add-ServiceRoleProtection

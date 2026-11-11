@@ -136,6 +136,7 @@ if ($Unattended) {
 	try {
 		$detectedRoles = @(Get-DetectedServiceRole)
 		$selectedRoles = @(Select-ServiceRole -Roles $detectedRoles)
+		$selectedRoles = @($selectedRoles + @(Select-OtherService))
 		if ($selectedRoles.Count -gt 0) {
 			$Scenario = Add-ServiceRoleProtection -Scenario $Scenario -Roles $selectedRoles
 			Write-Log -Level Info ("Required roles: {0}. Protected: {1} service(s) plus {2} dependency/companion service(s); RDP required = {3}" -f `
