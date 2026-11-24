@@ -406,7 +406,8 @@ function Stop-ServiceBounded {
 function Get-SuspectSoftware {
 	$pattern = 'nmap|zenmap|wireshark|npcap|netcat|ncat|hashcat|john the ripper|cain|ophcrack|metasploit|burp|' +
 		'angry ip|advanced ip scanner|teamviewer|anydesk|ultraviewer|vnc|ammyy|utorrent|bittorrent|qbittorrent|' +
-		'vuze|frostwire|limewire|tor browser|ccleaner|driver ?easy|360|cheat engine|minecraft|steam'
+		'vuze|frostwire|limewire|tor browser|ccleaner|driver ?easy|360|cheat engine|minecraft|steam|' +
+		'http file server|rejetto|sharphound|bloodhound|mimikatz|aircrack|ettercap|sqlmap|nikto|pinball|minesweeper|solitaire|freecell|mahjong'
 	Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
 		'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
 		Where-Object { $_.DisplayName -and ($_.DisplayName -match $pattern -or $_.Publisher -match $pattern) } |

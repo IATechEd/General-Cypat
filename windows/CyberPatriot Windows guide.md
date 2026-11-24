@@ -307,6 +307,26 @@ default/test mailboxes, admin console exposure, logging.
 
 ---
 
+### 4.1 Lessons from the CyberPatriot 19 Round 2 answer key (Server 2022 and Windows 11)
+Both practice runs scored 89 and 90 of 100. The misses were all things the script reports or asks about; none were settings it
+could not reach. What to do differently:
+
+| Missed item | Why it was missed | Do this next time |
+|---|---|---|
+| "Everyone may not access this computer from the network" (Server) | An ask-first user-rights prompt was declined | Answer **y** to "Replace Everyone with Authenticated Users": real accounts still connect, only guest/anonymous stops. The README's "available to everyone" means employees |
+| "Removed HFS (HTTP File Server)" (Server) | The scheduled task was disabled, but the program was left in place | **Disabling is not removing.** For "Removed X" items, uninstall it or delete its folder (stop the process and delete the task first, or it comes back). HFS was portable (`C:\HFS`), so it has no uninstall entry; the software review now flags known tool folders like it |
+| "Removed SharpHound archive" (Server) | A prohibited archive was not deleted | The audit rates hacking-tool names High; delete the file and check every user folder and the Recycle Bin |
+| "Removed Minesweeper" (Windows 11) | Store (UWP) games have no uninstall entry, so the software review never listed them | The software review now lists Store games. Remove with `Get-AppxPackage -AllUsers *Minesweeper* \| Remove-AppxPackage -AllUsers` |
+| "Removed prohibited MP3 files" (Windows 11) | Some copies stayed behind | Find every one: `Get-ChildItem C:\ -Recurse -Include *.mp3 -Force -ErrorAction SilentlyContinue`. Check every profile, Public, other drives and the Recycle Bin. One surviving copy keeps the item unscored |
+
+The Server 2022 key also lists: FTP service disabled (Debian), Guest disabled and a hidden `Backup$` share removed, Defender
+exclusions for `.exe` removed, "Digitally sign communications (always)" on, an ASPX web shell in
+`inetpub\wwwroot\workorders\uploads`, a plain text password file, and `Hashcat`, `TeamViewer` and `Space Cadet Pinball` removed.
+The Windows 11 key lists RDP NLA, Remote Assistance off, Ctrl+Alt+Del not required, firewall on, a netcat backdoor, and
+`Angry IP Scanner`, `AnyDesk` and `Minesweeper` removed.
+
+---
+
 ## Part 5. Unwanted software and prohibited files (report-only in the script)
 
 **Software:** list from `appwiz.cpl`, Settings → Apps, `C:\Program Files*`,

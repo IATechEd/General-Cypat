@@ -35,7 +35,7 @@ $review = foreach ($app in $installed) {
 	}
 }
 # Tool folders copied in rather than installed (no uninstall entry).
-$toolFolders = '(?i)^(nmap|zenmap|burp\s?suite\w*|metasploit\w*|cain|john(theripper)?|hashcat|ophcrack|wireshark|netcat|mimikatz|angry ?ip ?scanner)$'
+$toolFolders = '(?i)^(nmap|zenmap|burp\s?suite\w*|metasploit\w*|cain|john(theripper)?|hashcat|ophcrack|wireshark|netcat|mimikatz|angry ?ip ?scanner|hfs|rejetto.*|http ?file ?server|sharphound\w*|bloodhound\w*)$'
 foreach ($root in "$env:ProgramFiles", "${env:ProgramFiles(x86)}", "$env:SystemDrive\") {
 	foreach ($dir in (Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $toolFolders })) {
 		$registered = @($installed | Where-Object { $_.InstallLocation -and $_.InstallLocation.Trim('"').TrimEnd('\') -ieq $dir.FullName }).Count -gt 0
@@ -44,6 +44,13 @@ foreach ($root in "$env:ProgramFiles", "${env:ProgramFiles(x86)}", "$env:SystemD
 			Reason = 'Tool folder with no uninstall entry (copied in)'; Uninstall = 'delete the folder' }
 	}
 }
+# Store (UWP) games: no uninstall entry, so they need their own check. Report only.
+try {
+	foreach ($game in @(Get-UwpGameReview)) {
+		$review += [pscustomobject]@{ Program = $game.File.Name; Version = $game.File.Version; Publisher = ''; InstallDate = ''; Location = ''
+			Reason = $game.Reason; Uninstall = 'Remove-AppxPackage -AllUsers' }
+	}
+} catch { Write-Log -Level Warn "Store app check failed: $($_.Exception.Message)" }
 $review = @($review)
 if ($review.Count -gt 0) {
 	$appDirOut = Join-Path (Get-StateRoot) 'Applications'

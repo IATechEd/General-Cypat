@@ -109,4 +109,15 @@ function Get-OrphanProgramFolderReview {
         }
     }
 }
-Export-ModuleMember -Function Get-WebShellReview,Get-OsMasqueradeFileReview,Get-OrphanProgramFolderReview,Get-FileArtifactReview
+# Microsoft Store games are not in the Uninstall registry, so the software review misses them.
+# Report only; removal is a manual step (Remove-AppxPackage).
+function Get-UwpGameReview {
+    param([object[]]$Packages)
+    if(-not $PSBoundParameters.ContainsKey('Packages')) { $Packages=@(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue) }
+    foreach($pkg in $Packages) {
+        if([string]$pkg.Name -match '(?i)Minesweeper|Solitaire|Mahjong|Candy|BubbleWitch|Wordament|Casino|Jackpot|Bingo|Pinball|Sudoku|Disney|Roblox|Minecraft|FarmVille|MarchofEmpires|Xbox(Game|Identity)?Caster') {
+            New-HuntRow Medium 'Store game' $pkg "Store app '$($pkg.Name)' is a game; remove if games are prohibited: Get-AppxPackage -AllUsers *$((([string]$pkg.Name) -split '\.')[-1])* | Remove-AppxPackage -AllUsers"
+        }
+    }
+}
+Export-ModuleMember -Function Get-WebShellReview,Get-OsMasqueradeFileReview,Get-OrphanProgramFolderReview,Get-FileArtifactReview,Get-UwpGameReview

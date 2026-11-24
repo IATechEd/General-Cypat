@@ -128,13 +128,14 @@ foreach ($note in $userRights.Notes) {
 	if ($note -like 'REVIEW*') { Write-Log -Level Warn "User rights $note" } else { Write-Log -Level Info "User rights $note" }
 }
 # "Access this computer from the network" holds Everyone by default. Swapping
-# it for Authenticated Users is scored, but stops guest/anonymous access to
-# shares - which a scenario may need - so it's asked, not automatic.
+# it for Authenticated Users is scored (the CyberPatriot 19 Server key lists
+# "Everyone may not access this computer from the network"). Real accounts keep
+# access; only guest/anonymous stops, which a scenario might need, so it's asked.
 $networkRight = 'SeNetworkLogonRight'
 $networkMembers = if ($userRights.Changes.Contains($networkRight)) { @($userRights.Changes[$networkRight]) }
 else { @((Read-PrivilegeRights -InfPath (Join-Path $snapshot 'secedit.inf'))[$networkRight] | ForEach-Object { $_ -replace '^\*', '' }) }
 if ($networkMembers -contains 'S-1-1-0' -and
-	(Confirm-Action "Replace Everyone with Authenticated Users in 'Access this computer from the network' (guest/anonymous share access stops - say n if the README needs it)")) {
+	(Confirm-Action "Replace Everyone with Authenticated Users in 'Access this computer from the network' (scored on some images; every real account still connects, only guest/anonymous access stops - answer y unless the README needs guest access)")) {
 	$userRights.Changes[$networkRight] = @(@($networkMembers | Where-Object { $_ -ne 'S-1-1-0' }) + 'S-1-5-11' | Select-Object -Unique)
 	Write-Log -Level Info "User rights ${networkRight}: Everyone replaced with Authenticated Users."
 }
