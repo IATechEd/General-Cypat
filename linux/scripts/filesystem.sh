@@ -190,9 +190,4 @@ fi
 #
 # Binary Capabilities
 #
-find / -xephem -type f '(' -perm -001 -o -not -uid 0 -o -not -gid 0 ')' | while read -r -d '' path; do
-	output="$(getcap "${path}" 2>/dev/null)"
-	[[ -n ${path} ]] || continue
-	caps="${output##* = }"
-	printf '%s\0%s\0' "${path}" "${caps}" >"${log_dir}/binary-capabilities.txt"
-done
+getcap-parse < <(getcap -r /) >"${log_dir}/capabilities.txt"
