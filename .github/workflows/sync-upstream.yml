@@ -23,5 +23,5 @@ jobs:
           rm -rf ./.git* ./lib/.git*
           cd ..
           git add linux
-          git diff --cached --quiet || git commit -m "update(`linux/`): bump linux script versions--see https://github.com/JustAundre/linsec for changelog."
+          git diff --cached --quiet || git commit -m "update(`linux/`): bump linux script versions—see https://github.com/JustAundre/linsec for changelog."
           git push
