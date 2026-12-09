@@ -9,6 +9,10 @@ $critical = @($Scenario.CriticalServices)
 # Dependencies/companions of roles marked required are never disabled either, but
 # only CriticalServices get forced startup types and firewall treatment.
 $protected = @(@($Scenario.CriticalServices) + @($Scenario.ProtectedServices) | Where-Object { $_ } | Select-Object -Unique)
+# Anything a required service depends on is protected too, even when no role was picked.
+try {
+	$protected = @($protected + @(Get-ServiceDependencyClosure -Roots @($protected)) | Where-Object { $_ } | Select-Object -Unique)
+} catch { Write-Verbose "Dependency closure unavailable: $($_.Exception.Message)" }
 if ($critical.Count -gt 0) {
 	Write-Log -Level Info "Protected by cnf\scenario.psd1, will not be touched: $($critical -join ', ')"
 }
@@ -96,12 +100,8 @@ $cisServices = [ordered]@{
 	PNRPAutoReg    = 'PNRP Machine Name Publication'
 	PNRPsvc        = 'Peer Name Resolution Protocol'
 	RpcLocator     = 'Remote Procedure Call (RPC) Locator'
-	sacsvr         = 'Special Administration Console Helper'
 	irmon          = 'Infrared monitor'
 	lltdsvc        = 'Link-Layer Topology Discovery Mapper'
-	Wecsvc         = 'Windows Event Collector'
-	WMSvc          = 'Web Management Service (IIS remote management)'
-	sshd           = 'OpenSSH Server'
 }
 $offerCis = @(foreach ($name in $cisServices.Keys) {
 		if ($roleServices.Contains($name)) { continue }
@@ -109,8 +109,26 @@ $offerCis = @(foreach ($name in $cisServices.Keys) {
 		if (-not $svc -or ($svc.StartType -eq 'Disabled' -and $svc.Status -eq 'Stopped') -or $protected -contains $name) { continue }
 		$name
 	})
-if ($offerCis -and (Confirm-Action "Disable $($offerCis.Count) CIS-listed service(s) (answer n if the README needs any): $(($offerCis | ForEach-Object { "$_ ($($cisServices[$_]))" }) -join ', ')")) {
+if ($offerCis -and (Test-DryRun)) { Write-Log -Level Info "Preview: would offer to disable $($offerCis -join ', ')." }
+elseif ($offerCis -and (Confirm-Action "Disable $($offerCis.Count) CIS-listed service(s) (answer n if the README needs any): $(($offerCis | ForEach-Object { "$_ ($($cisServices[$_]))" }) -join ', ')")) {
 	foreach ($name in $offerCis) { Disable-ServiceSafely -Name $name -Label $cisServices[$name] }
+}
+
+# Management and recovery services get their own prompt each: turning one off removes a
+# capability you may be relying on, and the bundle above would hide that.
+$individual = [ordered]@{
+	WMSvc  = @{ Label = 'Web Management Service'; Loses = 'remote IIS management (the site itself keeps serving)'; Needs = 'W3SVC' }
+	Wecsvc = @{ Label = 'Windows Event Collector'; Loses = 'receiving forwarded events from other machines'; Needs = 'WinRM' }
+	sshd   = @{ Label = 'OpenSSH Server'; Loses = 'all SSH logins to this machine'; Needs = '' }
+	sacsvr = @{ Label = 'Special Administration Console Helper'; Loses = 'the emergency command prompt over EMS'; Needs = '' }
+}
+foreach ($name in $individual.Keys) {
+	$info = $individual[$name]
+	$svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+	if (-not $svc -or ($svc.StartType -eq 'Disabled' -and $svc.Status -eq 'Stopped') -or $protected -contains $name) { continue }
+	if ($info.Needs -and $protected -contains $info.Needs) { Write-Log -Level Info "Not offering to disable '$name': '$($info.Needs)' is marked required."; continue }
+	if (Test-DryRun) { Write-Log -Level Info "Preview: would offer to disable '$name' ($($info.Label))."; continue }
+	if (Confirm-Action "Disable '$name' ($($info.Label)) - you lose $($info.Loses); answer n if the README needs it") { Disable-ServiceSafely -Name $name -Label $info.Label }
 }
 
 #

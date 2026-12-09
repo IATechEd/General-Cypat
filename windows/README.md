@@ -209,8 +209,10 @@ enables, disables, or regroups anything itself.
 benchmarks (cross-checked against the HardeningKitty lists; used as data only). CIS is a reference,
 not a mandate: only settings that are not already compliant are shown, `safe` items get one prompt per
 area, `ask` items get their own prompt with what they can break, and a stricter existing value is kept.
-Windows 11-only rows are skipped on a server, rows tied to a required service are skipped, and an
-unattended run changes nothing. Edit the file to add or remove rows.
+Windows 11-only rows are skipped on a server (or when the OS type can't be read), rows tied to a
+required service (WinRM, LanmanServer, WerSvc) are skipped, a value of the wrong registry type counts as
+not compliant, and an unattended run changes nothing. A logon banner is offered only when automatic logon
+is off, and the lockout prompt never loosens a threshold that is already 1-9. Edit the file to add or remove rows.
 
 ## Rolling back a category
 

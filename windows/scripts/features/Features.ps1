@@ -16,10 +16,10 @@ $legacy = [ordered]@{
 	SMB1Protocol                     = 'SMB 1.0/CIFS'
 	TelnetClient                     = 'Telnet client'
 	TFTP                             = 'TFTP client'
-	SimpleTCP                        = 'Simple TCP/IP services (echo, daytime, chargen)'
 }
 
 $removed = @()
+$protectedServices = @(@($Scenario.CriticalServices) + @($Scenario.ProtectedServices) | Where-Object { $_ })
 foreach ($name in $legacy.Keys) {
 	$feature = Get-WindowsOptionalFeature -Online -FeatureName $name -ErrorAction SilentlyContinue
 	if ($null -eq $feature -or $feature.State -ne 'Enabled') { continue }
@@ -31,6 +31,21 @@ foreach ($name in $legacy.Keys) {
 		} catch {
 			Write-Log -Level Warn "Could not disable feature ${name}: $($_.Exception.Message)"
 		}
+	}
+}
+
+# Simple TCP/IP is asked about, never silent: a README may name it (CIS: Disabled or not installed).
+$simple = Get-WindowsOptionalFeature -Online -FeatureName SimpleTCP -ErrorAction SilentlyContinue
+if ($simple -and $simple.State -eq 'Enabled') {
+	if ($protectedServices -contains 'simptcp') {
+		Write-Log -Level Warn "Left feature SimpleTCP alone: 'simptcp' is marked required."
+	} elseif (-not (Test-DryRun) -and (Confirm-Action 'Remove the Simple TCP/IP services feature (echo/daytime/chargen; answer n if the README needs it; re-enable with Enable-WindowsOptionalFeature -Online -FeatureName SimpleTCP)') -and
+		$PSCmdlet.ShouldProcess('SimpleTCP', 'Disable optional feature')) {
+		try {
+			Disable-WindowsOptionalFeature -Online -FeatureName SimpleTCP -NoRestart -ErrorAction Stop | Out-Null
+			$removed += 'SimpleTCP'
+			Write-Log -Level Info 'Disabled feature: SimpleTCP'
+		} catch { Write-Log -Level Warn "Could not disable feature SimpleTCP: $($_.Exception.Message)" }
 	}
 }
 

@@ -107,9 +107,22 @@ if (-not $canApplyAccountPolicy) {
 	}
 	if ($LASTEXITCODE -ne 0) { throw "Could not apply password policy (net accounts exit $LASTEXITCODE)." }
 	# CIS wants 5 or fewer failed attempts; 10 is the long-standing default here. A lower
-	# threshold also locks out a primary user who mistypes, so it is your call.
+	# threshold also locks out a primary user who mistypes, so it is your call. A stricter
+	# threshold already in place (1-9) is never loosened, and a domain controller keeps 10
+	# because net accounts there changes the whole domain.
 	$lockoutThreshold = 10
-	if (Confirm-Action "Lock accounts after 5 failed sign-ins (CIS) instead of 10; a few typos by the primary user can lock them out for 30 minutes - answer n to keep 10") { $lockoutThreshold = 5 }
+	$currentLockout = $null
+	try {
+		$m = Select-String -Path (Join-Path $snapshot 'secedit.inf') -Pattern '^\s*LockoutBadCount\s*=\s*(\d+)' -ErrorAction Stop | Select-Object -First 1
+		if ($m) { $currentLockout = [int]$m.Matches[0].Groups[1].Value }
+	} catch { Write-Verbose "Could not read the current lockout threshold: $($_.Exception.Message)" }
+	if ($currentLockout -ge 1 -and $currentLockout -lt 10) {
+		$lockoutThreshold = $currentLockout
+		Write-Log -Level Info "Lockout threshold already $currentLockout; keeping it."
+	} elseif (-not $isDomainController -and
+		(Confirm-Action "Lock accounts after 5 failed sign-ins (CIS) instead of 10; a few typos by the primary user can lock them out for 30 minutes - answer n to keep 10")) {
+		$lockoutThreshold = 5
+	}
 	net accounts /lockoutthreshold:$lockoutThreshold /lockoutduration:30 /lockoutwindow:30 | Out-Null
 	if ($LASTEXITCODE -ne 0) { throw "Could not apply lockout policy (net accounts exit $LASTEXITCODE)." }
 	Write-Log -Level Info 'Password and lockout policy applied.'
