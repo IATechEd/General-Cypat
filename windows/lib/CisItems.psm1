@@ -38,6 +38,7 @@ function Test-CisValueCompliant {
 	switch ($Item.Op) {
 		'>=' { $n = 0L; if (-not [long]::TryParse("$Current", [ref]$n)) { return $false }; return $n -ge [long]$Item.Value }
 		'<=' { $n = 0L; if (-not [long]::TryParse("$Current", [ref]$n)) { return $false }; return $n -le [long]$Item.Value }
+		'<=!0' { $n = 0L; if (-not [long]::TryParse("$Current", [ref]$n)) { return $false }; return ($n -gt 0 -and $n -le [long]$Item.Value) }
 		default { return ("$Current" -ieq "$($Item.Value)") }
 	}
 }

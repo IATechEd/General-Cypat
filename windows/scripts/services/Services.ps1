@@ -76,6 +76,44 @@ if ($offer -and (Confirm-Action "Disable role service(s) (skip any the README re
 }
 
 #
+# Tier 2b: consumer, discovery and legacy-networking services the CIS benchmarks
+# disable. Rarely needed on a competition image, but one prompt covers them all so
+# you can say no if the README needs any (required roles are never offered).
+#
+$cisServices = [ordered]@{
+	bthserv        = 'Bluetooth support'
+	MapsBroker     = 'Downloaded Maps Manager'
+	GameInputSvc   = 'GameInput service'
+	lfsvc          = 'Geolocation service'
+	XblAuthManager = 'Xbox Live Auth Manager'
+	XblGameSave    = 'Xbox Live Game Save'
+	XboxNetApiSvc  = 'Xbox Live Networking'
+	XboxGipSvc     = 'Xbox Accessory Management'
+	WerSvc         = 'Windows Error Reporting'
+	icssvc         = 'Windows Mobile Hotspot'
+	p2psvc         = 'Peer Networking Grouping'
+	p2pimsvc       = 'Peer Networking Identity Manager'
+	PNRPAutoReg    = 'PNRP Machine Name Publication'
+	PNRPsvc        = 'Peer Name Resolution Protocol'
+	RpcLocator     = 'Remote Procedure Call (RPC) Locator'
+	sacsvr         = 'Special Administration Console Helper'
+	irmon          = 'Infrared monitor'
+	lltdsvc        = 'Link-Layer Topology Discovery Mapper'
+	Wecsvc         = 'Windows Event Collector'
+	WMSvc          = 'Web Management Service (IIS remote management)'
+	sshd           = 'OpenSSH Server'
+}
+$offerCis = @(foreach ($name in $cisServices.Keys) {
+		if ($roleServices.Contains($name)) { continue }
+		$svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+		if (-not $svc -or ($svc.StartType -eq 'Disabled' -and $svc.Status -eq 'Stopped') -or $protected -contains $name) { continue }
+		$name
+	})
+if ($offerCis -and (Confirm-Action "Disable $($offerCis.Count) CIS-listed service(s) (answer n if the README needs any): $(($offerCis | ForEach-Object { "$_ ($($cisServices[$_]))" }) -join ', ')")) {
+	foreach ($name in $offerCis) { Disable-ServiceSafely -Name $name -Label $cisServices[$name] }
+}
+
+#
 # Tier 1: images plant vulns by *disabling* core services too (seen on a
 # practice image: EventLog and Dhcp disabled). Only services currently set to
 # Disabled are touched - they go back to their Windows default start type.

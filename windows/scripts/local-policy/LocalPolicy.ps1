@@ -106,7 +106,11 @@ if (-not $canApplyAccountPolicy) {
 		net accounts /minpwlen:$minPwLen /minpwage:5 /uniquepw:24 | Out-Null
 	}
 	if ($LASTEXITCODE -ne 0) { throw "Could not apply password policy (net accounts exit $LASTEXITCODE)." }
-	net accounts /lockoutthreshold:10 /lockoutduration:30 /lockoutwindow:30 | Out-Null
+	# CIS wants 5 or fewer failed attempts; 10 is the long-standing default here. A lower
+	# threshold also locks out a primary user who mistypes, so it is your call.
+	$lockoutThreshold = 10
+	if (Confirm-Action "Lock accounts after 5 failed sign-ins (CIS) instead of 10; a few typos by the primary user can lock them out for 30 minutes - answer n to keep 10") { $lockoutThreshold = 5 }
+	net accounts /lockoutthreshold:$lockoutThreshold /lockoutduration:30 /lockoutwindow:30 | Out-Null
 	if ($LASTEXITCODE -ne 0) { throw "Could not apply lockout policy (net accounts exit $LASTEXITCODE)." }
 	Write-Log -Level Info 'Password and lockout policy applied.'
 }

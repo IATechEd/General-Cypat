@@ -17,8 +17,6 @@ $required = @(@($Scenario.CriticalServices) + @($Scenario.ProtectedServices) | W
 $status = @(Get-CisItemStatus -Items $items -Platform $platform -RequiredServices $required)
 $todo = @($status | Where-Object { -not $_.Compliant })
 Write-Log -Level Info "CIS baseline ($platform): $($status.Count) applicable, $($status.Count - $todo.Count) already compliant, $($todo.Count) to review."
-if ($todo.Count -eq 0) { return }
-
 $snapshot = Backup-CategoryState -Category CisBaseline
 $applied = 0
 
@@ -46,6 +44,20 @@ foreach ($r in @($todo | Where-Object { $_.Item.Group -eq 'ask' })) {
 	Write-Host ("`n{0}  [{1}]  now: {2}  ->  {3} {4}" -f $r.Item.Name, $r.Item.Ref, (Format-CisCurrent $r.Current), $r.Item.Op, $r.Item.Value)
 	if (Test-DryRun) { continue }
 	if (Confirm-Action "Apply '$($r.Item.Name)' ($($r.Item.Warn))") { Write-CisItem $r; $applied++ }
+}
+
+# Logon banner (CIS 2.3.7.4 / 2.3.7.5): the wording is yours, so ask for it. A blank answer skips.
+$sysKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+$hasBanner = -not [string]::IsNullOrWhiteSpace((Read-CisRegistryValue -Path $sysKey -Name 'LegalNoticeText'))
+if (-not $hasBanner -and -not (Test-DryRun) -and -not (Test-Unattended) -and
+	(Confirm-Action 'Set a logon warning banner (you type the title and text; shown before every sign-in)')) {
+	$title = Read-Host 'Banner title (blank = skip)'
+	$text = if ($title) { Read-Host 'Banner text' }
+	if ($title -and $text) {
+		Set-RegistryValue -Path $sysKey -Name 'LegalNoticeCaption' -Type String -Value $title -SnapshotDir $snapshot
+		Set-RegistryValue -Path $sysKey -Name 'LegalNoticeText' -Type String -Value $text -SnapshotDir $snapshot
+		$applied++
+	}
 }
 
 Write-Log -Level Info "CIS baseline: done ($applied setting(s) applied; undo with Restore-CategoryState -Category CisBaseline)."

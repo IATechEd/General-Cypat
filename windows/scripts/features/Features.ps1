@@ -16,6 +16,7 @@ $legacy = [ordered]@{
 	SMB1Protocol                     = 'SMB 1.0/CIFS'
 	TelnetClient                     = 'Telnet client'
 	TFTP                             = 'TFTP client'
+	SimpleTCP                        = 'Simple TCP/IP services (echo, daytime, chargen)'
 }
 
 $removed = @()

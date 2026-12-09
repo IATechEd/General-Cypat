@@ -6,7 +6,7 @@
 #   Group    safe = one 'apply these?' prompt per Area (default is your answer)
 #            ask  = its own prompt with a warning of what it can break
 #   Platform both | client (Windows 11) | server
-#   Op       = (exact) | >= | <= (numeric floor/ceiling; a stricter value is left alone)
+#   Op       = (exact) | >= | <= (numeric floor/ceiling; a stricter value is left alone) | <=!0 (ceiling, 0 not allowed)
 #   SkipIfRequired  a service name; the item is skipped when that service is marked required
 #
 # README decides roles: this file never turns anything on or off because of a README. Add or
@@ -70,5 +70,7 @@
 		@{ Area = 'App Installer (winget)'; Name = 'App Installer: no Store certificate-pinning bypass'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppInstaller'; Item = 'EnableBypassCertificatePinningForMicrosoftStore'; Type = 'DWord'; Value = 0; Op = '='; Group = 'safe'; Platform = 'client'; Ref = 'CIS 18.10.18.5' }
 		@{ Area = 'App Installer (winget)'; Name = 'App Installer: ms-appinstaller protocol off'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppInstaller'; Item = 'EnableMSAppInstallerProtocol'; Type = 'DWord'; Value = 0; Op = '='; Group = 'ask'; Platform = 'client'; Ref = 'CIS 18.10.18.6'; Warn = 'web links that open the installer no longer work' }
 		@{ Area = 'App Installer (winget)'; Name = 'App Installer: turn the whole feature off'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppInstaller'; Item = 'EnableAppInstaller'; Type = 'DWord'; Value = 0; Op = '='; Group = 'ask'; Platform = 'client'; Ref = 'CIS 18.10.18.1'; Warn = 'winget and Store app installs stop working; software must then be installed by hand' }
+		@{ Area = 'Logon and sleep'; Name = 'Smart card removal locks the workstation'; Path = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'; Item = 'ScRemoveOption'; Type = 'String'; Value = '1'; Op = '='; Group = 'safe'; Platform = 'both'; Ref = 'CIS 2.3.7.7' }
+		@{ Area = 'SMB and NTLM auditing'; Name = 'SMB server: disconnect idle sessions after 15 minutes or less (not 0)'; Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\LanManServer\Parameters'; Item = 'AutoDisconnect'; Type = 'DWord'; Value = 15; Op = '<=!0'; Group = 'safe'; Platform = 'both'; Ref = 'CIS 2.3.9.1'; SkipIfRequired = 'LanmanServer' }
 	)
 }
