@@ -128,8 +128,10 @@ export again, compare. That shows exactly which key controls which scored item.
 - Recommended order for a real round: `-WhatIf` once to read what it plans →
   run `all` interactively and **read every prompt** → open the report.
 - Categories: Accounts, ActiveDirectory, AdminTemplates, Applications, Audit
-  (SystemAudit), AuditPolicy, Defender, Features, Firewall, LocalPolicy,
-  ServiceConfig, Services, UpdatesCleanup. `SystemAudit` is read-only and safe to run first.
+  (SystemAudit), AuditPolicy, CisBaseline, Defender, Features, Firewall, LocalPolicy,
+  ServiceConfig, Services, UpdatesCleanup. `CisBaseline` reads `cnf\cis-items.psd1`
+  (extra registry settings from the CIS Windows 11 / Server 2022 benchmarks): one prompt per
+  area for the low-risk ones, one prompt each (with the downside) for the rest; decline = no change. `SystemAudit` is read-only and safe to run first.
 
 ### 2.3 What it does by itself, what it asks, what it never does
 - **By itself (safe, same on every image):** password/lockout baseline, audit

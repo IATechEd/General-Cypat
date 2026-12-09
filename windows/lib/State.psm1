@@ -13,7 +13,7 @@ function Get-StateRoot {
 
 function Backup-CategoryState {
 	param(
-		[Parameter(Mandatory)][ValidateSet('LocalPolicy', 'AuditPolicy', 'Firewall', 'Services', 'AdminTemplates', 'Defender', 'Accounts', 'Features')][string]$Category
+		[Parameter(Mandatory)][ValidateSet('LocalPolicy', 'AuditPolicy', 'Firewall', 'Services', 'AdminTemplates', 'CisBaseline', 'Defender', 'Accounts', 'Features')][string]$Category
 	)
 	if (-not $script:StateRoot) { throw 'State root not set. Call Set-StateRoot first.' }
 	$dir = Join-Path $script:StateRoot $Category
@@ -53,8 +53,8 @@ function Backup-CategoryState {
 			Get-Service | Select-Object Name, StartType, Status |
 				Export-Csv -Path (Join-Path $dir 'services.csv') -NoTypeInformation -WhatIf:$false
 		}
-		'AdminTemplates' {
-			# No native export for this category - Set-RegistryValue captures
+		{ $_ -in 'AdminTemplates', 'CisBaseline' } {
+			# No native export for these categories - Set-RegistryValue captures
 			# each key it touches into registry.csv inside this directory.
 		}
 		'Defender' {
@@ -117,11 +117,11 @@ function New-ClearedRightsInf {
 
 function Restore-CategoryState {
 	param(
-		[Parameter(Mandatory)][ValidateSet('LocalPolicy', 'AuditPolicy', 'Firewall', 'Services', 'AdminTemplates', 'Defender', 'Accounts', 'Features')][string]$Category,
+		[Parameter(Mandatory)][ValidateSet('LocalPolicy', 'AuditPolicy', 'Firewall', 'Services', 'AdminTemplates', 'CisBaseline', 'Defender', 'Accounts', 'Features')][string]$Category,
 		[Parameter(Mandatory)][string]$SnapshotDir
 	)
 	switch ($Category) {
-		{ $_ -in 'AdminTemplates', 'Defender', 'Accounts' } {
+		{ $_ -in 'AdminTemplates', 'CisBaseline', 'Defender', 'Accounts' } {
 			Restore-RegistryValues -SnapshotDir $SnapshotDir
 		}
 		'LocalPolicy' {

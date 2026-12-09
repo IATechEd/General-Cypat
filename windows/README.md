@@ -203,6 +203,15 @@ If the lists can't be parsed, it falls back to flagging names that never
 appear in the README. It never creates, deletes,
 enables, disables, or regroups anything itself.
 
+## CIS baseline (`CisBaseline`)
+
+`cnf\cis-items.psd1` lists extra registry settings drawn from the CIS Windows 11 and Server 2022
+benchmarks (cross-checked against the HardeningKitty lists; used as data only). CIS is a reference,
+not a mandate: only settings that are not already compliant are shown, `safe` items get one prompt per
+area, `ask` items get their own prompt with what they can break, and a stricter existing value is kept.
+Windows 11-only rows are skipped on a server, rows tied to a required service are skipped, and an
+unattended run changes nothing. Edit the file to add or remove rows.
+
 ## Rolling back a category
 
 Restore is manual, on purpose — nothing auto-reverts on failure. Find the
@@ -215,6 +224,7 @@ Restore-CategoryState -Category AuditPolicy    -SnapshotDir 'state\<timestamp>\A
 Restore-CategoryState -Category Firewall       -SnapshotDir 'state\<timestamp>\Firewall'
 Restore-CategoryState -Category Services       -SnapshotDir 'state\<timestamp>\Services'
 Restore-CategoryState -Category AdminTemplates -SnapshotDir 'state\<timestamp>\AdminTemplates'
+# CisBaseline works the same way: -Category CisBaseline -SnapshotDir 'state\<timestamp>\CisBaseline'
 Restore-CategoryState -Category Defender       -SnapshotDir 'state\<timestamp>\Defender'
 ```
 
