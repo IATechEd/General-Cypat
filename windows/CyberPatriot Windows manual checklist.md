@@ -1,19 +1,20 @@
 # CyberPatriot Windows Manual Checklist (no scripts)
 
-For rounds where the scripts can't be used. Everything here is done by
-hand, in the order to do it, for Windows 10/11 and Server 2019/2022. The
-values match what the scripts would set, so results are the same either way.
+Use this for a manual run with no scripts. Start at the top and work down.
+The values match what the scripts would set, so the result is the same either
+way. For why a setting matters or how to undo it, see the guide.
 
-How to read it:
-- **★** = scored on many practice/real images. Do these first if time is short.
-- **(README)** = depends on the scenario. Check the README before changing.
-- **[DC]** = domain controllers only.
+Markers:
+- `[README]` depends on the scenario. Check the README before you change it.
+- `[PAUSE]` can break access or destroy evidence. Finish the stated check first.
+- `[DC]` applies to domain controllers only.
+- The biggest scoring categories come first, so if time is short, work in order.
 - Shortcuts: `Win+R` opens Run. Open **PowerShell as Administrator**
   (right-click Start → Terminal (Admin) / Windows PowerShell (Admin)).
 
 ---
 
-## 0. First 10 minutes: don't change anything yet
+## 0. First 10 minutes: read before you change anything
 
 - [ ] Read the **whole README** (may be a Desktop shortcut to a web page/PDF). Write down:
   - [ ] authorized **administrators**, **users**, and which account is **you**
@@ -25,39 +26,40 @@ How to read it:
       can now, before cleanup removes the evidence. Keep the `ANSWER:` format exactly.
 - [ ] Check your tools open: PowerShell, cmd, regedit, Task Manager, Event
       Viewer, `services.msc`. If one is blocked, fix that first (§11).
-- [ ] Event Viewer: start **Windows Event Log** service if it's disabled
-      (needed for forensics), then save the Security log
-      (Event Viewer → Security → *Save All Events As…*) before auditing changes fill it.
+- [ ] `[PAUSE]` Save the evidence. If the **Windows Event Log** service is
+      disabled, start it (this is the only change to make now), then save the
+      Security log (Event Viewer → Security → *Save All Events As…*) before
+      auditing changes fill it.
 
 ---
 
-## 1. User Auditing ★ (biggest category: 5-7 items)
+## 1. User Auditing (biggest category: 5-7 items)
 
 `lusrmgr.msc` (workstation) or `dsa.msc` (domain controller). Command: `net user`, `net localgroup Administrators`.
 
-- [ ] ★ **Disable unauthorized users** only after confirming the complete
+- [ ] **Disable unauthorized users** only after confirming the complete
       README roster and protecting primary, auto-login, service/task and scorer
       accounts. Keep another usable administrator. Preserve accounts for review;
       watch for look-alike names (`Administrat0r`, trailing spaces).
-- [ ] ★ **Administrators group**: only README admins. Remove everyone else (`net localgroup Administrators <user> /delete`).
-- [ ] ★ Add README admins who are missing from Administrators.
-- [ ] ★ **Create missing README users** (`net user <name> <password> /add`).
+- [ ] **Administrators group**: only README admins. Remove everyone else (`net localgroup Administrators <user> /delete`).
+- [ ] Add README admins who are missing from Administrators.
+- [ ] **Create missing README users** (`net user <name> <password> /add`).
 - [ ] Enable README users who are disabled.
-- [ ] ★ **Set a strong password on every other user** (not yourself unless the README says so):
+- [ ] **Set a strong password on every other user** (not yourself unless the README says so):
       `net user <name> CyberSecure1!2026`. 14+ chars, upper/lower/digit/symbol.
-- [ ] ★ Users with "Password never expires" or no password: uncheck in user
+- [ ] Users with "Password never expires" or no password: uncheck in user
       Properties (leave your own account alone).
-- [ ] **Guest** account disabled ★. Built-in **Administrator** disabled
-      if you're not using it (README).
+- [ ] **Guest** account disabled. Built-in **Administrator** disabled
+      if you're not using it [README].
 - [ ] Check **other groups**: Remote Desktop Users, Backup Operators, Power
       Users, Remote Management Users, Event Log Readers, Hyper-V
       Administrators, and every **custom group**. Remove users who don't belong.
-- [ ] **(README)** create requested groups, add listed users, set "must change password at next logon" only if asked.
+- [ ] **[README]** create requested groups, add listed users, set "must change password at next logon" only if asked.
 - [ ] Read each user's **Description** field. Clues and passwords get planted there.
 
 ---
 
-## 2. Account Policy ★
+## 2. Account Policy
 
 `secpol.msc` → Account Policies. **[DC]:** do this in `gpmc.msc` →
 Default Domain Policy → Edit → Computer Config → Policies → Windows Settings →
@@ -68,12 +70,12 @@ Security Settings, then `gpupdate /force`.
 - [ ] Maximum password age: **90** (scoring accepts 30-90)
 - [ ] Minimum password age: **5** (accepts 1-30)
 - [ ] Minimum password length: **14**
-- [ ] Password must meet complexity: **Enabled** ★
-- [ ] Store passwords using reversible encryption: **Disabled** ★
+- [ ] Password must meet complexity: **Enabled**
+- [ ] Store passwords using reversible encryption: **Disabled**
 
 **Account Lockout Policy**
-- [ ] Account lockout threshold: **10** ★ (not 0)
-- [ ] Account lockout duration: **30** min ★
+- [ ] Account lockout threshold: **10** (not 0)
+- [ ] Account lockout duration: **30** min
 - [ ] Reset account lockout counter after: **30** min
 
 > Your own password may now be "expired" if it's older than 90 days. Set
@@ -81,21 +83,21 @@ Security Settings, then `gpupdate /force`.
 
 ---
 
-## 3. Local Policies ★ (often 5-9 items on servers)
+## 3. Local Policies (often 5-9 items on servers)
 
 `secpol.msc` → Local Policies. **[DC]:** Default **Domain Controllers**
 Policy in `gpmc.msc` instead (it overrides local settings).
 
 ### Audit Policy
-- [ ] Every category **Success and Failure** ★. Fastest in admin PowerShell:
+- [ ] Every category **Success and Failure**. Fastest in admin PowerShell:
       `auditpol /set /category:* /success:enable /failure:enable`
 - [ ] Security Options → *Audit: Force audit policy subcategory settings…*: **Enabled**
 
 ### User Rights Assignment
-Remove any **individual user**, **Everyone**, **Guests** or **Anonymous** that appears where it shouldn't ★.
+Remove any **individual user**, **Everyone**, **Guests** or **Anonymous** that appears where it shouldn't.
 - [ ] Access Credential Manager as a trusted caller: **(empty)**
-- [ ] Access this computer from the network: **Administrators, Authenticated Users** (+ Enterprise DCs [DC]). Remove **Everyone** ★ unless README needs guest/anonymous shares
-- [ ] Act as part of the operating system: **(empty)** ★
+- [ ] Access this computer from the network: **Administrators, Authenticated Users** (+ Enterprise DCs [DC]). Remove **Everyone** unless README needs guest/anonymous shares
+- [ ] Act as part of the operating system: **(empty)**
 - [ ] Create a token object: **(empty)**
 - [ ] Create permanent shared objects: **(empty)**
 - [ ] Enable accounts to be trusted for delegation: **(empty)** (**Administrators** on a DC)
@@ -103,7 +105,7 @@ Remove any **individual user**, **Everyone**, **Guests** or **Anonymous** that a
 - [ ] Load and unload device drivers: **Administrators**
 - [ ] Manage auditing and security log: **Administrators**
 - [ ] Modify firmware environment values: **Administrators**
-- [ ] Take ownership of files or other objects: **Administrators** ★
+- [ ] Take ownership of files or other objects: **Administrators**
 - [ ] Force shutdown from a remote system: **Administrators**
 - [ ] Create a pagefile: **Administrators**
 - [ ] Back up / Restore files and directories: **Administrators, Backup Operators**
@@ -113,15 +115,15 @@ Remove any **individual user**, **Everyone**, **Guests** or **Anonymous** that a
 
 ### Security Options
 **Accounts**
-- [ ] Guest account status: **Disabled** ★
-- [ ] Limit local account use of blank passwords to console logon only: **Enabled** ★
+- [ ] Guest account status: **Disabled**
+- [ ] Limit local account use of blank passwords to console logon only: **Enabled**
 
 **Devices**
 - [ ] Allow undock without having to log on: **Disabled**
 - [ ] Prevent users from installing printer drivers: **Enabled**
 
 **Interactive logon**
-- [ ] Do not require CTRL+ALT+DEL: **Disabled** ★
+- [ ] Do not require CTRL+ALT+DEL: **Disabled**
 - [ ] Don't display last signed-in: **Enabled**
 - [ ] Display user information when the session is locked: **Do not display user information**
 - [ ] Machine inactivity limit: **900** seconds
@@ -131,12 +133,12 @@ Remove any **individual user**, **Everyone**, **Guests** or **Anonymous** that a
 **Microsoft network client / server**
 - [ ] Client: Digitally sign communications (always): **Enabled**
 - [ ] Client: Send unencrypted password to third-party SMB servers: **Disabled**
-- [ ] Server: Digitally sign communications (always): **Enabled** ★
+- [ ] Server: Digitally sign communications (always): **Enabled**
 - [ ] Server: Disconnect clients when logon hours expire: **Enabled**
 
 **Network access**
 - [ ] Allow anonymous SID/Name translation: **Disabled**
-- [ ] Do not allow anonymous enumeration of SAM accounts: **Enabled** ★
+- [ ] Do not allow anonymous enumeration of SAM accounts: **Enabled**
 - [ ] Do not allow anonymous enumeration of SAM accounts and shares: **Enabled**
 - [ ] Do not allow storage of passwords and credentials for network authentication: **Enabled**
 - [ ] Let Everyone permissions apply to anonymous users: **Disabled**
@@ -161,7 +163,7 @@ Remove any **individual user**, **Everyone**, **Guests** or **Anonymous** that a
 - [ ] System cryptography: Force strong key protection: **User is prompted when the key is first used**
 - [ ] System objects: Require case insensitivity: **Enabled**; Strengthen default permissions: **Enabled**
 
-**User Account Control** ★ (all of these)
+**User Account Control** (all of these)
 - [ ] Admin Approval Mode for the Built-in Administrator account: **Enabled**
 - [ ] Allow UIAccess applications to prompt without the secure desktop: **Disabled**
 - [ ] Elevation prompt for administrators: **Prompt for consent on the secure desktop**
@@ -178,18 +180,18 @@ Remove any **individual user**, **Everyone**, **Guests** or **Anonymous** that a
 
 ---
 
-## 4. Defensive Countermeasures ★
+## 4. Defensive Countermeasures
 
 **Firewall** (`wf.msc` or Settings → Windows Security → Firewall)
-- [ ] ★ Domain, Private and Public profiles **On**; inbound **Block**, outbound **Allow**.
+- [ ] Domain, Private and Public profiles **On**; inbound **Block**, outbound **Allow**.
       (`Set-NetFirewallProfile -All -Enabled True -DefaultInboundAction Block -DefaultOutboundAction Allow`)
 - [ ] Logging on for each profile: log dropped + successful, 16384 KB.
 - [ ] **Inbound rules**: disable allow-rules for odd programs/ports (nc.exe, 4444, 1337, 31337, a program in a user folder).
       Keep rules for the README's critical services.
 
 **Microsoft Defender** (Windows Security → Virus & threat protection)
-- [ ] ★ Real-time, cloud-delivered, automatic sample submission, tamper protection **On**.
-- [ ] ★ **Exclusions**: Manage settings → Exclusions → remove all (except the CyberPatriot folder if the README says to keep it).
+- [ ] Real-time, cloud-delivered, automatic sample submission, tamper protection **On**.
+- [ ] **Exclusions**: Manage settings → Exclusions → remove all (except the CyberPatriot folder if the README says to keep it).
 - [ ] Update definitions: Protection updates → Check for updates.
 - [ ] Policies that switch Defender off: `gpedit.msc` → Computer → Admin
       Templates → Windows Components → Microsoft Defender Antivirus:
@@ -200,29 +202,29 @@ Remove any **individual user**, **Everyone**, **Guests** or **Anonymous** that a
 - [ ] Run a **Quick scan** (full scan in the background if time allows).
 
 **Exploit protection** (Windows Security → App & browser control → Exploit protection → System settings)
-- [ ] ★ Review **DEP**, **Bottom-up ASLR**, **SEHOP** and **CFG**. Check
+- [ ] Review **DEP**, **Bottom-up ASLR**, **SEHOP** and **CFG**. Check
       required application compatibility before changing Mandatory ASLR or
       boot-level DEP; do not change boot settings on encrypted or unverified
       drives.
 
 ---
 
-## 5. Service Auditing ★
+## 5. Service Auditing
 
 `services.msc` (sort by Startup Type). **Never disable a README critical service.**
 
 Stop + set **Disabled** unless the README needs them:
-- [ ] ★ **World Wide Web Publishing (W3SVC)** / IIS Admin: only if no website is required
-- [ ] ★ **Microsoft FTP Service (FTPSVC)**: only if no FTP is required
+- [ ] **World Wide Web Publishing (W3SVC)** / IIS Admin: only if no website is required
+- [ ] **Microsoft FTP Service (FTPSVC)**: only if no FTP is required
 - [ ] Telnet, SNMP, Simple TCP/IP Services, Remote Registry, Routing and Remote Access
 - [ ] Print Spooler (if no printing needed)
 - [ ] Internet Connection Sharing, SSDP Discovery, UPnP Device Host, Bluetooth Audio Gateway, Microsoft iSCSI Initiator, Remote Access Auto Connection Manager, Windows Media Player Network Sharing
-- [ ] ★ **Remote Desktop**: off unless README needs it
+- [ ] **Remote Desktop**: off unless README needs it
       (System Properties → Remote → *Don't allow remote connections*), and
-      **uncheck Remote Assistance** ★ on the same tab.
+      **uncheck Remote Assistance** on the same tab.
 
 Make sure these are **Automatic + Running** (images plant them disabled):
-- [ ] ★ **Windows Update** (unless README says no updates), Windows Event Log,
+- [ ] **Windows Update** (unless README says no updates), Windows Event Log,
       Windows Defender Firewall, Microsoft Defender Antivirus, Base Filtering
       Engine, DHCP Client, DNS Client, Security Center, Server (if sharing needed)
 - [ ] Every README critical service: **Automatic**, **Running**, and it actually works.
@@ -245,24 +247,24 @@ Skip entirely if the README says not to update.
 
 ## 7. Application Updates
 
-- [ ] ★ Update each **required** app the image has: browsers, Notepad++,
+- [ ] Update each **required** app the image has: browsers, Notepad++,
       7-Zip, LibreOffice, FileZilla, VLC, Wireshark (if required)… Use the
       app's own updater or the vendor's site.
 - [ ] Turn on each app's automatic-update setting where it has one.
 
 ---
 
-## 8. Unwanted Software / Malware / Prohibited Files ★
+## 8. Unwanted Software / Malware / Prohibited Files
 
 **Unwanted software** (`appwiz.cpl` + Settings → Apps)
-- [ ] ★ Uninstall what's prohibited **and not required by the README**:
+- [ ] Uninstall what's prohibited **and not required by the README**:
       games, hacking tools (Wireshark, Nmap, John, Cain, Ophcrack, Hashcat),
       remote tools (TightVNC, TeamViewer, AnyDesk), P2P/torrent, CCleaner,
       unexpected AI/dev tools. The same program can be required on one image
       and prohibited on another.
 - [ ] Also check `C:\Program Files*`, `C:\Users\*\AppData\Local\Programs`, Store apps.
 
-**Malware / backdoors** ★
+**Malware / backdoors**
 - [ ] Listening ports: `netstat -ano` (or `Get-NetTCPConnection -State Listen`) → match the PID in Task Manager → Details. Unknown listener = suspect.
 - [ ] **Task Scheduler** (`taskschd.msc`): review tasks that run scripts or
       executables from user folders/Temp, including under Microsoft-named
@@ -278,25 +280,25 @@ Skip entirely if the README says not to update.
 - [ ] Known names: `nc.exe`/`ncat`, `tini.exe`, `mimikatz`, `*shell*`, `*backdoor*`, `*.ps1` in odd places, `.bat`/`.vbs` in AppData.
 - [ ] Kill the process first (Task Manager), then delete the file.
 
-**Prohibited files** ★
+**Prohibited files**
 - [ ] Search all of `C:\Users` (File Explorer search, or Everything tool) for
       `*.mp3 *.mp4 *.wav *.avi *.mov *.flac`, plus `*.zip/*.7z/*.rar` of tools.
       Delete unless the README or a forensic question needs them.
 - [ ] Plain-text password files/lists, PII spreadsheets → delete (after forensics).
-- [ ] Show hidden files first: File Explorer → View → **Hidden items** and **File name extensions** ★.
+- [ ] Show hidden files first: File Explorer → View → **Hidden items** and **File name extensions**.
 
 ---
 
 ## 9. Uncategorized OS Settings
 
-- [ ] ★ **Shares** (`fsmgmt.msc` or `Get-SmbShare`): remove shares the README
+- [ ] **Shares** (`fsmgmt.msc` or `Get-SmbShare`): remove shares the README
       doesn't need, including hidden ones ending in `$` (not ADMIN$/C$/IPC$/
-      NETLOGON/SYSVOL). **(README)** create requested shares with the exact
+      NETLOGON/SYSVOL). **[README]** create requested shares with the exact
       permissions it gives. No Everyone Full/Change.
-- [ ] ★ **SMBv1 off**: Turn Windows features on or off → uncheck *SMB 1.0/CIFS*
+- [ ] **SMBv1 off**: Turn Windows features on or off → uncheck *SMB 1.0/CIFS*
       (or `Set-SmbServerConfiguration -EnableSMB1Protocol $false`).
 - [ ] Windows features off: **PowerShell 2.0**, **Telnet Client**, **TFTP Client**.
-- [ ] RDP (if required): System Properties → Remote → *Allow connections only with **Network Level Authentication*** ★.
+- [ ] RDP (if required): System Properties → Remote → *Allow connections only with **Network Level Authentication***.
 - [ ] AutoPlay off: Settings → Bluetooth & devices → AutoPlay → Off.
 - [ ] Screen lock: lock after 15 min of inactivity (covered by Machine inactivity limit).
 - [ ] Automatic logon off: `Winlogon` key → `AutoAdminLogon` = `0`, delete `DefaultPassword` (only if you know your password).
@@ -367,23 +369,23 @@ Only for services the image actually uses. Test the service after each change.
 
 ---
 
-## 13. Active Directory [DC] ★
+## 13. Active Directory [DC]
 
 `dsa.msc` → View → **Advanced Features** on. ADSI Edit = `adsiedit.msc`.
-- [ ] ★ **Domain Admins, Enterprise Admins, Schema Admins, Administrators,
+- [ ] **Domain Admins, Enterprise Admins, Schema Admins, Administrators,
       DnsAdmins, Account/Server/Backup/Print Operators, Group Policy Creator
       Owners**: only README admins (Schema/Enterprise Admins normally only Administrator).
-- [ ] ★ Each user → Properties → **Account** tab:
-  - *Do not require Kerberos preauthentication* **unchecked** ★
-  - *Store password using reversible encryption* **unchecked** ★
+- [ ] Each user → Properties → **Account** tab:
+  - *Do not require Kerberos preauthentication* **unchecked**
+  - *Store password using reversible encryption* **unchecked**
   - *Use only Kerberos DES encryption types* **unchecked**
-  - Admins: *Account is sensitive and cannot be delegated* **checked** ★
+  - Admins: *Account is sensitive and cannot be delegated* **checked**
   - *Password never expires* unchecked (except service accounts / you)
-- [ ] ★ **DCSync rights**: domain root (right-click domain → Properties →
+- [ ] **DCSync rights**: domain root (right-click domain → Properties →
       Security → Advanced): no normal user/group with *Replicating Directory
       Changes (All)*. Remove it.
 - [ ] Groups → Properties → **Managed By**: clear on privileged groups.
-- [ ] ★ **Anonymous LDAP**: ADSI Edit → Configuration → CN=Services → CN=Windows
+- [ ] **Anonymous LDAP**: ADSI Edit → Configuration → CN=Services → CN=Windows
       NT → CN=Directory Service → Properties → `dSHeuristics`: 7th character
       must be **0** (e.g. `0000002` → `0000000`).
 - [ ] **Pre-Windows 2000 Compatible Access** group: remove *Anonymous Logon* and *Everyone*.
@@ -393,7 +395,7 @@ Only for services the image actually uses. Test the service after each change.
       re-apply bad settings). Fix password/lockout in Default Domain Policy,
       rights/security options in Default Domain Controllers Policy.
 - [ ] *Domain controller: LDAP server signing requirements*: **Require signing** (DDC Policy → Security Options).
-- [ ] **(README)** create OUs/groups, move users.
+- [ ] **[README]** create OUs/groups, move users.
 - [ ] **Never** reset krbtgt or touch scoring/service accounts.
 - [ ] Forensics: AD Recycle Bin (`Get-ADObject -Filter * -IncludeDeletedObjects`) shows deleted users and their SIDs.
 

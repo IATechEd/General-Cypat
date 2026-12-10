@@ -1,12 +1,13 @@
 # CyberPatriot Windows Guide: what to know, how to use the script, and what the script cannot do
 
-For Windows 11 and Windows Server 2022. This guide covers the *knowledge* around
-the script. The two checklists have the step-by-step tick boxes:
+For Windows 11 and Windows Server 2022. Use this guide to look up a setting,
+understand a finding, or undo a change. Start a round with one of the two
+checklists, not this file. The two checklists have the step-by-step tick boxes:
 `CyberPatriot Windows checklist.md` (scripts + manual) and
 `CyberPatriot Windows manual checklist.md` (no scripts).
 
-Rule zero: **the script is a fast first pass, not the whole competition.**
-It handles settings that are the same on every image. Users, software, files,
+The script is a first pass, not the whole job. It handles settings that are
+the same on every image. Users, software, files,
 malware, forensics and the README's service requirements need *you*.
 
 ---
@@ -50,8 +51,7 @@ else the README says goes into `cnf\scenario.psd1` **by you, by hand** (see Part
 - Are you on RDP right now? Do not deny RDP or reset your own password blindly.
 
 ### 1.4 The knowledge each category needs
-You do not need all of Windows. For each category, know three things per
-setting: **where it lives** (GUI path, registry key, PowerShell), **what value is
+For each setting, look up three things: **where it lives** (GUI path, registry key, PowerShell), **what value is
 secure**, and **how it is worded in the score report**.
 
 | Category | Must know |
@@ -176,7 +176,7 @@ Findings are *leads*: confirm each one before acting.
 
 ## Part 3. After the script: the work that is yours
 
-The score is usually won in this order of effort after the first pass:
+After the script runs, work in this order:
 1. **User Auditing:** make sure the roster matches the README exactly: unauthorized users
    disabled/removed, non-admins demoted, requested users created, requested groups
    filled, password set on every account, "must change password" only if asked,

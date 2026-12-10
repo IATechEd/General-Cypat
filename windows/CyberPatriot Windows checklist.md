@@ -1,9 +1,9 @@
 # CyberPatriot Windows Checklist
 
-For Windows 10/11 and Server 2019/2022. The scripts in this folder do the
-repeatable work. This checklist covers **what you still have to do by
-hand**: decisions that depend on the README, things a script can't safely
-guess, and the habits that keep you from losing points.
+Use this when scripts are allowed. Read the README and open the forensics
+questions first, then preview the script, run it, and finish by hand. The
+scripts do the repeatable settings. This list covers the decisions that depend
+on the README and the work the scripts only report.
 
 No scripts allowed this round? Use **`CyberPatriot Windows manual checklist.md`**:
 the same hardening, step by step by hand.
