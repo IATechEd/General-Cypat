@@ -120,4 +120,38 @@ function Get-UwpGameReview {
         }
     }
 }
-Export-ModuleMember -Function Get-WebShellReview,Get-OsMasqueradeFileReview,Get-OrphanProgramFolderReview,Get-FileArtifactReview,Get-UwpGameReview
+function Get-IisConfigReview {
+    # Report-only: reads applicationHost.config as XML (no WebAdministration needed).
+    param([string]$ConfigPath = "$env:windir\System32\inetsrv\config\applicationHost.config", [scriptblock]$AclProvider = { param($p) (Get-Acl -LiteralPath $p -ErrorAction Stop).Access })
+    if (-not (Test-Path -LiteralPath $ConfigPath)) { return }
+    try { [xml]$cfg = Get-Content -LiteralPath $ConfigPath -Raw -ErrorAction Stop } catch { New-HuntRow Medium 'Audit coverage' ([pscustomobject]@{FullName=$ConfigPath}) "Cannot read IIS configuration: $($_.Exception.Message)"; return }
+    $cfgFile = [pscustomobject]@{ FullName = $ConfigPath }
+    foreach ($pool in @($cfg.configuration.'system.applicationHost'.applicationPools.add)) {
+        if (-not $pool) { continue }
+        $type = "$($pool.processModel.identityType)"
+        if ($type -eq 'LocalSystem') { New-HuntRow High 'IIS app pool identity' $cfgFile "Application pool '$($pool.name)' runs as LocalSystem; use ApplicationPoolIdentity unless the README requires otherwise" }
+        elseif ($type -eq 'SpecificUser') { New-HuntRow Medium 'IIS app pool identity' $cfgFile "Application pool '$($pool.name)' runs as $($pool.processModel.userName); confirm it is not an administrator" }
+    }
+    $broad = '(?i)^(Everyone|BUILTIN\\Users|NT AUTHORITY\\Authenticated Users|NT AUTHORITY\\ANONYMOUS LOGON|.*\\Domain Users)$'
+    $write = '(?i)Write|Modify|FullControl|CreateFiles|AppendData'
+    $seen = @{}
+    foreach ($site in @($cfg.configuration.'system.applicationHost'.sites.site)) {
+        if (-not $site) { continue }
+        foreach ($vd in @($site.SelectNodes('.//virtualDirectory'))) {
+            $raw = "$($vd.physicalPath)"
+            $path = [Environment]::ExpandEnvironmentVariables($raw)
+            if (-not $path -or $seen.ContainsKey($path)) { continue }
+            $seen[$path] = $true
+            if (-not (Test-Path -LiteralPath $path)) { continue }
+            try {
+                foreach ($ace in @(& $AclProvider $path)) {
+                    if ("$($ace.AccessControlType)" -eq 'Allow' -and "$($ace.IdentityReference)" -match $broad -and "$($ace.FileSystemRights)" -match $write) {
+                        New-HuntRow High 'IIS web root permissions' ([pscustomobject]@{FullName=$path}) "Site '$($site.name)': $($ace.IdentityReference) has $($ace.FileSystemRights) on the web root; scripts uploaded there can run"
+                    }
+                }
+            } catch { New-HuntRow Medium 'Audit coverage' ([pscustomobject]@{FullName=$path}) "Cannot read web root permissions: $($_.Exception.Message)" }
+        }
+        foreach ($b in @($site.bindings.binding)) { if ($b -and "$($b.protocol)" -eq 'ftp' -and $site.ftpServer.security.authentication.anonymousAuthentication.enabled -eq 'true') { New-HuntRow High 'IIS FTP anonymous' $cfgFile "FTP site '$($site.name)' allows anonymous authentication" } }
+    }
+}
+Export-ModuleMember -Function Get-IisConfigReview,Get-WebShellReview,Get-OsMasqueradeFileReview,Get-OrphanProgramFolderReview,Get-FileArtifactReview,Get-UwpGameReview

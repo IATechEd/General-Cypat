@@ -432,6 +432,7 @@ Import-Module (Join-Path $toolRoot 'lib/FileHunt.psm1') -Force
 $huntTiming = @()
 $huntChecks = [ordered]@{
     'web scripts' = { Get-WebShellReview }
+    'IIS config' = { Get-IisConfigReview }
     'OS files' = { Get-OsMasqueradeFileReview }
     'file artifacts' = { Get-FileArtifactReview -Files $files }
     'orphan folders' = { Get-OrphanProgramFolderReview }

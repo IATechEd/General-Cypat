@@ -265,6 +265,24 @@ left to you, or is asked first and skipped in unattended mode:
       report-only in the scripts; use `suspicious-items.csv` and the report.
 - [ ] Required services and apps: whatever the README lists stays as is.
 
+### If the README requires a role (what changes, what to re-check)
+
+Set the role in `cnf\scenario.psd1` (or the service picker) **before** running, then
+re-test it from another machine or account after each category. "Gated" means the script
+skips or asks; "automatic" means it applies regardless, so re-test.
+
+| Role | Gated (skipped/asked) | Still automatic: re-test after | Check by hand |
+|---|---|---|---|
+| **IIS** (W3SVC, WAS) | Service disable, FTP/WMSvc prompts, firewall keeps the HTTP/HTTPS rules | TLS 1.0/1.1 off (old browsers or clients fail), SMBv1 off, NTLMv2-only | Browse the site; `SystemAudit` now reports app pools running as LocalSystem, Everyone/Users write on web roots, anonymous FTP; remove web shells from `uploads` folders by hand; directory browsing off |
+| **RDP** | RDP user-right denies, SessionEnv/TermService kept enabled, Remote Desktop rule kept (shadow rule disabled), RDP-limit prompts | NLA, TLS security layer, high encryption, drive/printer redirection off, password saving off | Log in from a second RDP session before logging out; Remote Desktop Users = README accounts only |
+| **SMB / file sharing** | LanmanServer kept, NTLM deny-all skipped, SMB idle-disconnect skipped | SMBv1 off, SMB signing, null-session restrictions | `Get-SmbShare`, `icacls` on each share folder (no Everyone/Users write), remove hidden `$` shares not in the README |
+| **DNS / AD DS** | Firewall groups kept, AD fixes one prompt at a time | NTLMv2-only, signing | Zone transfers, recursion, replication, never touch krbtgt |
+| **WinRM / SQL / SSH** | WinRM CIS rows skipped, service disable prompted | Firewall default-deny (named SQL instances may need SQL Browser UDP 1434) | `sa` strong or disabled, mixed mode, `xp_cmdshell` off |
+
+If a required role stops answering after a run: `Restore-CategoryState -Category <name>`
+for the category you last ran, then compare `state\<run>\execution.log`.
+
+
 ## 4. Avoiding penalties
 
 - Never stop/disable/uninstall a **critical service or required app**.

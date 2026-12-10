@@ -153,6 +153,8 @@ $mustRun = [ordered]@{
 	WdNisSvc              = 'Manual'
 }
 foreach ($name in $critical) { if (-not $mustRun.Contains($name)) { $mustRun[$name] = 'Automatic' } }
+# A required RDP role needs its listener service kept enabled too.
+if ($Scenario.RdpRequired -and -not $mustRun.Contains('TermService')) { $mustRun['TermService'] = 'Manual' }
 
 # Scoring checks Windows Update as "set to automatic", not just "not disabled"
 # - unless the scenario file says not to update.

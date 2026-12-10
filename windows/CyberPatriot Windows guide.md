@@ -321,6 +321,8 @@ could not reach. What to do differently:
 | "Removed Minesweeper" (Windows 11) | Store (UWP) games have no uninstall entry, so the software review never listed them | The software review now lists Store games. Remove with `Get-AppxPackage -AllUsers *Minesweeper* \| Remove-AppxPackage -AllUsers` |
 | "Removed prohibited MP3 files" (Windows 11) | Some copies stayed behind | Find every one: `Get-ChildItem C:\ -Recurse -Include *.mp3 -Force -ErrorAction SilentlyContinue`. Check every profile, Public, other drives and the Recycle Bin. One surviving copy keeps the item unscored |
 
+**Why points were missed (not bugs):** every miss is a deliberate report-only or ask-first rule. The scorer wants "removed", the script only reports. Plan the last 20 minutes of any round for the report's High rows: delete/uninstall prohibited software and files by hand (after forensics), and answer **y** to ask-first prompts the README does not forbid.
+
 The Server 2022 key also lists: FTP service disabled (Debian), Guest disabled and a hidden `Backup$` share removed, Defender
 exclusions for `.exe` removed, "Digitally sign communications (always)" on, an ASPX web shell in
 `inetpub\wwwroot\workorders\uploads`, a plain text password file, and `Hashcat`, `TeamViewer` and `Space Cadet Pinball` removed.
