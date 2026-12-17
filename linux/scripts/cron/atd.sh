@@ -15,7 +15,7 @@ fi
 # AtD does not have a standardized directory where it stores AtD jobs, so you have to dig deep into its binary for it
 while IFS='' read -r -u "${atd_dir_fd}" path; do
 	# Once a directory sticks, iterate through all the job files in it as necessary.
-	[[ -d "${path}" && -x "${path}" ]] || continue
+	[[ -d ${path} && -x ${path} ]] || continue
 	while IFS='' read -r -d '' -u "${atd_job_fd}" job; do
 		log i "AtD job: ${job@Q}"
 		pause 0

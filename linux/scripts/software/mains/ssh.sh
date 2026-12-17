@@ -34,6 +34,14 @@ install -o 0 -g 0 -m 640 -v cnf/sshd_config /etc/ssh/sshd_config
 
 
 #
+# Validation
+#
+
+
+
+
+
+#
 # Optional Hardening
 #
 # Install fail2ban with the standard SSHD jails.
@@ -46,16 +54,6 @@ if confirm 'Install, enable and configure fail2ban for SSHD'; then
 	'pkg') "${pkg_backend}" install -f fail2ban ;;
 	esac
 	mkdir -v -p /etc/fail2ban/jail.d
-	install -v -m 640 -o 0 -g 0 cnf/f2b/nginx.local /etc/fail2ban/jail.d/sshd.local
+	install -v -m 640 -o 0 -g 0 cnf/f2b/sshd.local /etc/fail2ban/jail.d/sshd.local
 	systemctl enable --now fail2ban
 fi
-
-
-
-
-
-#
-# Diff
-#
-diff "${ssh[root]}" "${ssh[backup]}" -r -p >"${log_dir}/ssh_config_diffs.txt"
-diff "${ssh[root]}" "${ssh[backup]}" -r -p --color=always | less -R

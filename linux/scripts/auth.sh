@@ -7,6 +7,17 @@
 #
 # Environment Setup
 #
+# Resolve the distro family once
+case "${os_info['ID']} ${os_info['ID_LIKE']}" in
+*fedora*)          family='fedora'  ;;
+*debian*|*ubuntu*) family='debian'  ;;
+*freebsd*)         family='freebsd' ;;
+*)
+	log e 'unsupported operating system'
+	exit 11
+	;;
+esac
+#
 # Menu text slug
 declare -A slug=(
 	['Enforce password quality']='pwquality'
@@ -37,17 +48,6 @@ declare -A files=(
 #
 # Query user for configuration options
 mapfile -t -d '' selections < <(PS2='Select patches to apply.' cl-new -m -o "${!slug[@]}")
-#
-# Resolve the distro family once
-case "${os_info['ID']} ${os_info['ID_LIKE']}" in
-*fedora*)          family='fedora'  ;;
-*debian*|*ubuntu*) family='debian'  ;;
-*freebsd*)         family='freebsd' ;;
-*)
-	log e 'unsupported operating system'
-	exit 11
-	;;
-esac
 
 
 
@@ -177,15 +177,15 @@ debian)
 	((${#selections[@]})) && DEBIAN_FRONTEND=noninteractive pam-auth-update --force --package --enable unix limits mkhomedir sss umask "${args[@]}"
 	;;
 freebsd)
-	# TODO: TESTING NEEDED
 	# Download base image for FreeBSD system
 	trap '[[ -f base.txz ]] && rm -v base.txz' EXIT
 	base_sys_url="https://download.freebsd.org/releases/$(uname -m)/$(freebsd-version | cut -d '-' -f 1,2)/base.txz"
 	log i "Fetching base system image from ${base_sys_url@Q}..."
-	fetch -o base.txz -a -s -r "${base_sys_url}" 2>&1 1>&2 | log e || exit 12
+	fetch -o base.txz -a -r "${base_sys_url}" 2>&1 1>&2 | log e || exit 12
 	#
 	# Backup existing /etc/pam.d directory and extract base.
 	mv /etc/pam.d{,'.bak'}
+	# TODO: THIS IS WRONG
 	tar -x -f base.txz -C /etc/pam.d/ etc/pam.d
 	#
 	# Audit PAM configuration overrides
@@ -213,7 +213,7 @@ PASS_WARN_AGE=27
 reconfig -x replace PASS_MIN_DAYS "${PASS_MIN_DAYS}" /etc/login.defs
 reconfig -x replace PASS_MAX_DAYS "${PASS_MAX_DAYS}" /etc/login.defs
 reconfig -x replace PASS_WARN_AGE "${PASS_WARN_AGE}" /etc/login.defs
-for entry in "${passwd[@]}"; do
+for entry in "${passwd_arr[@]}"; do
 	IFS=':' read -r -d $'\n' user _ _ _ _ _ shell <<<"${entry}"
 	[[ ${shell} =~ /('nologin'|'false')$ || ${user} == "$(logname)" ]] && continue
 	timestamp="$(date +%Y-%m-%d)"

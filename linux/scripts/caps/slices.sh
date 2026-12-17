@@ -9,8 +9,8 @@
 #
 # Edit/validify slices
 (while
-	systemd-analyze verify cnf/rsc-caps/slice-individual.slice >/dev/null 2>&1 | grep Invalid ||
-	systemd-analyze verify cnf/rsc-caps/slice-shared.slice >/dev/null 2>&1 | grep Invalid
+	systemd-analyze verify cnf/rsc-caps/slice-individual.slice 2> >(grep Invalid) ||
+	systemd-analyze verify cnf/rsc-caps/slice-shared.slice 2> >(grep Invalid)
 do
 	if ((!ran)); then
 		ran=1

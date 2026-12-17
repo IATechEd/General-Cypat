@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
 
+
+
+
+
+#
+# Environment Setup
+#
+suffix="-$(date +%s).bak"
 firewalls=(
 	'Uncomplicated Firewall (UFW)'
 	'Firewall Daemon (FirewallD)'
@@ -9,13 +17,21 @@ if hash pfctl &>/dev/null; then
 else
 	selection="$(PS2='Select your firewall of choice' cl-new "${firewalls[@]}")"
 fi
+
+
+
+
+
+#
+# Main
+#
 case "${selection}" in
 *'(UFW)'*)
 	for module in ip_tables iptable_filter; do
 		modprobe "${module}" &&
 			log i "${module} kernel module is loaded."
 	done
-	mv -v /etc/ufw{,'.bak'}
+	mv -v /etc/ufw{,"${suffix}"}
 	case "${pkg_backend}" in
 	'apt-get')
 		"${pkg_backend}" install --reinstall -y\
@@ -31,7 +47,7 @@ case "${selection}" in
 		;;
 	esac
 	mkdir -p /etc/ufw
-	true >>/etc/ufw/before.rules 3>>/etc/ufw/before6.rules 4>>/etc/ufw/after.rules 5>>/etc/ufw/after6.rules
+	touch /etc/ufw/before.rules /etc/ufw/before6.rules /etc/ufw/after.rules /etc/ufw/after6.rules
 	ufw reset
 	ufw default deny incoming
 	ufw default allow outgoing
@@ -40,7 +56,7 @@ case "${selection}" in
 	ufw --force enable
 	;;
 *'(FirewallD)'*)
-	mv -v /etc/firewalld{,'.bak'}
+	mv -v /etc/firewalld{,"${suffix}"}
 	case "${pkg_backend}" in
 	'apt-get')
 		"${pkg_backend}" install --reinstall -y firewalld -o Dpkg::Options::='--force-confnew' -o Dpkg::Options::='--force-confmiss'
@@ -70,22 +86,23 @@ case "${selection}" in
 	firewall-cmd --reload
 	;;
 *'(pf)'*)
-	pkg install -f -y FreeBSD-pf && log i 'Reinstalled "Packet Filters" package.'
-	mv -v /etc/pf.conf{,'.bak'} && log i 'Backed up current pf configuration.'
+	pkg install -f -y FreeBSD-pf && log i 'Reinstalled pf.'
+	mv -v /etc/pf.conf{,"${suffix}"} && log i 'Backed up current pf configuration.'
 	install -o 0 -g wheel -m 640 cnf/pf.conf /etc/pf.conf && log i 'Installed preset pf configuration.'
 	if pfctl -n -f /etc/pf.conf; then
 		log i 'Passed syntax check.'
-		rm -v /etc/pf.conf~
+		rm -v "/etc/pf.conf${suffix}"
 		pfctl -f /etc/pf.conf && log i 'Reloaded pf configuration.'
 	else
 		log e 'New pf configuration failed syntax check.'
-		if [[ -f '/etc/pf.conf.bak' ]]; then
-			mv -v -f /etc/pf.conf{'.bak',} && log i 'Restored original pf configuration.'
+		if [[ -f /etc/pf.conf.bak ]]; then
+			mv -v -f /etc/pf.conf{"${suffix}",} && log i 'Restored original pf configuration.'
 			pfctl -f /etc/pf.conf && log i 'Reloaded original pf configuration.'
 		else
-			rm -v /etc/pf.conf{,'.bak'}
+			rm -v /etc/pf.conf{,"${suffix}"}
 		fi
 	fi
+	sysrc pf_enable=YES
 	service pf restart
 	;;
 esac

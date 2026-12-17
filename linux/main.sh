@@ -8,13 +8,13 @@
 # Environment Setup
 #
 # CD into the script's parent directory.
-umask 027
+umask 077
 shopt -s nullglob
-declare -rx LD_PRELOAD=''
+declare -r -x LD_PRELOAD=''
 ABSOLUTE_SELF="$(realpath -- "${0}")"
 BASE_DIR="$(dirname -- "$(realpath -- "${0}")")"
 cd "${BASE_DIR}" || exit 1
-[[ -d './bash-lib' ]] || exit 2
+[[ -d bash-lib ]] || exit 2
 for function in ./bash-lib/*.sh; do
 	source "${function}"
 done
@@ -30,7 +30,7 @@ until hash "${EDITOR}" &>/dev/null; do
 done
 #
 # Performance optimizations—not strictly necessary but great to have enabled.
-for cmd in cut head logname mkfifo mktmp realpath seq sleep tee tty uname ln unlink whoami; do
+for cmd in cut head logname mkfifo mktemp realpath seq sleep tee tty uname ln unlink whoami; do
 	path="/usr/lib/bash/${cmd}"
 	[[ -f ${path} ]] || continue
 	enable -f "${path}" "${cmd}" &&
@@ -52,9 +52,8 @@ unset builtin
 # Load users into arrays by type
 # Store OS details in an associative array
 # Store package manager in variable
-log_dir="$(pwd)/logs/$(date)" && mkdir -p "${log_dir}" || exit 3
+log_dir="$(pwd)/logs/$(date +%s)" && mkdir -p "${log_dir}" || exit 3
 init="$(ps -p 1 -o comm=)"
-umask 077
 set -o pipefail
 shopt -s nullglob
 declare -A id_bounds=(
@@ -69,9 +68,9 @@ declare -A id_bounds=(
 )
 while IFS=' ' read -r -d $'\n' key value; do
 	id_bounds["${key#'#'}"]="${value}"
-done < <(awk '/^#?[[:space:]]*(SYS_)?(U|G)ID_(MIN|MAX)/ {print $1, $2}' /etc/login.defs)
-mapfile -t passwd < /etc/passwd
-mapfile -t group < /etc/group
+done < <(awk '/^#?[[:space:]]*(SYS_)?(U|G)ID_(MIN|MAX)[[:space:]]+[[:digit:]]+/ {print $1, $2}' /etc/login.defs)
+mapfile -t passwd_arr </etc/passwd
+mapfile -t groups_arr </etc/group
 declare -A os_info
 while IFS='=' read -r key value; do
 	value="${value%\"}"
@@ -82,7 +81,7 @@ for pkg_backend in apt-get dnf yum pacman pkg; do
 	hash "${pkg_backend}" &>/dev/null && break
 	unset pkg_backend
 done
-export log_dir init int_users sys_users all_users os_info pkg_backend id_bounds
+export log_dir init os_info pkg_backend id_bounds passwd group
 
 
 
@@ -99,7 +98,7 @@ log i 'Running environment checks...'
 # 4. Is the output a terminal?
 [[ ${BASH_SOURCE[0]} == "${0}" ]] || errors+=('script cannot be sourced and requires Bash interpreter.')
 [[ ${EUID} -eq 0 ]] || errors+=("UID 0 required—try: sudo '${ABSOLUTE_SELF}.")
-[[ ${init} =~ ^(systemd|init)$ ]] || errors+=('your system must be using SystemD or init).')
+[[ ${init} =~ ^(systemd|init)$ ]] || errors+=('your system must be using SystemD or init.')
 [[ -t 0 ]] || errors+=('interactive terminal required.')
 ((${#pkg_backend})) || errors+=('unable to find supported package manager in PATH variable.')
 ((${#id_bounds[@]} == 8)) || errors+=("unable to completely detect this system's UID and GID boundings; check '/etc/login.defs'.")

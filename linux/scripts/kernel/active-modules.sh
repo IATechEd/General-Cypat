@@ -12,11 +12,11 @@ mapfile -t mods < <(grep -E -o '^[^ ]+' /proc/modules | sort)
 for mod in "${mods[@]}"; do
 	# Descriptions
 	desc="$(modinfo -d "${mod}" | tr -d '\n')"
-	[[ -z "${desc}" ]] && desc='No description.'
+	[[ -z ${desc} ]] && desc='No description.'
 	#
 	# Dependencies
 	deps="$(modinfo "${mod}" -F depends)"
-	[[ "${deps}" =~ ^\w+$ ]] && deps=nothing.
+	[[ "${deps}" =~ ^[0-9a-zA-Z_-]+$ ]] && deps=nothing.
 	#
 	# Combine.
 	readable+=("${mod}: ${desc} - Depends on ${deps}")

@@ -27,7 +27,7 @@ wait
 #
 # Global Environment Configurations
 #
-reconfig -x replace UMASK 027 /etc/profile
+reconfig -x replace umask 027 /etc/profile
 reconfig -x replace UMASK 027 /etc/login.defs
 reconfig -x replace USERGROUPS_ENAB yes /etc/login.defs
 reconfig -x replace CREATE_HOME yes /etc/login.defs
@@ -112,9 +112,9 @@ find /etc/profile.d -type d -print0 |
 #
 # Secure local home directories
 mkdir -p "${log_dir}/home-diffs"
-for entry in "${passwd[@]}"; do
+for entry in "${passwd_arr[@]}"; do
 	IFS=':' read -r -d $'\n' user _ uid gid _ home shell <<<"${entry}"
-	[[ ${shell} =~ /('nologin'|'false')$ || ${home} =~ ^('/'|'/bin')$ ]] && continue
+	[[ ${shell} =~ /('nologin'|'false')$ || ${home} =~ ^('/'|'/bin'|'/sbin')$ ]] && continue
 	perm-fix -s -m 700 -o "${uid}" -g "${gid}" "${home}" "${home}/.ssh" "${home}/.gnupg"
 	perm-fix -s -m 600 -o "${uid}" -g "${gid}" "${home}/.ssh/authorized_keys" "${home}/.ssh/id_"*
 	diff -r /etc/skel "${home}" --unified >"${log_dir}/home-diffs/${user}-${uid}"
@@ -158,11 +158,13 @@ find /etc/cron.{hourly,daily,weekly,monthly} -print0 |
 # Logs
 #
 # General Logs
+mapfile -t -d '' restore < <(find /var/log -perm 2000 -type d -print0)
 perm-fix -s -m 755 -o 0 -g 0 /var/log
 find /var/log -mindepth 1 -type f -print0 |
 	perm-fix -s -m 640
 find /var/log -mindepth 1 -type d -print0 |
 	perm-fix -s -m 750
+chmod g+s "${restore[@]}"
 #
 # AuditD logs
 auditd_log_file="$(awk -F ' = ' '/^\s*log_file/ { print $2 }' /etc/audit/auditd.conf 2>/dev/null)"
@@ -177,11 +179,11 @@ if [[ -n ${auditd_log_file} && -d ${auditd_log_dir} ]]; then
 fi
 #
 # Disable core dumps
-if [[ -f /etc/security/limits.conf ]]; then
-	grep -q -E '^\s*\*\s+hard\s+core\s+0' /etc/security/limits.conf ||
-		echo '* hard core 0' >>/etc/security/limits.conf &&
-		log i "Disabled core dumps in '/etc/security/limits.conf'."
-fi
+[[ -f /etc/security/limits.conf ]] &&
+	! grep -q -E '^\s*\*\s+hard\s+core\s+0' /etc/security/limits.conf &&
+	echo '* hard core 0' >>/etc/security/limits.conf &&
+	log i "Disabled core dumps in '/etc/security/limits.conf'."
+
 
 
 

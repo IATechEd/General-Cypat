@@ -32,9 +32,10 @@ valid_items=(
 #
 # Function to check if an item is in an array
 contains_element() {
+	local element="${1}"
 	shift
-	for arg in "${@:1}"; do
-		[[ ${arg} == "${1}" ]] && return 0
+	for arg in "${@}"; do
+		[[ ${arg} == "${element}" ]] && return 0
 	done
 	return 1
 }
@@ -60,11 +61,11 @@ until ((pass)); do
 		# Validate domain, type (soft, hard, or -), item, and integer (plus -1 or 'unlimited')
 		if ! {
 			[[ ${domain} =~ ^@[0-9]+(:[0-9]+)?$ || ${domain} =~ ^[0-9]+(:[0-9]+)?$ || ${domain} == '*' ]] ||
-			{ [[ ${domain} =~ ^[@%]([a-zA-Z_.-]{1,32})$ ]] && getent group "${BASH_REMATCH[1]}" &>/dev/null; } ||
-			{ [[ ${domain} =~ ^([a-zA-Z_.-]{1,32})$ ]] && getent passwd "${BASH_REMATCH[1]}" &>/dev/null; }
+			{ [[ ${domain} =~ ^[@%]([0-9a-zA-Z_.-]{1,32})$ ]] && getent group "${BASH_REMATCH[1]}" &>/dev/null; } ||
+			{ [[ ${domain} =~ ^([0-9a-zA-Z_.-]{1,32})$ ]] && getent passwd "${BASH_REMATCH[1]}" &>/dev/null; }
 		} || ! {
 			[[ ${type} =~ ^(soft|hard|-)$ ]] &&
-			[[ ${value} =~ ^(-1|[0-9]+|unlimited)$ ]] &&
+			[[ ${value} =~ ^(-?[0-9]+|unlimited)$ ]] &&
 			contains_element "${item}" "${valid_items[@]}"
 		}; then
 			pass=0

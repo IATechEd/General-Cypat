@@ -9,7 +9,7 @@ enabled = true
 
 [nginx-badrequests]
 enabled = true
-filter = nginx-badrequests
+filter = nginx-bad-request
 logpath = /var/log/nginx/access.log
 maxretry = 20
 findtime = 60

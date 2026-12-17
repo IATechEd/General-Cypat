@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# TODO: Needs cross-distro testing
 
 
 
@@ -11,7 +10,7 @@
 # Refuse to operate on broken configurations
 if ! nginx -t; then
 	log e 'Refused to operate on a broken configuration.'
-	log w 'Please fix your current Apache configuration before running this script. (Try "nginx -t"?)'
+	log w 'Please fix your current Nginx configuration before running this script. (Try "nginx -t"?)'
 	exit 11
 fi
 #

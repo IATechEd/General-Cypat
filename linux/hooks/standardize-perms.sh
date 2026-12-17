@@ -7,20 +7,19 @@
 #
 # Environment Setup
 #
-set -u
+set -x -e -u -o pipefail
 STRICT=0
 MODE='all'
 FIX=0
-HELP_PATH="${0}.help.md"
 for arg in "${@}"; do
-	case "${arg}" in
-		--staged) MODE='staged' ;;
-		--strict) STRICT=1 ;;
-		--fix) FIX=1 ;;
-		*)
-			echo "E: unknown option: ${arg@Q}" >&2
-			exit 1
-			;;
+case "${arg}" in
+	--staged) MODE=staged ;;
+	--strict) STRICT=1 ;;
+	--fix) FIX=1 ;;
+	*)
+		echo "E: unknown option: ${arg@Q}" >&2
+		exit 1
+		;;
 	esac
 done
 
@@ -32,18 +31,18 @@ done
 # Standardize File Permissions
 #
 files=()
-while read -r path; do
-	[[ "$(stat -c %a "${path}")" == 700 ]] || files+=("${path}")
+while IFS='' read -r -d '' path; do
+	[[ $(stat -c %a "${path}") == 700 ]] || files+=("${path}")
 done < <(
-	if [[ "${MODE}" == staged ]]; then
-		git diff --name-only -z
+	if [[ ${MODE} == staged ]]; then
+		git diff --name-only --cached -z --diff-filter=ACMRTUXB
 	else
 		git ls-files -z
 	fi
 )
 ((${#files[@]})) || exit 0
 if ((FIX)); then
-	xargs -L 250 -- chmod 700 <<<"${files[@]}"
+	chmod 700 "${files[@]}"
 else
 	printf '%s\0' "${files[@]}"
 	((STRICT)) || exit 2

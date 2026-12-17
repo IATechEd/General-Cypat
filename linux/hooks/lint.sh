@@ -1,25 +1,22 @@
 #!/usr/bin/env bash
-set -u
-
+set -x -e -u -o pipefail
 MODE='all'
 STRICT=0
 FIX=0
 for arg in "${@}"; do
 	case "${arg}" in
-		--staged) MODE='staged' ;;
-		--strict) STRICT=1 ;;
-		--fix) FIX=1 ;;
-		*)
-			echo "E: unknown option: ${arg@Q}" >&2
-			exit 1
-			;;
+	--staged) MODE='staged' ;;
+	--strict) STRICT=1 ;;
+	--fix) FIX=1 ;;
+	*)
+		echo "E: unknown option: ${arg@Q}" >&2
+		exit 1
+		;;
 	esac
 done
 
 is_bash_file() {
-	case "${1}" in
-		*.sh|*.bash|*.rc) return 0 ;;
-	esac
+	[[ ${1} =~ \.(sh|bash|rc)$ ]] && return 0
 	head -n 1 "${1}" 2>/dev/null | grep -q -E '^#!.*\bbash\b'
 }
 
@@ -29,13 +26,13 @@ failures=0
 findings=0
 
 if [[ "${MODE}" == staged ]]; then
-	mapfile -t candidates < <(git diff --cached --name-only --diff-filter=ACM)
+	mapfile -t candidates < <(git diff --cached --name-only --diff-filter=ACMRTUXB)
 else
 	mapfile -t candidates < <(git ls-files)
 fi
 
 for file in "${candidates[@]}"; do
-	[[ -f "${file}" ]] || continue
+	[[ -f ${file} ]] || continue
 	is_bash_file "${file}" && files+=("${file}")
 done
 
@@ -49,9 +46,9 @@ done
 tmp="$(mktemp -d)"
 trap 'rm -r -f "${tmp}"' EXIT
 for file in "${files[@]}"; do
-	grep -P -z '(?<!(?<!\n)\n{6})#\n# \w+\n#\n' "${file}"
+	grep -P -z '(?<!(?<!\n)\n{6})#\n# \w+\n#\n' "${file}" || continue
 	flags="$(grep -P -z -c '(?<!(?<!\n)\n{6})#\n# \w+\n#\n' "${file}")"
-	if [[ ${flags} -gt 0 ]] && (( FIX )); then
+	if ((FIX)); then
 		mkdir -p "$(dirname "${tmp}/${file}")"
 		cp -a "${file}" "${tmp}/${file}"
 		perl -0777 -p -i -e 's/\n*#\n# (.+)\n#\n/\n\n\n\n\n\n#\n# $1\n#\n/g' "${file}"
@@ -59,7 +56,7 @@ for file in "${files[@]}"; do
 		exit_status="${?}"
 		[[ "${exit_status}" -eq 1 ]] &&
 			echo "i: ${file@Q}: Fixed ${flags} instances of improperly spaced headers."
-	elif [[ ${flags} -gt 0 ]]; then
+	else
 		((failures += flags))
 			echo "W: ${file@Q}: Found ${flags} instances of improperly spaced headers." >&2
 	fi

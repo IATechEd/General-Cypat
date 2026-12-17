@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# TODO: FreeBSD compatibility needed
 
 
 
@@ -13,16 +12,16 @@ mapfile -t shells < <(grep -E '^/' /etc/shells)
 # Compile vanity tags for display in checklists
 # Create reverse-lookup associative array for matching backwards-matching from vanity to IDs
 # Note: the acceptance of system users returns 0 ((falsy)), so it is inverted to match the expected behavior
-confirm 'Exclude system users from audit'
+confirm 'Include system users'
 include_sys_users="${?}"
 declare -A reverse_lookup
-for entry in "${passwd[@]}"; do
+for entry in "${passwd_arr[@]}"; do
 	IFS=':' read -r -d $'\n' user _ uid gid _ _ shell <<<"${entry}"
 	((include_sys_users)) || [[ "${shell}" =~ /(nologin|false)$ ]] && continue
 	user_vanities+=("$(id -- "${user}") sh=${shell@Q}")
 	reverse_lookup["${user_vanities["$((${#user_vanities[@]} - 1))"]}"]="${user}"
 done
-for entry in "${group[@]}"; do
+for entry in "${groups_arr[@]}"; do
 	IFS=':' read -r -d $'\n' group _ gid _ <<<"${entry}"
 	group_vanities+=("gid=${gid}(${group})")
 	reverse_lookup["${group_vanities["$((${#group_vanities[@]} - 1))"]}"]="${group}"
@@ -72,13 +71,17 @@ for selection in "${selections[@]}"; do
 	fi
 	user="${reverse_lookup["${selection}"]}"
 	if ((index['Delete user'])); then
-		[[ ${user} == "$(logname)" || ${user} == 'root' ]] && confirm "Are you really sure you want to delete ${user@Q}?"
-		userdel -r -f "${user}"
+		[[ ${user} == "$(logname)" || ${user} == 'root' ]] &&
+			confirm "Are you really sure you want to delete ${user@Q}?" &&
+			userdel -r -f "${user}"
 	fi
 	if ((index['Lock user'])); then
-		[[ ${user} == "$(logname)" || ${user} == 'root' ]] &&
+		if [[ ${user} == "$(logname)" || ${user} == root ]]; then
 			confirm "Are you really sure you want to lock ${user@Q}" &&
 			passwd "${user}" -l
+		else
+			passwd "${user}" -l
+		fi
 	fi
 	if ((index['Remove password'])); then
 		passwd "${user}" -d

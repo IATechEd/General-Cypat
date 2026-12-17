@@ -11,7 +11,7 @@ case "${init}" in
 'systemd')
 	while IFS='' read -r -d '' path; do
 		# Symlinks
-		if [[ -h "${path}" ]]; then
+		if [[ -h ${path} ]]; then
 			resolved_path="$(readlink -- "${path}")"
 			case "${resolved_path}" in
 			/lib/systemd/system/*|/usr/lib/systemd/system/*)
@@ -29,7 +29,7 @@ case "${init}" in
 			esac
 		#
 		# Directories
-		elif [[ -d "${path}" ]]; then
+		elif [[ -d ${path} ]]; then
 			case "${path}" in
 			*.d)
 				overrides_dirs+=("${path}")
@@ -46,7 +46,7 @@ case "${init}" in
 			esac
 		#
 		# Normal files
-		elif [[ -f "${path}" ]]; then
+		elif [[ -f ${path} ]]; then
 			custom_svcs+=("${path@Q}")
 			log w "Custom service: ${path@Q}"
 		fi
@@ -59,7 +59,6 @@ case "${init}" in
 	printf '%s\0' "${custom_svcs[@]}" >"${log_dir}/custom-services.txt"
 	;;
 'init')
-	# TODO: Needs improvement
 	case "${pkg_backend}" in
 	'pkg')
 		mapfile -t output < <(pkg which /etc/rc.d/*)
@@ -73,7 +72,7 @@ case "${init}" in
 		;;
 	'dnf'|'yum')
 		for path in /etc/rc.d/init.d/*; do
-			rpm -q -f "${path}" 2>(log w) | log i
+			rpm -q -f "${path}" 2> >(log w) | log i
 		done
 		;;
 	esac
